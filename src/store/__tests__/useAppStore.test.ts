@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { WorkspaceTab } from '../../data/curriculum'
+import { WORKSPACE_STORAGE_KEY } from '../../lib/tauriBridge'
+
+beforeEach(() => { vi.resetModules() })
+afterEach(() => { vi.unstubAllGlobals() })
+
+function mockStorage(initial: string | null) {
+  let value = initial
+  const storage = {
+    getItem: vi.fn(() => value),
+    setItem: vi.fn((_key: string, data: string) => { value = data }),
+  }
+  vi.stubGlobal('localStorage', storage)
+  return storage
+}
+
+it('replays edits made during initial loading without discarding earlier workspace data', async () => {
+  const storage = mockStorage(JSON.stringify({
+    profile: { name: '作者' }, artifacts: [], completedLessonIds: ['optics-1'], quizAnswers: { a: 1 }, activeTab: 'lab',
+  }))
+  const { useAppStore } = await import('../useAppStore')
+  expect(useAppStore.getState().artifacts[0].isSample).toBe(true)
+  const loading = useAppStore.getState().loadPersistence()
+  useAppStore.getState().setProfile({ targetRole: 'XR' })
+  useAppStore.getState().setLessonCompleted('optics-2')
+  useAppStore.getState().answerQuiz('b', 2)
+  const tab: WorkspaceTab = 'studio'
+  useAppStore.getState().openDeepLink({ targetTab: tab, presetParams: { generatorId: 'unity-xri' } })
+  await loading
+  const state = useAppStore.getState()
+  expect(state).toMatchObject({
+    persistenceStatus: 'ready', artifacts: [], activeTab: 'studio',
+    profile: { name: '作者', targetRole: 'XR', bio: '' },
+    completedLessonIds: ['optics-1', 'optics-2'], quizAnswers: { a: 1, b: 2 },
+  })
+  const [key, serialized] = storage.setItem.mock.calls.at(-1)!
+  expect(key).toBe(WORKSPACE_STORAGE_KEY)
+  expect(JSON.parse(serialized)).not.toHaveProperty('activeTab')
+  expect(JSON.parse(serialized)).not.toHaveProperty('toastQueue')
+})
+
+it('keeps edits on quota failure and saves the latest state on retry', async () => {
+  const storage = mockStorage(null)
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  expect(storage.setItem).not.toHaveBeenCalled()
+  storage.setItem.mockImplementationOnce(() => { throw new DOMException('Full', 'QuotaExceededError') })
+  useAppStore.getState().setDrillUserNote('test', '記録')
+  await useAppStore.getState().savePersistence()
+  expect(useAppStore.getState()).toMatchObject({
+    persistenceStatus: 'error', drillUserNotes: { test: '記録' },
+    toastQueue: [expect.objectContaining({ level: 'error', message: expect.stringContaining('PNG') })],
+  })
+  useAppStore.getState().setDrillUserNote('test', '更新')
+  await useAppStore.getState().savePersistence()
+  expect(useAppStore.getState().persistenceStatus).toBe('ready')
+  expect(JSON.parse(storage.setItem.mock.calls.at(-1)![1]).drillUserNotes.test).toBe('更新')
+})
+
+it('leaves unreadable workspace data intact until a load retry succeeds', async () => {
+  const storage = mockStorage('{broken')
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  useAppStore.getState().selectHeadset('valve-index')
+  await useAppStore.getState().savePersistence()
+  expect(storage.setItem).not.toHaveBeenCalled()
+  expect(useAppStore.getState().persistenceStatus).toBe('error')
+  storage.getItem.mockReturnValueOnce(JSON.stringify({ drillAnswers: { test: 1 } }))
+  await useAppStore.getState().loadPersistence()
+  expect(useAppStore.getState()).toMatchObject({ persistenceStatus: 'ready', drillAnswers: { test: 1 }, selectedHeadsetId: 'valve-index' })
+})
+
+it('repairs incomplete and mistyped workspace entries while preserving usable data', async () => {
+  mockStorage(JSON.stringify({
+    artifacts: [null, { id: 'work', title: 4, snapshotIds: ['s', false], beforeMetrics: { gpu: 8, bad: 'x' } }],
+    snapshots: [{ id: 's', capturedAt: 'invalid', params: { ipdMm: 65, bad: [] } }, false],
+    benchmarks: [{ id: 'b', afterMetrics: null }], profile: { name: '作者', targetRole: [] },
+    customHeadset: { refreshRates: 'bad' }, aiConfig: { provider: 'bad', model: 9 },
+    selectedHeadsetId: 'bad', quizAnswers: { q: 1, invalid: 'x' }, completedLessonIds: {},
+  }))
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  const s = useAppStore.getState()
+  expect(s).toMatchObject({
+    persistenceStatus: 'ready', profile: { name: '作者', targetRole: '' },
+    selectedHeadsetId: 'quest-3', customHeadset: { refreshRates: [] },
+    aiConfig: { provider: 'LocalOpenAi', model: '' }, completedLessonIds: [],
+    artifacts: [{ id: 'work', title: '無題', code: '', snapshotIds: ['s'], benchmarkIds: [], afterMetrics: {} }],
+    snapshots: [{ id: 's', alt: '', width: 0 }], benchmarks: [{ id: 'b', beforeMetrics: {}, afterMetrics: {} }],
+  })
+  expect(s.artifacts[0].beforeMetrics).toEqual({ gpu: 8 })
+  expect(s.snapshots[0].params).toEqual({ ipdMm: 65 })
+  expect(s.quizAnswers).toEqual({ q: 1 })
+  s.removeSnapshot('s')
+  s.removeBenchmark('b')
+  await s.savePersistence()
+})
+
+it('discards a poisoned replay and saves subsequent edits after a read retry', async () => {
+  const storage = mockStorage('{broken')
+  const { useAppStore } = await import('../useAppStore')
+  const s = useAppStore.getState()
+  await s.loadPersistence()
+  let reads = 0
+  s.setProfile({ get name() {
+    if (++reads > 1) throw Error('failed replay')
+    return 'temporary'
+  } })
+  s.setProfile({ targetRole: 'XR' })
+  storage.getItem.mockReturnValueOnce(JSON.stringify({ profile: { name: 'saved' } }))
+  await s.loadPersistence()
+  expect(useAppStore.getState()).toMatchObject({
+    persistenceStatus: 'ready', profile: { name: 'saved', targetRole: 'XR' }, toastQueue: [],
+  })
+  s.setProfile({ bio: 'updated' })
+  await s.savePersistence()
+  expect(reads).toBe(2)
+  expect(JSON.parse(storage.setItem.mock.calls.at(-1)![1]).profile.bio).toBe('updated')
+})
+
+it('resets even unreadable storage and cancels delayed saves before reloading', async () => {
+  const storage = mockStorage('{broken')
+  const { useAppStore } = await import('../useAppStore')
+  const s = useAppStore.getState()
+  await s.loadPersistence()
+  expect(useAppStore.getState().persistenceStatus).toBe('error')
+  s.setProfile({ name: 'temporary' })
+  await s.resetWorkspace()
+  expect(JSON.parse(storage.setItem.mock.calls.at(-1)![1])).toMatchObject({
+    profile: { name: '' }, artifacts: [{ isSample: true }], snapshots: [], completedLessonIds: [],
+  })
+})

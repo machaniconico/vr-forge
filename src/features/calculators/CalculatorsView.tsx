@@ -1,0 +1,535 @@
+import { errorMessage } from '@/core/display'
+import { useState, useEffect, useRef } from 'react'
+import { Save, Download } from 'lucide-react'
+import { useAppStore } from '@/store/useAppStore'
+import { Tabs, app, headset, toast, fail, digits } from '@/components/ui/common'
+import { HEADSETS } from '@/core/headsets'
+import * as optics from '@/core/optics'
+import * as spatial from '@/core/spatialMath'
+import {
+  calculateComfortScore,
+  auditOptimization,
+  buildAuditMarkdown,
+  parseEngineAuditJson,
+  type AuditTarget,
+  type ComfortInput,
+  type EngineAudit,
+  type Finding,
+} from '@/core/comfort'
+import { exportTextFile } from '@/lib/tauriBridge'
+import type { PresetValue } from '@/data/curriculum'
+const names = ['光学 PPD / FOV', 'フレームバジェット', 'IPD / VR 酔い', '座標系']
+const ids = ['optics', 'frame-budget', 'comfort', 'coordinates']
+const auditKeys = [
+  'cpuMs',
+  'gpuMs',
+  'drawCalls',
+  'triangles',
+  'materials',
+  'skinnedMeshes',
+  'transparentMaterials',
+]
+const systems = ['openxr', 'unity', 'unreal', 'blender'] as const
+type Values = Record<string, PresetValue>
+type Field =
+  | [string, string, number, number, number, number?]
+  | [string, string, boolean]
+  | [string, string, readonly string[]]
+function fields(index: number, v: Values): Field[] {
+  const h = headset()
+  const hz: Field = ['hz', '目標 Hz', h.refreshRates.includes(90) ? 90 : (h.refreshRates[0] ?? 90), 1, 500]
+  const times: Field[] = [
+    ['cpuMs', 'CPU ms', 3, 0, 1000, 0.1],
+    ['gpuMs', 'GPU ms', 7, 0, 1000, 0.1],
+  ]
+  switch (index) {
+    case 0:
+      return [
+        ['width', '片眼幅 px', h.width, 1, 32768],
+        ['height', '片眼高さ px', h.height, 1, 32768],
+        ['fovHorizontal', '水平 FOV deg', h.fovHorizontal, 1, 180, 0.1],
+        ['fovVertical', '垂直 FOV deg', h.fovVertical, 1, 180, 0.1],
+        ['renderScale', 'レンダースケール', 1, 0.1, 4, 0.05],
+        hz,
+        ...times,
+        ['trackingMs', 'Tracking ms', 1, 0, 1000, 0.1],
+        ['compositorMs', 'Compositor ms', 1, 0, 1000, 0.1],
+        ['queuedFrames', '待機フレーム', 0, 0, 10],
+        ['transportMs', '転送 ms', 0, 0, 1000, 0.1],
+        ['pixelResponseMs', '応答 ms', 1, 0, 1000, 0.1],
+      ]
+    case 1:
+      return [
+        hz,
+        ...times,
+        [
+          'target',
+          '監査対象',
+          h.gpuArchitecture === 'Tile-Based' ? ['quest', 'pcvr', 'vrchat'] : ['pcvr', 'quest', 'vrchat'],
+        ],
+        ['ffr', 'FFR', ['off', 'low', 'medium', 'high']],
+        ['msaa', 'MSAA 4x', false],
+        ['asw', 'ASW', false],
+        ...Object.entries({
+          drawCalls: 100,
+          triangles: 60000,
+          skinnedMeshes: 2,
+          materials: 6,
+          transparentMaterials: 2,
+        }).map(([k, n]): Field => [k, k, n, 0, 1e9]),
+      ]
+    case 2:
+      return [
+        ['user', '実 IPD mm', 64, 50, 80, 0.1],
+        ['rendered', '描画 IPD mm', 64, 50, 80, 0.1],
+        ['distance', '距離 m', 2, 0.01, 1000, 0.1],
+        ['locomotion', '移動', ['smooth', 'teleport', 'room-scale']],
+        ['rotation', '回転', ['snap', 'physical', 'smooth']],
+        ['speedMps', '速度 m/s', 2, 0, 100, 0.1],
+        ['accelerationMps2', '加速度 m/s²', 1, 0, 100, 0.1],
+        ['angularSpeedDeg', '角速度 deg/s', 60, 0, 720],
+        ['vignettePercent', 'ビネット %', 30, 0, 100],
+        ['frameTimeMs', 'フレーム ms', 10, 0, 1000, 0.1],
+        hz,
+        ['motionToPhotonMs', 'Motion-to-Photon ms', 20, 0, 1000, 0.1],
+        ['horizonStable', '水平線を固定', true],
+      ]
+    default:
+      return [
+        ['from', '入力座標系', systems],
+        ['unrealCentimeters', 'Unreal を cm で表示', true],
+        ...['x', 'y', 'z'].map((k, i): Field => [k, k.toUpperCase(), i + 1, -1e6, 1e6, 0.1]),
+        ['mode', '回転', ['Euler', 'Quaternion']],
+        ...(v.mode === 'Quaternion'
+          ? ['qx', 'qy', 'qz', 'qw'].map((k, i): Field => [k, k, i === 3 ? 1 : 0, -100, 100, 0.01])
+          : ['yaw', 'pitch', 'roll'].map((k, i): Field => [
+              k,
+              k + ' deg',
+              i ? 0 : 30,
+              i === 1 ? -90 : -360,
+              i === 1 ? 90 : 360,
+              0.1,
+            ])),
+      ]
+  }
+}
+interface Result {
+  label: string
+  value: number
+  unit: string
+  limit: number
+  pass: boolean
+  metrics: Record<string, number>
+  findings?: Finding[]
+  report?: string
+  before?: Record<string, number>
+  detail?: string
+}
+const round = (n: number) => Number(n.toFixed(4))
+function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Result {
+  const n = v as Record<string, number>
+  const { hz, width, height, fovHorizontal, fovVertical, renderScale, gpuMs, cpuMs } = n
+  if (index === 0) {
+    const ppd = optics.calculatePpd(width, height, fovHorizontal, fovVertical),
+      r = optics.calculateRenderResolution(width, height, renderScale),
+      latency = optics.estimateMotionToPhoton({
+        hz,
+        cpuMs,
+        gpuMs,
+        trackingMs: n.trackingMs,
+        compositorMs: n.compositorMs,
+        queuedFrames: n.queuedFrames,
+        transportMs: n.transportMs,
+        pixelResponseMs: n.pixelResponseMs,
+      })
+    return {
+      label: '平均 PPD',
+      value: ppd.average,
+      unit: 'px/deg',
+      limit: 20,
+      pass: ppd.average >= 20,
+      metrics: {
+        '水平 PPD': ppd.horizontal,
+        '垂直 PPD': ppd.vertical,
+        '描画幅 px': r.width,
+        '描画高さ px': r.height,
+        '両眼 MPix/s': optics.calculateMPixPerSecond(r.width, r.height, hz),
+        'Motion-to-Photon ms': latency.totalMs,
+      },
+    }
+  }
+  if (index === 1) {
+    const b = optics.calculateFrameBudget(hz),
+      r = optics.estimateRenderCost({
+        hz,
+        architecture: headset().gpuArchitecture,
+        baseGpuMs: gpuMs,
+        msaa4x: !!v.msaa,
+        asw: !!v.asw,
+        ffr: v.ffr as optics.FfrLevel,
+      })
+    const manual = Object.fromEntries(
+      auditKeys.filter((k) => !audit || Object.hasOwn(raw, k)).map((k) => [k, n[k]]),
+    )
+    const result = auditOptimization(v.target as AuditTarget, { ...audit?.metrics, ...manual }, hz)
+    return {
+      label: '推定 GPU 時間',
+      value: r.gpuMs,
+      unit: 'ms',
+      limit: r.appBudgetMs,
+      pass: r.fitsBudget,
+      metrics: {
+        'GPU ms': r.gpuMs,
+        '予算 ms': b.frameMs,
+        'CPU 配分 ms': b.cpuMs,
+        'GPU 配分 ms': b.gpuMs,
+        'Compositor ms': b.compositorMs,
+        'App Hz': r.appRenderHz,
+        'MSAA 増分 ms': r.msaaExtraMs,
+        'FFR 削減 ms': r.ffrSavingsMs,
+        '再投影 ms': r.reprojectionMs,
+      },
+      before: { 'GPU ms': gpuMs },
+      findings: result.findings,
+      report: buildAuditMarkdown(result, audit),
+    }
+  }
+  if (index === 2) {
+    const ipd = spatial.calculateIpd(n.user, n.rendered, n.distance),
+      c = calculateComfortScore({ ...v, targetHz: hz } as unknown as ComfortInput)
+    return {
+      label: 'コンフォートスコア',
+      value: c.score,
+      unit: '/ 100',
+      limit: 80,
+      pass: c.score >= 80,
+      metrics: { スケール: ipd.scale, '輻輳角 deg': ipd.convergenceDegrees, スコア: c.score },
+      findings: c.priorities,
+    }
+  }
+  const { x, y, z, yaw, pitch, roll } = n
+  const q =
+    v.mode === 'Quaternion'
+      ? spatial.normalizeQuaternion({ x: n.qx, y: n.qy, z: n.qz, w: n.qw })
+      : spatial.eulerToQuaternion({ yaw, pitch, roll })
+  const e = spatial.quaternionToEuler(q),
+    axis = spatial.quaternionToAxisAngle(q)
+  const metrics: Record<string, number> = {
+    'Yaw deg': e.yaw,
+    'Pitch deg': e.pitch,
+    'Roll deg': e.roll,
+    '回転角 deg': axis.angle,
+  }
+  for (const system of systems) {
+    const pose = spatial.convertPose(
+      { position: { x, y, z }, rotation: q },
+      v.from as spatial.CoordinateSystem,
+      system,
+      { unrealCentimeters: !!v.unrealCentimeters },
+    )
+    for (const [k, m] of Object.entries(pose.position))
+      metrics[system + ' ' + k + (system === 'unreal' && v.unrealCentimeters ? ' cm' : ' m')] = m
+    for (const [k, m] of Object.entries(pose.rotation)) metrics[system + ' q' + k] = m
+  }
+  return {
+    label: 'Pitch',
+    value: e.pitch,
+    limit: 85,
+    unit: 'deg',
+    pass: !e.gimbalLock,
+    metrics,
+    detail: 'Axis xyz = ' + Object.values(axis.axis).map(round).join(' / '),
+  }
+}
+export default function CalculatorsView() {
+  const id = useAppStore((s) => s.selectedHeadsetId),
+    preset = app().deepLinkPayload?.presetParams ?? {}
+  const [index, setIndex] = useState(Math.max(0, ids.indexOf(String(preset.panel))))
+  return (
+    <Tabs names={names} index={index} change={setIndex}>
+      <Calculator key={id + index} index={index} preset={preset} />
+    </Tabs>
+  )
+}
+function Calculator({ index, preset }: { index: number; preset: Readonly<Values> }) {
+  const [raw, set] = useState<Values>(() => (ids[index] === preset.panel ? { ...preset } : {})),
+    [audit, setAudit] = useState<EngineAudit>(),
+    [error, setError] = useState(''),
+    [saved, setSaved] = useState(''),
+    timer = useRef<number>(0)
+  const h = headset(),
+    schema = fields(index, raw),
+    values: Values = {},
+    errors: Record<string, string> = {}
+  for (const [k, label, d, min, max, step] of schema) {
+    const value = raw[k] ?? (typeof d === 'object' ? d[0] : d)
+    if (typeof d === 'number') {
+      const n = Number(value)
+      if (value === '' || !Number.isFinite(n) || n < min! || n > max! || (!step && !Number.isInteger(n)))
+        errors[k] = label + ' は ' + min + '〜' + max
+      values[k] = n
+    } else values[k] = value
+  }
+  let result: Result | undefined,
+    problem = ''
+  if (!Object.keys(errors).length)
+    try {
+      result = compute(index, values, raw, audit)
+    } catch (e) {
+      problem = errorMessage(e, '入力値を確認してください')
+    }
+  const { width, height, fovHorizontal, fovVertical, hz } = values as Record<string, number>
+  useEffect(() => {
+    if (!index && h.id === 'custom' && result)
+      app().setCustomHeadset({ ...h, width, height, fovHorizontal, fovVertical, refreshRates: [hz] })
+  }, [width, height, fovHorizontal, fovVertical, hz, !!result])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const change = (k: string, value: PresetValue) => {
+    set({ ...raw, [k]: value })
+    setSaved('')
+  }
+  async function save() {
+    if (!result) return
+    setSaved('保存中')
+    app().saveBenchmark({
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      title: names[index] + ' / ' + h.name,
+      headsetId: h.id,
+      category: ids[index],
+      beforeMetrics: result.before ?? {},
+      afterMetrics: Object.fromEntries(
+        Object.entries({ ...result.metrics, [result.label]: result.value }).map(([k, v]) => [k, round(v)]),
+      ),
+      notes:
+        (result.report ? result.report + '\n推定条件　' : '') +
+        Object.entries(values)
+          .map(([k, v]) => k + '=' + v)
+          .join(', '),
+    })
+    await app().savePersistence()
+    if (app().persistenceError) {
+      setSaved('')
+      return
+    }
+    toast('ベンチマークを保存しました', true)
+    setSaved('保存済み')
+    timer.current = window.setTimeout(() => setSaved(''), 2000)
+  }
+  return (
+    <div className="split">
+      <div className="panel scroll pad">
+        <div className="stack">
+          <h2>{digits(h.name)}</h2>
+          {index === 1 && (
+            <>
+              <label className="field">
+                監査 JSON {audit?.engine}
+                <input
+                  type="file"
+                  accept=".json"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!f) return
+                    try {
+                      const a = parseEngineAuditJson(await f.text())
+                      setAudit(a)
+                      setError('')
+                      set((old) => ({
+                        ...Object.fromEntries(Object.entries(old).filter(([k]) => !auditKeys.includes(k))),
+                        ...a.metrics,
+                      }))
+                      setSaved('')
+                    } catch (err) {
+                      setError(errorMessage(err, '監査ファイルを読み込めませんでした'))
+                    }
+                  }}
+                />
+              </label>
+              {error && (
+                <p role="alert" className="text-destructive">
+                  {error}
+                </p>
+              )}
+            </>
+          )}
+          {schema.map(([k, label, d, min, max, step = 1]) => (
+            <div key={k}>
+              <label className="spread">
+                <span className="num">
+                  {label}
+                  {audit && auditKeys.includes(k) && !Object.hasOwn(raw, k) ? ' (仮定)' : ''}
+                </span>
+                {typeof d === 'boolean' ? (
+                  <input
+                    type="checkbox"
+                    checked={!!values[k]}
+                    onChange={(e) => change(k, e.target.checked)}
+                  />
+                ) : typeof d === 'object' ? (
+                  <select
+                    className="num"
+                    value={String(values[k])}
+                    onChange={(e) => change(k, e.target.value)}
+                  >
+                    {d.map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className="num w-[112px] text-right"
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={step}
+                    aria-invalid={!!errors[k]}
+                    aria-describedby={errors[k] ? k : undefined}
+                    value={String(raw[k] ?? (d || min === 0 ? d : ''))}
+                    onChange={(e) => change(k, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                        e.preventDefault()
+                        change(
+                          k,
+                          round(
+                            Math.max(
+                              min!,
+                              Math.min(
+                                max!,
+                                Number(values[k]) +
+                                  step * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1),
+                              ),
+                            ),
+                          ),
+                        )
+                      }
+                    }}
+                  />
+                )}
+              </label>
+              {errors[k] && (
+                <small id={k} className="text-destructive num">
+                  {errors[k]}
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      <section className="panel column">
+        <div className="scroll pad">
+          <div className="stack">
+            <div className="spread">
+              <h2>{result?.label ?? names[index]}</h2>
+              {result && (
+                <strong className={result.pass ? 'text-success' : 'text-warning'}>
+                  {result.pass ? '目標内' : index === 3 ? 'ジンバルロック注意' : '目標外'}
+                </strong>
+              )}
+            </div>
+            <div className="num">
+              <span className="value">{result?.value.toFixed(2) ?? '--'}</span>{' '}
+              <span className="text-muted-foreground">{result?.unit}</span>
+            </div>
+            {problem && (
+              <p role="alert" className="text-destructive">
+                {problem}
+              </p>
+            )}
+            {result && (
+              <>
+                <div className="row">
+                  <div className="flex-1 bg-border h-2">
+                    <div
+                      className={'h-full ' + (result.pass ? 'bg-success' : 'bg-warning')}
+                      style={{ width: Math.min(100, Math.abs(result.value / result.limit) * 100) + '%' }}
+                    />
+                  </div>
+                  <small className="num">
+                    目安 {index === 3 ? '±' : ''}
+                    {round(result.limit)} {result.unit}
+                  </small>
+                </div>
+                {result.detail && <div className="num">{result.detail}</div>}
+                {result.report && (
+                  <button
+                    className="self-end"
+                    onClick={() => exportTextFile('audit.md', result!.report!).catch(fail)}
+                  >
+                    <Download />
+                    監査 Markdown
+                  </button>
+                )}
+                {audit?.warnings.map((w, i) => (
+                  <p key={i} className="text-warning">
+                    {w}
+                  </p>
+                ))}
+                {result.findings?.map((f) => (
+                  <details key={f.id}>
+                    <summary className="text-warning">{digits(f.title)}</summary>
+                    <p>{f.recommendation}</p>
+                  </details>
+                ))}
+                <table>
+                  <tbody>
+                    {Object.entries(result.metrics).map(([k, n]) => (
+                      <tr key={k}>
+                        <th scope="row" className="num">
+                          {k}
+                        </th>
+                        <td className="num text-right">{round(n)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            {index === 0 && (
+              <>
+                <h3>ヘッドセット比較</h3>
+                <table className="num">
+                  <thead>
+                    <tr>
+                      {['機種', '片眼 px', 'FOV H/V', 'PPD'].map((l) => (
+                        <th scope="col" key={l}>
+                          {l}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {HEADSETS.filter((d) => d.width).map((d) => (
+                      <tr key={d.id}>
+                        <td>{d.name}</td>
+                        <td>
+                          {d.width} × {d.height}
+                        </td>
+                        <td>
+                          {d.fovHorizontal} / {d.fovVertical}
+                        </td>
+                        <td>
+                          {optics
+                            .calculatePpd(d.width, d.height, d.fovHorizontal, d.fovVertical)
+                            .average.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="footer actions">
+          <button className="primary" onClick={save} disabled={!result || !!saved}>
+            <Save />
+            {saved || 'ベンチマークとして保存'}
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}

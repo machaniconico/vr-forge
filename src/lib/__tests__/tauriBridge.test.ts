@@ -1,0 +1,67 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { unzipSync, strFromU8 } from 'fflate'
+import { aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle,
+  exportPortfolioBundle, listenOscMessages, type OscMessage } from '../tauriBridge'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => Boolean(globalThis.window) }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
+
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+
+it('uses Web fallbacks for provider discovery, local model negotiation and chat', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ models: [{ name: 'forge' }, { model: 'local' }, { name: 'forge' }] }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '左右眼\u2015表示' } }] }))
+  vi.stubGlobal('fetch', fetch)
+  const baseUrl = 'http://127.0.0.1:11434/v1'
+  expect((await aiDetectProviders()).filter(({ available }) => available).map(({ kind }) => kind)).toEqual(['LocalOpenAi'])
+  expect(await aiListLocalModels(baseUrl)).toEqual(['forge', 'local'])
+  expect(fetch.mock.calls[0][0].href).toBe(baseUrl + '/models')
+  expect(fetch.mock.calls[1][0].href).toBe('http://127.0.0.1:11434/api/tags')
+  const messages = [{ role: 'user', content: '確認' }] as const
+  await expect(aiChat({ provider: 'LocalOpenAi', baseUrl, model: 'forge', messages: [...messages] }))
+    .resolves.toEqual({ provider: 'LocalOpenAi', model: 'forge', content: '左右眼-表示' })
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ model: 'forge', messages, stream: false })
+  await expect(aiListLocalModels('file:///etc')).rejects.toThrow()
+  await expect(aiChat({ provider: 'GrokCli', messages: [...messages] })).rejects.toThrow('Cloud CLI')
+  await expect(oscSend({ host: 'localhost', port: 9000, address: '/test', args: [] })).rejects.toThrow('UDP')
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('builds a downloadable ZIP with nested UTF-8 and binary entries', () => {
+  const zip = unzipSync(zipBundle([
+    { relativePath: 'README.md', content: '日本語', isBase64: false },
+    { relativePath: 'assets/test.png', content: 'AAEC/w==', isBase64: true },
+  ]))
+  expect(strFromU8(zip['README.md'])).toBe('日本語')
+  expect(Array.from(zip['assets/test.png'])).toEqual([0, 1, 2, 255])
+  expect(() => zipBundle([{ relativePath: '..\\escape', content: '', isBase64: false }])).toThrow()
+})
+
+it('maps IPC DTOs exactly and treats native cancellation as a normal result', async () => {
+  vi.stubGlobal('window', {})
+  const nativeInvoke = vi.mocked(invoke)
+  nativeInvoke.mockResolvedValueOnce('/workspace/export')
+  expect(await exportPortfolioBundle([{ relativePath: 'README.md', isBase64: false, content: 'README' }])).toBe('/workspace/export')
+  expect(invoke).toHaveBeenLastCalledWith('export_portfolio_bundle', {
+    files: [{ relative_path: 'README.md', is_base64: false, content: 'README' }],
+  })
+  nativeInvoke.mockRejectedValueOnce('Portfolio bundle export canceled')
+  await expect(exportPortfolioBundle([])).resolves.toBeNull()
+  nativeInvoke.mockResolvedValueOnce([])
+  await aiListLocalModels('https://localhost/v1')
+  expect(invoke).toHaveBeenLastCalledWith('ai_list_local_models', { baseUrl: 'https://localhost/v1' })
+
+  const received = vi.fn()
+  const unlisten = vi.fn()
+  const payload: OscMessage = { address: '/test', args: [], source: '127.0.0.1', timestamp_ms: 42 }
+  vi.mocked(listen).mockImplementationOnce(async (_name, callback) => {
+    callback({ event: 'osc://message', id: 1, payload } as Parameters<typeof callback>[0])
+    return unlisten
+  })
+  expect(await listenOscMessages(received)).toBe(unlisten)
+  expect(received).toHaveBeenCalledWith(payload)
+})

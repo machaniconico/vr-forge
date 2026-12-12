@@ -1,0 +1,516 @@
+import { importScreenshot, sceneNames, snapshotTitle } from '@/core/snapshots'
+import { errorMessage, formatTimestamp } from '@/core/display'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Bot, Plus, Trash2, X } from 'lucide-react'
+import { useAppStore } from '@/store/useAppStore'
+import { artifact, hub, app, digits } from '@/components/ui/common'
+import { InlineError } from '@/components/ui/InlineError'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import {
+  buildGithubPortfolioBundle,
+  buildInterviewSummaryMarkdown,
+  buildStandalonePortfolioHtml,
+  type PortfolioArtifact,
+  type PortfolioInput,
+} from '@/core/portfolioBuilder'
+import { calculateReadiness } from '@/core/readiness'
+import { exportPortfolioBundle, exportTextFile } from '@/lib/tauriBridge'
+const profileFields = {
+  name: '氏名 / ハンドル',
+  targetRole: '志望職種',
+  focus: '希望領域',
+  bio: '自己 PR',
+  githubUrl: 'GitHub URL',
+  xUrl: 'X URL',
+  zennUrl: 'Zenn URL',
+  setupSteps: '起動手順',
+  knownLimitations: '既知の制約',
+}
+const metadata = {
+  title: 'タイトル',
+  category: 'カテゴリ',
+  targetHeadset: '対象機種',
+  summary: '概要',
+  designIntent: '設計意図',
+  selfMadeScope: '自作範囲',
+  externalAssets: '外部アセット',
+  demoVideoUrl: 'デモ動画 URL',
+  language: '言語',
+  code: 'コード',
+}
+const star = { starProblem: '課題', starApproach: 'アプローチ', starResult: '数値結果', starLearning: '学び' }
+const formats = ['スタンドアロン HTML', 'GitHub バンドル', 'STAR Markdown']
+function Preview({ input }: { input: PortfolioInput }) {
+  const previewFrame = useRef<HTMLIFrameElement>(null)
+  // Focus inside a sandboxed browsing context does not match :focus-visible on its host.
+  useEffect(() => {
+    const frame = previewFrame.current!
+    const mark = () => frame.classList.toggle('frame-focus', document.activeElement === frame)
+    window.addEventListener('blur', mark)
+    window.addEventListener('focus', mark)
+    document.addEventListener('focusin', mark)
+    return () => {
+      window.removeEventListener('blur', mark)
+      window.removeEventListener('focus', mark)
+      document.removeEventListener('focusin', mark)
+    }
+  }, [])
+  const [print, toggle] = useState(false),
+    [html, set] = useState(''),
+    [loading, busy] = useState(true)
+  useEffect(() => {
+    busy(true)
+    const timer = setTimeout(() => {
+      const doc = buildStandalonePortfolioHtml(input)
+      set(print ? doc.replace('@media print', '@media all') : doc)
+      busy(false)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [input, print])
+  return (
+    <>
+      <div className="spread p-3">
+        <h2>プレビュー</h2>
+        {loading && <small role="status">更新中</small>}
+        <div className="row">
+          <button aria-pressed={!print} onClick={() => toggle(false)}>
+            画面
+          </button>
+          <button aria-pressed={print} onClick={() => toggle(true)}>
+            印刷
+          </button>
+        </div>
+      </div>
+      <iframe ref={previewFrame} sandbox="" title="提出プレビュー" className="w-full flex-1" srcDoc={html} />
+    </>
+  )
+}
+function Metrics({ item }: { item: PortfolioArtifact }) {
+  const [name, set] = useState('')
+  const keys = Array.from(
+    new Set([...Object.keys(item.beforeMetrics ?? {}), ...Object.keys(item.afterMetrics ?? {})]),
+  )
+  return (
+    <div className="stack pb-4">
+      <div className="row">
+        <input aria-label="指標名" placeholder="指標名" value={name} onChange={(e) => set(e.target.value)} />
+        <button
+          disabled={!name.trim() || keys.includes(name.trim())}
+          onClick={() => {
+            app().saveArtifact({
+              ...item,
+              beforeMetrics: { ...item.beforeMetrics, [name.trim()]: 0 },
+              afterMetrics: { ...item.afterMetrics, [name.trim()]: 0 },
+            })
+            set('')
+          }}
+        >
+          <Plus />
+          指標
+        </button>
+      </div>
+      {keys.map((k) => (
+        <div key={k}>
+          <div className="spread">
+            <span className="num break-all">{k}</span>
+            <button
+              aria-label={k + ' を削除'}
+              onClick={() => {
+                const beforeMetrics = { ...item.beforeMetrics },
+                  afterMetrics = { ...item.afterMetrics }
+                delete beforeMetrics[k]
+                delete afterMetrics[k]
+                app().saveArtifact({ ...item, beforeMetrics, afterMetrics })
+              }}
+            >
+              <X />
+            </button>
+          </div>
+          <div className="row">
+            {(['beforeMetrics', 'afterMetrics'] as const).map((field, i) => (
+              <label className="field flex-1" key={field}>
+                {i ? 'After' : 'Before'}
+                <input
+                  className="num"
+                  type="number"
+                  step="any"
+                  defaultValue={item[field]?.[k]}
+                  onChange={(e) => {
+                    const next = { ...item[field] }
+                    if (e.target.value === '') delete next[k]
+                    else if (Number.isFinite(e.target.valueAsNumber)) next[k] = e.target.valueAsNumber
+                    app().saveArtifact({ ...item, [field]: next })
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+function Editor({ item }: { item: PortfolioArtifact }) {
+  const { snapshots, benchmarks, saveArtifact } = useAppStore()
+  const [removeImage, setRemoveImage] = useState<string>()
+  const fileInput = useRef<HTMLInputElement>(null)
+  async function addImage(file: File) {
+    try {
+      const shot = await importScreenshot(file)
+      const latest = app().artifacts.find((a) => a.id === item.id)
+      if (!latest) return
+      app().saveSnapshot(shot)
+      saveArtifact({ ...latest, snapshotIds: [...(latest.snapshotIds ?? []), shot.id] })
+    } catch (error) {
+      app().pushToast({ level: 'error', message: errorMessage(error, '画像を読み込めませんでした') })
+    }
+  }
+  const fields = (schema: typeof metadata | typeof star) => (
+    <div className="stack pb-4">
+      {Object.entries(schema).map(([k, label]) => {
+        const key = k as keyof typeof metadata | keyof typeof star
+        const props = {
+          value: item[key],
+          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+            saveArtifact({ ...item, [key]: e.target.value }),
+        }
+        return (
+          <label key={k} className="field">
+            {label}
+            {k in star ||
+            ['code', 'summary', 'designIntent', 'selfMadeScope', 'externalAssets'].includes(k) ? (
+              <textarea rows={k === 'code' ? 6 : 3} className="num" {...props} />
+            ) : (
+              <input className="num" {...props} />
+            )}
+          </label>
+        )
+      })}
+    </div>
+  )
+  function attach(key: 'snapshotIds' | 'benchmarkIds', id: string) {
+    const ids = item[key] ?? []
+    return (
+      <input
+        type="checkbox"
+        checked={ids.includes(id)}
+        onChange={() =>
+          saveArtifact({ ...item, [key]: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] })
+        }
+      />
+    )
+  }
+  return (
+    <>
+      <details open={app().deepLinkPayload?.presetParams.panel === 'artifacts' || item.title === '新規作品'}>
+        <summary>作品情報</summary>
+        {fields(metadata)}
+      </details>
+      <details open>
+        <summary>STAR</summary>
+        {fields(star)}
+        <button
+          className="mb-3"
+          onClick={() =>
+            hub(
+              [
+                'STAR の記述を事実に基づきブラッシュアップしてください。',
+                item.title,
+                ...Object.keys(star).map((k) => item[k as keyof typeof star]),
+              ].join('\n'),
+            )
+          }
+        >
+          <Bot />
+          STAR をブラッシュアップ
+        </button>
+      </details>
+      <details>
+        <summary>Before / After</summary>
+        <Metrics item={item} />
+      </details>
+      <details open>
+        <summary>添付資料</summary>
+        <div className="stack">
+          <input
+            hidden
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void addImage(file)
+            }}
+          />
+          <button onClick={() => fileInput.current?.click()}>スクリーンショットを追加 (PNG / WebP)</button>
+          {removeImage && (
+            <ConfirmDialog
+              title="この画像をすべての作品から削除しますか？"
+              close={() => setRemoveImage(undefined)}
+              confirm={() => {
+                app().removeSnapshot(removeImage)
+                setRemoveImage(undefined)
+              }}
+            />
+          )}
+          {snapshots.map((a) => (
+            <div key={a.id} className="panel stack p-3">
+              <label>
+                {attach('snapshotIds', a.id)}
+                {a.pngBase64 && <img className="w-24" alt={a.alt} src={a.pngBase64} />}
+                <span className="num break-all">{snapshotTitle(a)}</span>
+              </label>
+              {a.sceneId === 'external' && (
+                <button className="text-destructive" onClick={() => setRemoveImage(a.id)}>
+                  画像を削除
+                </button>
+              )}
+              {sceneNames.has(a.sceneId) && (
+                <button
+                  onClick={() =>
+                    app().openDeepLink({
+                      targetTab: 'lab',
+                      presetParams: { ...a.params, sceneId: a.sceneId, headsetId: a.headsetId },
+                    })
+                  }
+                >
+                  3D Lab で条件復元
+                </button>
+              )}
+            </div>
+          ))}
+          {benchmarks.map((a) => (
+            <label key={a.id}>
+              {attach('benchmarkIds', a.id)}
+              <span>
+                {digits(a.title)} <small className="num">{formatTimestamp(a.createdAt)}</small>
+              </span>
+            </label>
+          ))}
+          {!snapshots.some((a) => sceneNames.has(a.sceneId)) && (
+            <button onClick={() => app().setActiveTab('lab')}>
+              3D Lab で撮影
+            </button>
+          )}
+          {!benchmarks.length && (
+            <button onClick={() => app().setActiveTab('calculators')}>ベンチマークを作成</button>
+          )}
+        </div>
+      </details>
+    </>
+  )
+}
+export default function PortfolioView() {
+  const s = useAppStore(),
+    p = s.deepLinkPayload?.presetParams
+  const [id, select] = useState(String(p?.artifactId ?? s.artifacts.find((a) => !a.isSample)?.id ?? '')),
+    [preview, show] = useState(false),
+    [profile, expand] = useState(p?.panel === 'profile' || !s.artifacts.length),
+    [invalid, setInvalid] = useState(false),
+    [deleting, confirm] = useState(false),
+    [rank, announce] = useState(''),
+    [busy, setBusy] = useState(-1),
+    [error, setError] = useState(''),
+    [retry, setRetry] = useState(0)
+  const name = useRef<HTMLInputElement>(null)
+  const item = s.artifacts.find((a) => a.id === id) ?? s.artifacts[0],
+    idx = s.artifacts.indexOf(item)
+  const input = useMemo(() => {
+    const artifacts = s.artifacts
+    return {
+      profile: s.profile,
+      artifacts,
+      skills: calculateReadiness(s).skills,
+      snapshots: s.snapshots.filter((a) => artifacts.some((x) => x.snapshotIds?.includes(a.id))),
+      benchmarks: s.benchmarks.filter((a) => artifacts.some((x) => x.benchmarkIds?.includes(a.id))),
+    }
+  }, [s.artifacts, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers])
+  async function output(i: number) {
+    setError('')
+    if (!s.profile.name.trim()) {
+      show(false)
+      expand(true)
+      setInvalid(true)
+      requestAnimationFrame(() => name.current?.focus())
+      return
+    }
+    setBusy(i)
+    try {
+      const path =
+        i === 1
+          ? await exportPortfolioBundle(buildGithubPortfolioBundle(input))
+          : i === 0
+            ? await exportTextFile('index.html', buildStandalonePortfolioHtml(input))
+            : await exportTextFile('STAR.md', buildInterviewSummaryMarkdown(input))
+      if (path) s.pushToast({ level: 'success', message: path, copy: path })
+    } catch (e) {
+      setRetry(i)
+      setError(
+        ['index.html', 'GitHub 出力フォルダ / ZIP', 'STAR.md'][i] +
+          ' の書き出しに失敗しました（' +
+          errorMessage(e, '出力先を確認してください').slice(0, -1) +
+          '）。',
+      )
+    } finally {
+      setBusy(-1)
+    }
+  }
+  function move(i: number, delta: 1 | -1) {
+    if (!s.artifacts[i + delta]) return
+    s.moveArtifact(s.artifacts[i].id, delta)
+    announce(s.artifacts[i].title + ' ' + (i + delta + 1) + ' 位')
+  }
+  const [meta, setMeta] = useState(0)
+  return (
+    <>
+      <div className="spread pt-4">
+        <h1>Portfolio Studio</h1>
+        <div className="actions">
+          <div className="compact row" role="group" aria-label="表示切替">
+            <button aria-pressed={!preview} onClick={() => show(false)}>
+              編集
+            </button>
+            <button aria-pressed={preview} onClick={() => show(true)}>
+              プレビュー
+            </button>
+          </div>
+          {formats.map((f, i) => (
+            <button
+              className={i === (p?.format === 'github' ? 1 : 0) ? 'primary' : ''}
+              key={f}
+              disabled={busy >= 0}
+              onClick={() => output(i)}
+            >
+              {busy === i ? '書き出し中' : f}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <InlineError message={error} retry={() => output(retry)} />}
+      <div className="flex gap-3 flex-1 min-h-0">
+        <aside className="panel column w-[260px] shrink-0">
+          <div className="spread p-3">
+            <h2>マイ作品</h2>
+            <button
+              onClick={() => {
+                const a = artifact('新規作品', { category: String(p?.category ?? 'XR') })
+                s.saveArtifact(a)
+                select(a.id)
+                show(false)
+                expand(false)
+                setMeta((m) => m + 1)
+              }}
+            >
+              <Plus />
+              新規追加
+            </button>
+          </div>
+          <div className="scroll p-1">
+            {s.artifacts.map((a, i) => (
+              <button
+                key={a.id}
+                aria-current={a === item}
+                className="list !flex-col !items-start"
+                onClick={() => {
+                  select(a.id)
+                  show(false)
+                  expand(false)
+                }}
+                onKeyDown={(e) => {
+                  if (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                    e.preventDefault()
+                    move(i, e.key === 'ArrowUp' ? -1 : 1)
+                  }
+                }}
+              >
+                {a.isSample && <small className="border px-2 rounded-[4px]">サンプル</small>}
+                <span>{digits(a.title || '無題')}</span>
+              </button>
+            ))}
+            {!s.artifacts.some((a) => !a.isSample) && (
+              <div className="stack p-3 border-t">
+                {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (
+                  <button key={tab} onClick={() => s.setActiveTab(tab)}>
+                    {['3D Lab', 'Calculators', 'Tool Studio'][i]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <span aria-live="polite" className="sr-only">
+            {rank}
+          </span>
+          {item && (
+            <div className="footer row">
+              <button aria-label="上へ" disabled={idx === 0} onClick={() => move(idx, -1)}>
+                <ArrowUp />
+              </button>
+              <button
+                aria-label="下へ"
+                disabled={idx === s.artifacts.length - 1}
+                onClick={() => move(idx, 1)}
+              >
+                <ArrowDown />
+              </button>
+              <button className="text-destructive ml-auto" onClick={() => confirm(true)}>
+                <Trash2 />
+                削除
+              </button>
+            </div>
+          )}
+        </aside>
+        <section className={'panel scroll pad ' + (preview ? 'wide' : '')}>
+          <details open={profile} onToggle={(e) => expand(e.currentTarget.open)}>
+            <summary>プロフィール設定</summary>
+            <div className="stack pb-4">
+              {Object.entries(profileFields).map(([k, label]) => {
+                const props = {
+                  value: s.profile[k as keyof typeof profileFields],
+                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                    s.setProfile({ [k]: e.target.value })
+                    if (k === 'name') setInvalid(false)
+                  },
+                }
+                return (
+                  <label key={k} className="field">
+                    {label}
+                    {['bio', 'setupSteps', 'knownLimitations'].includes(k) ? (
+                      <textarea className="num" {...props} />
+                    ) : (
+                      <input
+                        className="num"
+                        ref={k === 'name' ? name : undefined}
+                        aria-invalid={k === 'name' && invalid}
+                        {...props}
+                      />
+                    )}
+                    {k === 'name' && invalid && (
+                      <span role="alert" className="text-destructive">
+                        氏名を入力してください
+                      </span>
+                    )}
+                  </label>
+                )
+              })}
+            </div>
+          </details>
+          {item && <Editor key={item.id + meta} item={item} />}
+        </section>
+        <section className={'panel column flex-1 ' + (!preview ? 'wide' : '')}>
+          <Preview input={input} />
+        </section>
+      </div>
+      {deleting && (
+        <ConfirmDialog
+          title={'「' + item.title + '」を削除しますか？'}
+          close={() => confirm(false)}
+          confirm={() => {
+            s.removeArtifact(item.id)
+            confirm(false)
+          }}
+        />
+      )}
+    </>
+  )
+}

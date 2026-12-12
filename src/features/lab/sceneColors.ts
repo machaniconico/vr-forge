@@ -1,0 +1,17 @@
+export const colors = {
+  space: '#0B0F17',
+  grid: '#25364C',
+  major: '#48627D',
+  white: '#EBF5FF',
+  x: '#FF786F',
+  y: '#70E6AC',
+  z: '#66A7FF',
+  left: '#48DBFB',
+  right: '#FFAD68',
+  glass: '#97DCCB',
+  steel: '#7899B9',
+  deep: '#294769',
+  heat: '#FF5932',
+  cold: '#4389D3',
+  violet: '#BB9AF7',
+}

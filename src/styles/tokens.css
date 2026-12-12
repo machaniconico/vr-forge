@@ -1,0 +1,16 @@
+@theme static {
+  --color-*: initial;
+  --color-background: #0B0F17;
+  --color-card: #111827;
+  --color-muted: #1A2233;
+  --color-border: #2B364A;
+  --color-border-strong: #64748B;
+  --color-foreground: #F8FAFC;
+  --color-muted-foreground: #94A3B8;
+  --color-accent: #22D3EE;
+  --color-warning: #F59E0B;
+  --color-success: #22C55E;
+  --color-destructive: #F87171;
+  --font-sans: 'IBM Plex Sans JP', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Sans JP', monospace;
+}
