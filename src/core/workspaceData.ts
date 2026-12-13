@@ -7,6 +7,13 @@ import type {
 } from './portfolioBuilder'
 import type { PresetValue } from '../data/curriculum'
 
+export const WORKSPACE_VERSION = 2
+
+export function normalizeWorkspaceVersion(version: unknown): typeof WORKSPACE_VERSION {
+  if (version === undefined || version === 1 || version === WORKSPACE_VERSION) return WORKSPACE_VERSION
+  throw new Error('未対応のワークスペース形式です。保存データを保護するため読み込みを中止しました。')
+}
+
 export const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 export const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)

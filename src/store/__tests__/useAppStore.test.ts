@@ -36,6 +36,7 @@ it('replays edits made during initial loading without discarding earlier workspa
   })
   const [key, serialized] = storage.setItem.mock.calls.at(-1)!
   expect(key).toBe(WORKSPACE_STORAGE_KEY)
+  expect(JSON.parse(serialized).schemaVersion).toBe(2)
   expect(JSON.parse(serialized)).not.toHaveProperty('activeTab')
   expect(JSON.parse(serialized)).not.toHaveProperty('toastQueue')
 })
@@ -221,4 +222,44 @@ it('keeps sample attachments when a saved snapshot or benchmark with the same ID
   expect(state.artifacts[0]).toMatchObject({ snapshotIds: sample.snapshotIds, benchmarkIds: sample.benchmarkIds })
   expect(state.artifacts[1]).toMatchObject({ snapshotIds: [sample.snapshotIds[1]], benchmarkIds: [] })
   await state.savePersistence()
+})
+
+it('normalizes v1 and v2 without changing profile data', async () => {
+  for (const schemaVersion of [1, 2]) {
+    vi.resetModules()
+    const storage = mockStorage(JSON.stringify({ schemaVersion, profile: { name: '作者' } }))
+    const { useAppStore } = await import('../useAppStore')
+    await useAppStore.getState().loadPersistence()
+    expect(useAppStore.getState()).toMatchObject({ schemaVersion: 2, profile: { name: '作者' } })
+    await useAppStore.getState().savePersistence()
+    expect(JSON.parse(storage.setItem.mock.calls.at(-1)![1]).schemaVersion).toBe(2)
+  }
+})
+
+it('blocks automatic writes for a newer workspace', async () => {
+  const storage = mockStorage('{"schemaVersion":3}')
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  await useAppStore.getState().savePersistence()
+  expect(useAppStore.getState().persistenceStatus).toBe('error')
+  expect(storage.setItem).not.toHaveBeenCalled()
+})
+
+it('shows a desktop recovery warning without saving it into the workspace', async () => {
+  const warning = 'バックアップから復元しました。'
+  const invoke = vi.fn().mockResolvedValueOnce({ data: { schemaVersion: 2, profile: { name: '復元' } }, warning })
+  vi.stubGlobal('window', { location: { hash: '' } })
+  vi.doMock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke }))
+  try {
+    const { useAppStore } = await import('../useAppStore')
+    await useAppStore.getState().loadPersistence()
+    expect(useAppStore.getState()).toMatchObject({
+      persistenceStatus: 'ready', profile: { name: '復元' }, toastQueue: [{ message: warning }],
+    })
+    await useAppStore.getState().savePersistence()
+    expect(invoke).toHaveBeenLastCalledWith('save_workspace_data', { data: expect.objectContaining({ schemaVersion: 2 }) })
+    expect(invoke.mock.calls.at(-1)![1].data).not.toHaveProperty('warning')
+  } finally {
+    vi.doUnmock('@tauri-apps/api/core')
+  }
 })

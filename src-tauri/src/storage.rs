@@ -24,16 +24,6 @@ fn workspace_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| format!("Could not resolve the app data directory: {err}"))
 }
 
-fn load_workspace(path: &Path) -> Result<Option<Value>, String> {
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|err| format!("Could not parse {}: {err}", path.display())),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(format!("Could not read {}: {err}", path.display())),
-    }
-}
-
 fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     let directory = path
         .parent()
@@ -45,20 +35,371 @@ fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub(crate) fn load_workspace_data(app: AppHandle) -> Result<Option<Value>, String> {
-    load_workspace(&workspace_path(&app)?)
+const VERSION: u64 = 2;
+const BACKUP_COUNT: usize = 5;
+const PNG_PREFIX: &str = "data:image/png;base64,";
+
+#[derive(serde::Serialize)]
+pub(crate) struct WorkspaceLoad {
+    data: Option<Value>,
+    warning: Option<String>,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, message.into())
+}
+
+fn decode_png(encoded: &str) -> io::Result<Vec<u8>> {
+    let bytes = STANDARD
+        .decode(encoded)
+        .map_err(|_| invalid("Invalid PNG base64"))?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(invalid("PNG データが無効です"));
+    }
+    Ok(bytes)
+}
+
+fn validate(data: &Value) -> io::Result<()> {
+    let fields = data
+        .as_object()
+        .ok_or_else(|| invalid("Expected workspace object"))?;
+    for (key, value) in fields {
+        let valid = match key.as_str() {
+            "schemaVersion" => match value.as_u64() {
+                Some(1 | VERSION) => true,
+                Some(v) if v > VERSION => {
+                    return Err(io::Error::new(
+                        ErrorKind::Unsupported,
+                        format!("Unsupported workspace version {v}"),
+                    ))
+                }
+                _ => false,
+            },
+            "completedLessonIds" | "completedProjectIds" => value
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string)),
+            "artifacts" | "snapshots" | "benchmarks" => value
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_object)),
+            "profile" | "aiConfig" | "quizAnswers" | "drillAnswers" | "drillUserNotes" => {
+                value.is_object()
+            }
+            "customHeadset" => value.is_null() || value.is_object(),
+            "selectedHeadsetId" => value.is_string(),
+            _ => true,
+        };
+        if !valid {
+            return Err(invalid(format!("Invalid workspace field {key}")));
+        }
+    }
+    Ok(())
+}
+
+// Inspect each component before descending, including dangling links.
+fn directory(path: &Path, create: bool) -> io::Result<()> {
+    if create {
+        match fs::create_dir(path) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            result => result?,
+        }
+    }
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || is_link(&meta) {
+        return Err(invalid(format!("Unsafe directory {}", path.display())));
+    }
+    Ok(())
+}
+
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        return meta.file_attributes() & 0x400 != 0; // FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
+fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+        Ok(meta) if meta.is_file() && !is_link(&meta) => fs::read(path).map(Some),
+        _ => Err(invalid(format!("Unsafe file {}", path.display()))),
+    }
+}
+
+fn png_id(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn asset_path(root: &Path, id: &str, create: bool) -> io::Result<PathBuf> {
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid("Invalid snapshot asset ID"));
+    }
+    let assets = root.join("assets");
+    directory(&assets, create)?;
+    let snapshots = assets.join("snapshots");
+    directory(&snapshots, create)?;
+    Ok(snapshots.join(format!("{id}.png")))
+}
+
+fn read_asset(root: &Path, reference: &str) -> io::Result<Vec<u8>> {
+    let id = reference
+        .strip_prefix("asset:snapshots/")
+        .and_then(|s| s.strip_suffix(".png"))
+        .ok_or_else(|| invalid("Invalid snapshot reference"))?;
+    let path = asset_path(root, id, false).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => invalid("Missing snapshot directory"),
+        _ => e,
+    })?;
+    let bytes = read_file(&path)?.ok_or_else(|| invalid("Missing snapshot"))?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || png_id(&bytes) != id {
+        return Err(invalid("Damaged snapshot"));
+    }
+    Ok(bytes)
+}
+
+#[derive(Clone, Copy)]
+enum Images {
+    Validate,
+    Embed,
+    Extract,
+}
+
+fn images(root: &Path, value: &mut Value, field: &str, mode: Images) -> io::Result<()> {
+    if field == "pngBase64" && !value.is_string() {
+        return Err(invalid("Invalid PNG field"));
+    }
+    match value {
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                images(root, item, key, mode)?;
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                images(root, item, "", mode)?;
+            }
+        }
+        Value::String(s)
+            if s.starts_with("asset:snapshots/")
+                || (field == "pngBase64" && s.starts_with("asset:")) =>
+        {
+            let bytes = read_asset(root, s)?;
+            if matches!(mode, Images::Embed) {
+                *s = format!("{PNG_PREFIX}{}", STANDARD.encode(bytes));
+            }
+        }
+        Value::String(s)
+            if s.starts_with(PNG_PREFIX) || (field == "pngBase64" && !s.is_empty()) =>
+        {
+            let bytes = decode_png(s.strip_prefix(PNG_PREFIX).unwrap_or(s))?;
+            if matches!(mode, Images::Extract) {
+                let id = png_id(&bytes);
+                let path = asset_path(root, &id, true)?;
+                if read_file(&path)?.as_deref() != Some(&bytes) {
+                    write_atomically(&path, &bytes)?;
+                }
+                *s = format!("asset:snapshots/{id}.png");
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
+fn parse(root: &Path, bytes: &[u8], mode: Images) -> io::Result<Value> {
+    let mut data: Value = serde_json::from_slice(bytes).map_err(|e| invalid(e.to_string()))?;
+    validate(&data)?;
+    images(root, &mut data, "", mode)?;
+    Ok(data)
+}
+
+fn encode(root: &Path, mut data: Value) -> io::Result<Vec<u8>> {
+    validate(&data)?;
+    data["schemaVersion"] = VERSION.into();
+    images(root, &mut data, "", Images::Extract)?;
+    Ok(serde_json::to_vec_pretty(&data)?)
+}
+
+fn timestamp() -> u128 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+}
+
+fn generation(path: &Path) -> Option<u128> {
+    path.file_name()?
+        .to_str()?
+        .strip_prefix("workspace-")?
+        .strip_suffix(".json")?
+        .parse()
+        .ok()
+}
+
+fn backups(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let dir = root.join("backups");
+    directory(&dir, true)?;
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if generation(&entry.path()).is_some() && entry.file_type()?.is_file() {
+            files.push(entry.path());
+        }
+    }
+    files.sort_by_cached_key(|p| std::cmp::Reverse(generation(p)));
+    Ok(files)
+}
+
+fn replace(
+    path: &Path,
+    original: &[u8],
+    keep: usize,
+    content: impl FnOnce() -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
+    let root = path.parent().unwrap();
+    let copies = backups(root)?;
+    let next = copies
+        .first()
+        .and_then(|p| generation(p))
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| invalid("Backup generation overflow"))?
+        .max(timestamp());
+    let backup = root.join("backups").join(format!("workspace-{next}.json"));
+    write_atomically(&backup, original)?;
+    write_atomically(path, &content()?)?;
+    for old in copies.iter().skip(keep.saturating_sub(1)) {
+        fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
+fn save_workspace(path: &Path, data: Value, keep: usize) -> io::Result<()> {
+    let root = path.parent().unwrap();
+    let content = encode(root, data)?;
+    if let Some(original) = read_file(path)? {
+        // A concurrent edit may have damaged or upgraded the file since hydration.
+        parse(root, &original, Images::Validate)?;
+        replace(path, &original, keep, || Ok(content))
+    } else {
+        write_atomically(path, &content)
+    }
+}
+
+fn restore_latest_valid_backup(path: &Path) -> io::Result<Option<Value>> {
+    let root = path.parent().unwrap();
+    for backup in backups(root)? {
+        let Some(bytes) = read_file(&backup)? else {
+            continue;
+        };
+        match parse(root, &bytes, Images::Embed) {
+            Ok(mut data) => {
+                data["schemaVersion"] = VERSION.into();
+                write_atomically(path, &encode(root, data.clone())?)?;
+                return Ok(Some(data));
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::Unsupported) => {
+                continue
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
+}
+
+fn load_workspace(path: &Path) -> io::Result<WorkspaceLoad> {
+    let root = path.parent().unwrap();
+    let Some(original) = read_file(path)? else {
+        return Ok(WorkspaceLoad {
+            data: None,
+            warning: None,
+        });
+    };
+    match parse(root, &original, Images::Embed) {
+        Ok(mut data) => {
+            if data.get("schemaVersion").and_then(Value::as_u64) != Some(VERSION) {
+                data["schemaVersion"] = VERSION.into();
+                replace(path, &original, BACKUP_COUNT, || encode(root, data.clone()))?;
+            }
+            Ok(WorkspaceLoad {
+                data: Some(data),
+                warning: None,
+            })
+        }
+        Err(e) if e.kind() == ErrorKind::InvalidData => {
+            let dir = root.join("quarantine");
+            directory(&dir, true)?;
+            let mut stamp = timestamp();
+            while dir
+                .join(format!("workspace-{stamp}.corrupt.json"))
+                .try_exists()?
+            {
+                stamp += 1;
+            }
+            // Keep the original in place until recovery succeeds, even on I/O errors.
+            write_atomically(
+                &dir.join(format!("workspace-{stamp}.corrupt.json")),
+                &original,
+            )?;
+            let data = restore_latest_valid_backup(path)?;
+            let message = if data.is_some() {
+                "破損したワークスペースを隔離し、バックアップから復元しました。"
+            } else {
+                fs::remove_file(path)?;
+                "破損したワークスペースを隔離しました。有効なバックアップがないため初期状態で開きます。"
+            };
+            Ok(WorkspaceLoad {
+                data,
+                warning: Some(message.into()),
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn with_workspace<T>(
+    app: &AppHandle,
+    action: impl FnOnce(&Path) -> io::Result<T>,
+) -> Result<T, String> {
+    let path = workspace_path(app)?;
+    let root = path.parent().ok_or("Missing workspace data directory")?;
+    let run = || {
+        fs::create_dir_all(root)?;
+        directory(root, false)?;
+        let lock = fs::File::options()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .read(true)
+            .open(root.join("workspace.lock"))?;
+        lock.lock()?;
+        action(&path)
+    };
+    run().map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[tauri::command]
-pub(crate) fn save_workspace_data(app: AppHandle, data: Value) -> Result<(), String> {
-    let path = workspace_path(&app)?;
-    let directory = path.parent().ok_or("Missing workspace data directory")?;
-    fs::create_dir_all(directory)
-        .map_err(|err| format!("Could not create {}: {err}", directory.display()))?;
-    let content = serde_json::to_vec_pretty(&data).map_err(|err| err.to_string())?;
-    write_atomically(&path, &content)
-        .map_err(|err| format!("Could not save {}: {err}", path.display()))
+pub(crate) async fn load_workspace_data(app: AppHandle) -> Result<WorkspaceLoad, String> {
+    tauri::async_runtime::spawn_blocking(move || with_workspace(&app, load_workspace))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn save_workspace_data(app: AppHandle, data: Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_workspace(&app, |path| save_workspace(path, data, BACKUP_COUNT))
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 async fn export_file(
@@ -99,10 +440,7 @@ pub(crate) async fn export_png_file(
     default_name: String,
     png_base64: String,
 ) -> Result<Option<String>, String> {
-    let content = STANDARD.decode(png_base64).map_err(|err| err.to_string())?;
-    if !content.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("PNG データが無効です".into());
-    }
+    let content = decode_png(&png_base64).map_err(|err| err.to_string())?;
     export_file(app, default_name, content).await
 }
 
@@ -291,10 +629,175 @@ mod tests {
         let directory = tempdir().unwrap();
         let path = directory.path().join("workspace.json");
 
-        assert_eq!(load_workspace(&path).unwrap(), None);
-        for data in [json!({"progress": [1, 2]}), json!({"progress": [3]})] {
+        assert_eq!(load_workspace(&path).unwrap().data, None);
+        for mut data in [json!({"progress": [1, 2]}), json!({"progress": [3]})] {
             write_atomically(&path, &serde_json::to_vec(&data).unwrap()).unwrap();
-            assert_eq!(load_workspace(&path).unwrap(), Some(data));
+            data["schemaVersion"] = json!(2);
+            assert_eq!(load_workspace(&path).unwrap().data, Some(data));
         }
+    }
+    #[test]
+    fn migrates_unversioned_workspace_to_v2_without_data_loss() {
+        for version in [None, Some(1)] {
+            let directory = tempdir().unwrap();
+            let path = directory.path().join("workspace.json");
+            let mut data = json!({"profile":{"name":"作者"}, "extra":{"nested":[true,42]}});
+            if let Some(v) = version {
+                data["schemaVersion"] = json!(v);
+            }
+            let original = serde_json::to_vec(&data).unwrap();
+            fs::write(&path, &original).unwrap();
+            data["schemaVersion"] = json!(2);
+            for _ in 0..2 {
+                assert_eq!(load_workspace(&path).unwrap().data.as_ref(), Some(&data));
+            }
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+                data
+            );
+            let copies = backups(directory.path()).unwrap();
+            assert_eq!(copies.len(), 1);
+            assert_eq!(fs::read(&copies[0]).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn keeps_n_backups_and_restores_the_latest_valid_one() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("workspace.json");
+        for i in 0..9 {
+            save_workspace(&path, json!({"progress":i}), 3).unwrap();
+        }
+        let copies = backups(directory.path()).unwrap();
+        assert_eq!(copies.len(), 3);
+        fs::write(&copies[0], b"broken").unwrap();
+        fs::write(&path, br#"{"snapshots":{}}"#).unwrap();
+        let recovered = load_workspace(&path).unwrap();
+        assert!(recovered.warning.is_some());
+        assert_eq!(recovered.data.unwrap()["progress"], 6);
+        assert_eq!(load_workspace(&path).unwrap().data.unwrap()["progress"], 6);
+    }
+
+    #[test]
+    fn quarantines_a_corrupt_workspace_instead_of_overwriting() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("workspace.json");
+        fs::write(&path, b"{broken").unwrap();
+        let result = load_workspace(&path).unwrap();
+        assert!(result.warning.is_some() && result.data.is_none());
+        assert!(!path.exists());
+        save_workspace(&path, json!({}), 5).unwrap();
+        let file = fs::read_dir(directory.path().join("quarantine"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert!(file
+            .file_name()
+            .to_str()
+            .unwrap()
+            .ends_with(".corrupt.json"));
+        assert_eq!(fs::read(file.path()).unwrap(), b"{broken");
+    }
+
+    #[test]
+    fn moves_embedded_png_to_asset_files_and_keeps_references() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("workspace.json");
+        let png = include_bytes!("../icons/icon.png");
+        let url = format!("{PNG_PREFIX}{}", STANDARD.encode(png));
+        let mut data = json!({"snapshots":[{"id":"../unsafe","pngBase64":url}], "artifacts":[{"snapshotIds":["../unsafe"]}]});
+        fs::write(&path, data.to_string()).unwrap();
+        data["schemaVersion"] = json!(2);
+        assert_eq!(load_workspace(&path).unwrap().data.as_ref(), Some(&data));
+        let disk: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let reference = disk["snapshots"][0]["pngBase64"].as_str().unwrap();
+        assert!(reference.starts_with("asset:snapshots/"));
+        assert_eq!(
+            fs::read(directory.path().join("assets").join(&reference[6..])).unwrap(),
+            png
+        );
+        save_workspace(&path, data.clone(), 5).unwrap();
+        assert_eq!(load_workspace(&path).unwrap().data, Some(data));
+    }
+
+    #[test]
+    fn rejects_asset_traversal_and_invalid_base64_before_replacing_workspace() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("workspace.json");
+        fs::write(&path, b"{}").unwrap();
+        for value in [
+            "asset:snapshots/../x.png",
+            "asset:/tmp/x.png",
+            r"asset:C:\x.png",
+            "data:image/png;base64,!",
+            "data:image/png;base64,YQ==",
+        ] {
+            assert!(save_workspace(&path, json!({"snapshots":[{"pngBase64":value}]}), 5).is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"{}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_asset_directories_and_files() {
+        use std::os::unix::fs::symlink;
+        let directory = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let path = directory.path().join("workspace.json");
+        let assets = directory.path().join("assets");
+        let url = format!(
+            "{PNG_PREFIX}{}",
+            STANDARD.encode(include_bytes!("../icons/icon.png"))
+        );
+        let data = json!({"snapshots":[{"pngBase64":url}]});
+        symlink(outside.path(), &assets).unwrap();
+        assert!(save_workspace(&path, data.clone(), 5).is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        fs::remove_file(&assets).unwrap();
+        save_workspace(&path, data.clone(), 5).unwrap();
+        let asset = fs::read_dir(assets.join("snapshots"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let target = outside.path().join("out.png");
+        fs::rename(&asset, &target).unwrap();
+        symlink(target, asset).unwrap();
+        assert!(save_workspace(&path, data, 5).is_err());
+        assert!(load_workspace(&path).unwrap().data.is_none());
+    }
+
+    #[test]
+    fn protects_future_versions_from_migration_and_autosave() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("workspace.json");
+        let raw = br#"{"schemaVersion":3,"newField":true}"#;
+        fs::write(&path, raw).unwrap();
+        assert!(load_workspace(&path).is_err());
+        assert!(save_workspace(&path, json!({}), BACKUP_COUNT).is_err());
+        assert_eq!(fs::read(&path).unwrap(), raw);
+        assert!(!dir.path().join("quarantine").exists());
+    }
+
+    #[test]
+    fn recovers_an_older_image_when_the_newer_asset_is_damaged() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("workspace.json");
+        let mut bytes = include_bytes!("../icons/icon.png").to_vec();
+        let snapshot = |png: &[u8]| json!({"snapshots":[{"id":"same","pngBase64":format!("{PNG_PREFIX}{}", STANDARD.encode(png))}],"schemaVersion":2});
+        let old = snapshot(&bytes);
+        save_workspace(&path, old.clone(), BACKUP_COUNT).unwrap();
+        bytes.push(0);
+        for _ in 0..2 {
+            save_workspace(&path, snapshot(&bytes), BACKUP_COUNT).unwrap();
+        }
+        fs::write(
+            asset_path(dir.path(), &png_id(&bytes), false).unwrap(),
+            b"broken",
+        )
+        .unwrap();
+        assert_eq!(load_workspace(&path).unwrap().data, Some(old));
     }
 }

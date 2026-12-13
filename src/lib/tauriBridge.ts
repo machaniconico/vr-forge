@@ -44,10 +44,15 @@ export async function listenOscMessages(handler: (message: OscMessage) => void):
   return inTauri() ? listen<OscMessage>('osc://message', ({ payload }) => handler(payload)) : () => {}
 }
 
-export async function loadWorkspaceData(): Promise<unknown> {
+interface WorkspaceLoad {
+  data: unknown
+  warning: string | null
+}
+
+export async function loadWorkspaceData(): Promise<WorkspaceLoad> {
   if (inTauri()) return invoke('load_workspace_data')
   const value = globalThis.localStorage.getItem(WORKSPACE_STORAGE_KEY)
-  return value === null ? null : JSON.parse(value)
+  return { data: value === null ? null : JSON.parse(value), warning: null }
 }
 export async function saveWorkspaceData(data: object): Promise<void> {
   if (inTauri()) return invoke('save_workspace_data', { data })

@@ -4,7 +4,7 @@ import { CUSTOM_HEADSET, HEADSETS, type HeadsetId, type HeadsetProfile } from '.
 import type { Benchmark, PortfolioArtifact, PortfolioProfile, Snapshot } from '../core/portfolioBuilder'
 import type { DeepLink, WorkspaceTab } from '../data/curriculum'
 import { getSampleTemplate, SAMPLE_ARTIFACTS } from '../data/samplePortfolio'
-import { dictionary, normalizePortfolio, record, str, strings } from '../core/workspaceData'
+import { dictionary, normalizePortfolio, normalizeWorkspaceVersion, record, str, strings, WORKSPACE_VERSION } from '../core/workspaceData'
 import { errorMessage } from '../core/display'
 import { GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '../core/generators'
 import { AI_PROVIDERS, loadWorkspaceData, saveWorkspaceData, type AiProviderKind, type OscMessage } from '../lib/tauriBridge'
@@ -13,6 +13,7 @@ export interface AiConfig { provider: AiProviderKind; baseUrl: string; model: st
 export interface OscLog extends OscMessage { id: string; direction: 'send' | 'receive'; error?: string }
 export interface Toast { id: string; message: string; level: 'info' | 'success' | 'error'; deepLink?: DeepLink; copy?: string; action?: () => void; persistence?: boolean }
 interface WorkspaceData {
+  schemaVersion: typeof WORKSPACE_VERSION
   selectedHeadsetId: HeadsetId
   customHeadset: HeadsetProfile | null
   completedLessonIds: string[]
@@ -102,6 +103,7 @@ export interface AppState extends WorkspaceData, SessionData {
 }
 
 const defaultWorkspace: WorkspaceData = {
+  schemaVersion: WORKSPACE_VERSION,
   selectedHeadsetId: 'quest-3', customHeadset: null, completedLessonIds: [], completedProjectIds: [],
   quizAnswers: {}, drillAnswers: {}, drillUserNotes: {}, artifacts: structuredClone([...SAMPLE_ARTIFACTS]),
   snapshots: [], benchmarks: [], aiConfig: { provider: 'LocalOpenAi', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
@@ -147,6 +149,7 @@ function readWorkspace(raw: unknown): WorkspaceData {
   const answers = (v: unknown) => dictionary(v, (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 4)
   const portfolio = normalizePortfolio(data)
   return {
+    schemaVersion: normalizeWorkspaceVersion(data.schemaVersion),
     ...portfolio,
     artifacts: Array.isArray(data.artifacts) ? portfolio.artifacts : structuredClone(defaultWorkspace.artifacts),
     selectedHeadsetId: HEADSETS.find((h) => h.id === data.selectedHeadsetId)?.id ?? defaultWorkspace.selectedHeadsetId,
@@ -279,7 +282,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (hydrated) return Promise.resolve()
       if (hydration) return hydration
       set({ persistenceStatus: 'loading', persistenceError: null })
-      hydration = loadWorkspaceData().then((raw) => {
+      hydration = loadWorkspaceData().then(({ data: raw, warning }) => {
         let workspace = readWorkspace(raw)
         const needsSave = editsBeforeLoad.length > 0
         try {
@@ -296,6 +299,7 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         hydrated = true
         set({ ...workspace, unsaved: needsSave, persistenceStatus: 'ready', persistenceError: null, toastQueue: get().toastQueue.filter((t) => !t.persistence) })
+        if (warning) get().pushToast({ level: 'error', message: warning })
         if (needsSave) return get().savePersistence()
       }).catch((error: unknown) => {
         const message = errorMessage(error, 'ワークスペースを読み込めませんでした')
