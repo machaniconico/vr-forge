@@ -92,6 +92,7 @@ export interface AppState extends WorkspaceData, SessionData {
   answerDaily: (day: string, choice: number) => void
   setHeroPaused: (paused: boolean) => void
   addOscLog: (log: Omit<OscLog, 'id'>) => void
+  addOscLogs: (logs: Omit<OscLog, 'id'>[]) => void
   clearOscLogs: () => void
   setAiConfig: (changes: Partial<AiConfig>) => void
   setProfile: (changes: Partial<PortfolioProfile>) => void
@@ -272,7 +273,10 @@ export const useAppStore = create<AppState>((set, get) => {
     remember: (changes) => set((state) => ({ recent: { ...state.recent, ...changes } })),
     answerDaily: (day, choice) => set({ dailyAnswer: { day, choice } }),
     setHeroPaused: (heroPaused) => set({ heroPaused }),
-    addOscLog: (log) => set((state) => ({ oscLogs: [...state.oscLogs.slice(-499), { ...log, id: sessionId() }] })),
+    addOscLog: (log) => get().addOscLogs([log]),
+    addOscLogs: (logs) => set((state) => ({
+      oscLogs: [...state.oscLogs, ...logs.slice(-500).map((log) => ({ ...log, id: sessionId() }))].slice(-500),
+    })),
     clearOscLogs: () => set({ oscLogs: [] }),
     setAiConfig: (changes) => edit((state) => ({ aiConfig: { ...state.aiConfig, ...changes } })),
     setProfile: (changes) => edit((state) => ({ profile: { ...state.profile, ...changes } })),

@@ -1,7 +1,11 @@
 import { errorMessage } from '@/core/display'
 import { LISTEN_PORT_ERROR, parseListenPort } from '@/core/oscPort'
-import { oscStartListener, oscStopListener } from '@/lib/tauriBridge'
+import { oscStartListener, oscStopListener, type OscMessage } from '@/lib/tauriBridge'
 import { app, toast } from './common'
+
+export function receiveOscMessages(messages: OscMessage[]) {
+  app().addOscLogs(messages.map((message) => ({ ...message, direction: 'receive' })))
+}
 
 /** コマンドパレットからの OSC 待受の開始と停止 */
 export async function toggleOsc() {
@@ -14,7 +18,7 @@ export async function toggleOsc() {
     } else {
       const port = parseListenPort(studio.listenPort)
       if (port === null) throw Error(LISTEN_PORT_ERROR)
-      await oscStartListener(port)
+      await oscStartListener(port, false, receiveOscMessages)
       setOscListening(true)
       toast('OSC の待受を開始しました :' + port)
     }

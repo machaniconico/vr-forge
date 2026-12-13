@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
+import { getPlatformCapabilities } from '@/lib/tauriBridge'
 import { CornerDownLeft, Search } from 'lucide-react'
 import { buildCommands, filterCommands, type Command, type CommandAction } from '@/core/commands'
 import { useAppStore } from '@/store/useAppStore'
@@ -24,7 +24,7 @@ function perform(action: CommandAction) {
 
 function PaletteDialog() {
   const listening = useAppStore((s) => s.oscListening)
-  const commands = useMemo(() => buildCommands({ native: isTauri(), oscListening: listening }), [listening])
+  const commands = useMemo(() => buildCommands({ native: getPlatformCapabilities().oscUdp, oscListening: listening }), [listening])
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const results = useMemo(() => filterCommands(commands, query), [commands, query])

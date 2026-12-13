@@ -8,8 +8,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc, Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -19,6 +19,25 @@ use url::Url;
 const MAX_BYTES: usize = 128 * 1024;
 const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(60);
+const CHAT_CANCELED: &str = "AI チャットを中断しました";
+
+#[derive(Default)]
+pub(crate) struct ChatState(Arc<Mutex<Option<ActiveChat>>>);
+
+struct ActiveChat {
+    id: Option<u64>,
+    canceled: Arc<AtomicBool>,
+}
+
+struct ChatGuard(Arc<Mutex<Option<ActiveChat>>>);
+
+impl Drop for ChatGuard {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0.lock() {
+            *active = None;
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum AiProviderKind {
@@ -389,7 +408,90 @@ fn terminate(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn run_cli(command: &mut Command, timeout: Duration) -> Result<String, String> {
+#[cfg(windows)]
+mod windows_job {
+    use std::{ffi::c_void, os::windows::io::AsRawHandle, process::Child, ptr::null_mut};
+
+    #[repr(C)]
+    struct BasicLimits {
+        process_time: i64,
+        job_time: i64,
+        flags: u32,
+        min_working_set: usize,
+        max_working_set: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority: u32,
+        scheduling: u32,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io: [u64; 6],
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory: usize,
+        peak_job_memory: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: i32,
+            info: *const c_void,
+            size: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    pub(super) struct Job(*mut c_void);
+
+    impl Job {
+        pub(super) fn assign(child: &Child) -> Option<Self> {
+            let job = unsafe { CreateJobObjectW(null_mut(), std::ptr::null()) };
+            if job.is_null() {
+                return None;
+            }
+            let job = Self(job);
+            let mut limits: ExtendedLimits = unsafe { std::mem::zeroed() };
+            limits.basic.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            unsafe {
+                if SetInformationJobObject(
+                    job.0,
+                    9,
+                    (&limits as *const ExtendedLimits).cast(),
+                    std::mem::size_of::<ExtendedLimits>() as u32,
+                ) == 0
+                    || AssignProcessToJobObject(job.0, child.as_raw_handle()) == 0
+                {
+                    return None;
+                }
+            }
+            Some(job)
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+fn run_cli(
+    command: &mut Command,
+    timeout: Duration,
+    canceled: &AtomicBool,
+) -> Result<String, String> {
+    if canceled.load(Ordering::Acquire) {
+        return Err(CHAT_CANCELED.into());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -400,6 +502,8 @@ fn run_cli(command: &mut Command, timeout: Duration) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("CLI を起動できません: {err}"))?;
+    #[cfg(windows)]
+    let job = windows_job::Job::assign(&child);
     let (sender, receiver) = mpsc::channel();
     let total = Arc::new(AtomicUsize::new(0));
     capture_pipe(child.stdout.take().unwrap(), total.clone(), sender.clone());
@@ -411,6 +515,9 @@ fn run_cli(command: &mut Command, timeout: Duration) -> Result<String, String> {
         let mut output = None;
         let mut error_done = false;
         loop {
+            if canceled.load(Ordering::Acquire) {
+                return Err(CHAT_CANCELED.into());
+            }
             if let Ok(result) = receiver.try_recv() {
                 output = Some(result?);
             }
@@ -434,6 +541,8 @@ fn run_cli(command: &mut Command, timeout: Duration) -> Result<String, String> {
         }
     })();
     if result.is_err() {
+        #[cfg(windows)]
+        drop(job);
         terminate(&mut child);
     }
     result
@@ -451,7 +560,11 @@ fn codex_output(output: &str) -> String {
         .join("\n")
 }
 
-fn chat_cli(req: &AiChatRequest, model: Option<&str>) -> Result<String, String> {
+fn chat_cli(
+    req: &AiChatRequest,
+    model: Option<&str>,
+    canceled: &AtomicBool,
+) -> Result<String, String> {
     let status = ai_detect_providers()
         .into_iter()
         .find(|status| status.kind == req.provider)
@@ -476,6 +589,7 @@ fn chat_cli(req: &AiChatRequest, model: Option<&str>) -> Result<String, String> 
                     .arg("--help")
                     .stdin(Stdio::null()),
                 Duration::from_secs(3),
+                canceled,
             )
             .is_ok_and(|help| {
                 help.contains("--approval-mode")
@@ -495,6 +609,9 @@ fn chat_cli(req: &AiChatRequest, model: Option<&str>) -> Result<String, String> 
                 .as_ref()
                 .and_then(|_| find_executable(&path_entries(), "python3"));
         }
+    }
+    if canceled.load(Ordering::Acquire) {
+        return Err(CHAT_CANCELED.into());
     }
     let path = executable.ok_or("対応する CLI が PATH に見つかりません")?;
     let input = prompt.reopen().map_err(|err| err.to_string())?;
@@ -516,6 +633,7 @@ fn chat_cli(req: &AiChatRequest, model: Option<&str>) -> Result<String, String> 
                 Stdio::from(input)
             }),
         CHAT_TIMEOUT,
+        canceled,
     )?;
     let content = if req.provider == AiProviderKind::CodexCli {
         codex_output(&output)
@@ -528,7 +646,10 @@ fn chat_cli(req: &AiChatRequest, model: Option<&str>) -> Result<String, String> 
     Ok(content.trim().to_owned())
 }
 
-fn chat(req: AiChatRequest) -> Result<AiChatResponse, String> {
+fn chat(req: AiChatRequest, canceled: &AtomicBool) -> Result<AiChatResponse, String> {
+    if canceled.load(Ordering::Acquire) {
+        return Err(CHAT_CANCELED.into());
+    }
     if req.messages.is_empty()
         || !req
             .messages
@@ -563,8 +684,11 @@ fn chat(req: AiChatRequest) -> Result<AiChatResponse, String> {
             .map_err(|err| format!("AI サーバーに接続できません: {err}"))?;
         parse_openai_response(&response_json(response)?)?.to_owned()
     } else {
-        chat_cli(&req, model)?
+        chat_cli(&req, model, canceled)?
     };
+    if canceled.load(Ordering::Acquire) {
+        return Err(CHAT_CANCELED.into());
+    }
     Ok(AiChatResponse {
         provider: req.provider,
         model: model.map(str::to_owned),
@@ -573,15 +697,104 @@ fn chat(req: AiChatRequest) -> Result<AiChatResponse, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn ai_chat(req: AiChatRequest) -> Result<AiChatResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || chat(req))
-        .await
-        .map_err(|err| err.to_string())?
+pub(crate) async fn ai_chat(
+    req: AiChatRequest,
+    request_id: Option<u64>,
+    state: tauri::State<'_, ChatState>,
+) -> Result<AiChatResponse, String> {
+    let canceled = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state.0.lock().map_err(|err| err.to_string())?;
+        if active.is_some() {
+            return Err("前の AI リクエストの接続終了を待っています".into());
+        }
+        *active = Some(ActiveChat {
+            id: request_id,
+            canceled: canceled.clone(),
+        });
+    }
+    let guard = ChatGuard(state.0.clone());
+    let worker_flag = canceled.clone();
+    let is_http = req.provider == AiProviderKind::LocalOpenAi;
+    let worker = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        chat(req, &worker_flag)
+    });
+    if is_http {
+        // ureq is synchronous. Release the UI promptly while retaining the slot
+        // until the connection returns or hits its existing request deadline.
+        while !worker.inner().is_finished() {
+            if canceled.load(Ordering::Acquire) {
+                return Err(CHAT_CANCELED.into());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    worker.await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub(crate) fn cancel_ai_chat(
+    request_id: Option<u64>,
+    state: tauri::State<'_, ChatState>,
+) -> Result<bool, String> {
+    let active = state.0.lock().map_err(|err| err.to_string())?;
+    if let Some(active) = active
+        .as_ref()
+        .filter(|active| request_id.is_none() || active.id == request_id)
+    {
+        active.canceled.store(true, Ordering::Release);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_stops_a_running_chat_within_one_second() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("started");
+        #[cfg(unix)]
+        let mut command = {
+            let mut command = Command::new("sh");
+            command.args(["-c", "echo started > started; exec sleep 30"]);
+            command
+        };
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("powershell.exe");
+            command.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Set-Content started ready; Start-Sleep -Seconds 30",
+            ]);
+            command
+        };
+        command.current_dir(directory.path());
+        let canceled = Arc::new(AtomicBool::new(false));
+        let flag = canceled.clone();
+        let (tx, rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let _ = tx.send(run_cli(&mut command, Duration::from_secs(5), &flag));
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !marker.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(marker.exists(), "child never started");
+        canceled.store(true, Ordering::Release);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .unwrap_err(),
+            CHAT_CANCELED
+        );
+        worker.join().unwrap();
+    }
 
     #[test]
     fn accepts_http_and_preserves_openai_prefix() {
@@ -774,7 +987,7 @@ mod tests {
         let mut hung = Command::new("sh");
         hung.args(["-c", "sleep 30 & wait"]);
         let start = Instant::now();
-        assert!(run_cli(&mut hung, timeout)
+        assert!(run_cli(&mut hung, timeout, &AtomicBool::new(false))
             .unwrap_err()
             .contains("タイムアウト"));
         assert!(start.elapsed() < Duration::from_secs(2));
@@ -784,14 +997,16 @@ mod tests {
             "-c",
             "head -c 100000 /dev/zero; head -c 50000 /dev/zero >&2",
         ]);
-        assert!(run_cli(&mut large, Duration::from_secs(2))
-            .unwrap_err()
-            .contains("128 KiB"));
+        assert!(
+            run_cli(&mut large, Duration::from_secs(2), &AtomicBool::new(false))
+                .unwrap_err()
+                .contains("128 KiB")
+        );
 
         let mut normal = Command::new("sh");
         normal.args(["-c", "printf 'answer'; printf 'diagnostic' >&2"]);
         assert_eq!(
-            run_cli(&mut normal, Duration::from_secs(2)).unwrap(),
+            run_cli(&mut normal, Duration::from_secs(2), &AtomicBool::new(false)).unwrap(),
             "answer"
         );
     }

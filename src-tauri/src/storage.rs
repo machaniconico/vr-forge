@@ -24,7 +24,7 @@ fn workspace_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| format!("Could not resolve the app data directory: {err}"))
 }
 
-fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "missing parent directory"))?;
@@ -110,7 +110,7 @@ fn directory(path: &Path, create: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn is_link(meta: &fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -444,7 +444,7 @@ pub(crate) async fn export_png_file(
     export_file(app, default_name, content).await
 }
 
-fn sanitize_relative_path(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn sanitize_relative_path(path: &str) -> Result<PathBuf, String> {
     let invalid = || format!("Invalid relative bundle path: {path:?}");
     // Interpret Windows and Unix separators consistently on every host.
     if path.starts_with(['/', '\\']) || path.contains([':', '\0']) {

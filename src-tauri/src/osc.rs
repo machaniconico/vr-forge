@@ -1,18 +1,22 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use rosc::{decoder, encoder, OscMessage, OscPacket, OscType};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{self, ErrorKind},
+    fs,
+    io::{self, ErrorKind, Read},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, State};
 
-const READ_TIMEOUT: Duration = Duration::from_millis(100);
+const READ_TIMEOUT: Duration = Duration::from_millis(16);
+const LIVE_BATCH_SIZE: usize = 128;
 // Bound the input to rosc's recursive bundle decoder.
 const MAX_PACKET_SIZE: usize = decoder::MTU;
 
@@ -124,7 +128,80 @@ pub(crate) async fn osc_send(
 }
 
 #[derive(Default)]
-pub(crate) struct OscListenerState(Mutex<Option<Listener>>);
+pub(crate) struct OscListenerState(Mutex<Option<Listener>>, Arc<Mutex<Recording>>);
+
+const MAX_RECORDING_BYTES: usize = 8 * 1024 * 1024;
+const MAX_RECORDING_PACKETS: usize = 10_000;
+const MAX_RECORDING_TIME: Duration = Duration::from_secs(120);
+
+#[derive(Default)]
+struct Recording {
+    started: Option<Instant>,
+    packets: Vec<RawPacket>,
+    bytes: usize,
+    limit_reached: bool,
+}
+
+#[derive(Clone)]
+struct RawPacket {
+    offset_us: u64,
+    source: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecordingStatus {
+    recording: bool,
+    packet_count: usize,
+    limit_reached: bool,
+}
+
+impl Recording {
+    fn status(&mut self) -> RecordingStatus {
+        if self
+            .started
+            .is_some_and(|started| started.elapsed() >= MAX_RECORDING_TIME)
+        {
+            self.started = None;
+            self.limit_reached = true;
+        }
+        RecordingStatus {
+            recording: self.started.is_some(),
+            packet_count: self.packets.len(),
+            limit_reached: self.limit_reached,
+        }
+    }
+
+    fn capture(&mut self, source: SocketAddr, bytes: &[u8]) {
+        let Some(started) = self.started else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        if self.bytes + bytes.len() > MAX_RECORDING_BYTES
+            || self.packets.len() >= MAX_RECORDING_PACKETS
+            || elapsed >= MAX_RECORDING_TIME
+        {
+            self.started = None;
+            self.limit_reached = true;
+            return;
+        }
+        self.bytes += bytes.len();
+        self.packets.push(RawPacket {
+            offset_us: elapsed.as_micros() as u64,
+            source: source.to_string(),
+            bytes: bytes.to_vec(),
+        });
+    }
+}
+
+fn bind_address(allow_lan: Option<bool>) -> Ipv4Addr {
+    if allow_lan == Some(true) {
+        Ipv4Addr::UNSPECIFIED
+    } else {
+        Ipv4Addr::LOCALHOST
+    }
+}
 
 struct Listener {
     stop: Arc<AtomicBool>,
@@ -135,7 +212,8 @@ impl OscListenerState {
     fn start(
         &self,
         port: u16,
-        on_message: impl Fn(OscMessageDto) + Send + 'static,
+        allow_lan: Option<bool>,
+        on_messages: impl Fn(Vec<OscMessageDto>) + Send + 'static,
     ) -> Result<u16, String> {
         let mut active = self.0.lock().map_err(|err| err.to_string())?;
         if active
@@ -145,7 +223,7 @@ impl OscListenerState {
             return Err("An OSC listener is already running".into());
         }
 
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port))
+        let socket = UdpSocket::bind((bind_address(allow_lan), port))
             .map_err(|err| format!("Could not bind OSC port {port}: {err}"))?;
         let bound_port = socket.local_addr().map_err(|err| err.to_string())?.port();
         socket
@@ -154,9 +232,10 @@ impl OscListenerState {
 
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = Arc::clone(&stop);
+        let recording = Arc::clone(&self.1);
         let thread = thread::Builder::new()
             .name("osc-listener".into())
-            .spawn(move || receive_messages(socket, &stop_worker, on_message))
+            .spawn(move || receive_messages(socket, &stop_worker, &recording, on_messages))
             .map_err(|err| format!("Could not start OSC listener: {err}"))?;
         *active = Some(Listener { stop, thread });
         Ok(bound_port)
@@ -172,6 +251,7 @@ impl OscListenerState {
                 .join()
                 .map_err(|_| "OSC listener panicked".to_string())?;
         }
+        self.1.lock().map_err(|err| err.to_string())?.started = None;
         Ok(())
     }
 }
@@ -182,44 +262,63 @@ impl Drop for OscListenerState {
     }
 }
 
-fn receive_messages(socket: UdpSocket, stop: &AtomicBool, on_message: impl Fn(OscMessageDto)) {
-    // Read the full datagram so oversized input also gets dropped on Windows.
-    let mut buffer = [0; 65_535];
-    while !stop.load(Ordering::Relaxed) {
-        match socket.recv_from(&mut buffer) {
-            Ok((size, source)) if size <= MAX_PACKET_SIZE => {
-                if let Ok(([], packet)) = decoder::decode_udp(&buffer[..size]) {
-                    let timestamp_ms = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as u64;
-                    let source = source.to_string();
-                    let mut packets = vec![packet];
-                    while let Some(packet) = packets.pop() {
-                        if stop.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        match packet {
-                            OscPacket::Bundle(bundle) => {
-                                packets.extend(bundle.content.into_iter().rev());
-                            }
-                            OscPacket::Message(message) => {
-                                if let Ok(args) =
-                                    message.args.into_iter().map(OscArgDto::try_from).collect()
-                                {
-                                    on_message(OscMessageDto {
-                                        address: message.addr,
-                                        args,
-                                        source: source.clone(),
-                                        timestamp_ms,
-                                    });
-                                }
-                            }
-                        }
-                    }
+fn decode_messages(
+    bytes: &[u8],
+    source: &str,
+    timestamp_ms: u64,
+    mut on_message: impl FnMut(OscMessageDto),
+) {
+    if bytes.len() > MAX_PACKET_SIZE {
+        return;
+    }
+    let Ok(([], packet)) = decoder::decode_udp(bytes) else {
+        return;
+    };
+    let mut packets = vec![packet];
+    while let Some(packet) = packets.pop() {
+        match packet {
+            OscPacket::Bundle(bundle) => packets.extend(bundle.content.into_iter().rev()),
+            OscPacket::Message(message) => {
+                if let Ok(args) = message.args.into_iter().map(OscArgDto::try_from).collect() {
+                    on_message(OscMessageDto {
+                        address: message.addr,
+                        args,
+                        source: source.to_owned(),
+                        timestamp_ms,
+                    });
                 }
             }
-            Ok(_) => {}
+        }
+    }
+}
+
+fn receive_messages(
+    socket: UdpSocket,
+    stop: &AtomicBool,
+    recording: &Mutex<Recording>,
+    on_messages: impl Fn(Vec<OscMessageDto>),
+) {
+    // Keep raw datagrams intact, including packets the live monitor cannot decode.
+    let mut buffer = [0; 65_535];
+    let mut batch = Vec::new();
+    let mut flushed = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        match socket.recv_from(&mut buffer) {
+            Ok((size, source)) => {
+                if let Ok(mut recording) = recording.lock() {
+                    recording.capture(source, &buffer[..size]);
+                }
+                let timestamp_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                decode_messages(
+                    &buffer[..size],
+                    &source.to_string(),
+                    timestamp_ms,
+                    |message| batch.push(message),
+                );
+            }
             Err(err)
                 if matches!(
                     err.kind(),
@@ -227,17 +326,39 @@ fn receive_messages(socket: UdpSocket, stop: &AtomicBool, on_message: impl Fn(Os
                 ) => {}
             Err(_) => break,
         }
+        if !batch.is_empty()
+            && (batch.len() >= LIVE_BATCH_SIZE || flushed.elapsed() >= READ_TIMEOUT)
+        {
+            on_messages(std::mem::take(&mut batch));
+            flushed = Instant::now();
+        }
+    }
+    if !batch.is_empty() {
+        on_messages(batch);
+    }
+    if let Ok(mut recording) = recording.lock() {
+        recording.started = None;
     }
 }
 
 #[tauri::command]
 pub(crate) fn osc_start_listener(
+    webview: tauri::Webview,
     app: AppHandle,
     state: State<'_, OscListenerState>,
     port: u16,
+    allow_lan: Option<bool>,
+    messages: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<u16, String> {
-    state.start(port, move |message| {
-        let _ = app.emit("osc://message", message);
+    let channel = messages.map(|id| id.channel_on::<_, Vec<OscMessageDto>>(webview));
+    state.start(port, allow_lan, move |batch| {
+        if let Some(channel) = &channel {
+            let _ = channel.send(batch);
+        } else {
+            for message in batch {
+                let _ = app.emit("osc://message", message);
+            }
+        }
     })
 }
 
@@ -250,6 +371,44 @@ pub(crate) fn osc_stop_listener(state: State<'_, OscListenerState>) -> Result<()
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn lan_bind_requires_explicit_opt_in() {
+        assert_eq!(bind_address(None), Ipv4Addr::LOCALHOST);
+        assert_eq!(bind_address(Some(false)), Ipv4Addr::LOCALHOST);
+        assert_eq!(bind_address(Some(true)), Ipv4Addr::UNSPECIFIED);
+    }
+
+    #[test]
+    fn records_and_returns_packets_in_order() {
+        let mut recording = Recording {
+            started: Some(Instant::now()),
+            ..Default::default()
+        };
+        let source: SocketAddr = "127.0.0.1:9000".parse().unwrap();
+        let first = encode_message("/first".into(), vec![]).unwrap();
+        let second = encode_message("/second".into(), vec![]).unwrap();
+        recording.capture(source, &first);
+        recording.capture(source, &second);
+        assert_eq!(recording.packets.len(), 2);
+        assert_eq!(recording.packets[0].bytes, first);
+        assert_eq!(recording.packets[1].bytes, second);
+        assert!(recording.packets[0].offset_us <= recording.packets[1].offset_us);
+    }
+
+    #[test]
+    fn reads_vrchat_avatar_fixture() {
+        let root = tempfile::tempdir().unwrap();
+        let avatars = root.path().join("usr_test/Avatars");
+        fs::create_dir_all(&avatars).unwrap();
+        fs::write(avatars.join("avtr_test.json"), r#"{"id":"avtr_test","name":"Test","parameters":[{"name":"Toggle","input":{"address":"/avatar/parameters/Toggle","type":"Bool"}}]}"#).unwrap();
+        let avatars = avatars_in(root.path());
+        assert_eq!(avatars.len(), 1);
+        assert_eq!(
+            avatars[0].parameters[0].input.as_ref().unwrap().kind,
+            "Bool"
+        );
+    }
 
     fn sample_args() -> Vec<OscArgDto> {
         vec![
@@ -284,12 +443,14 @@ mod tests {
         let state = OscListenerState::default();
         let (tx, rx) = mpsc::channel();
         let port = state
-            .start(0, move |message| {
-                let _ = tx.send(message);
+            .start(0, None, move |message| {
+                for item in message {
+                    let _ = tx.send(item);
+                }
             })
             .unwrap();
         assert_ne!(port, 0);
-        assert!(state.start(port, |_| {}).is_err());
+        assert!(state.start(port, None, |_| {}).is_err());
 
         let bytes = encode_message("/test/loopback".into(), sample_args()).unwrap();
         send_datagram("127.0.0.1", port, &bytes).unwrap();
@@ -301,7 +462,241 @@ mod tests {
 
         state.stop().unwrap();
         state.stop().unwrap();
-        assert_eq!(state.start(port, |_| {}).unwrap(), port);
+        assert_eq!(state.start(port, None, |_| {}).unwrap(), port);
         state.stop().unwrap();
     }
+}
+
+#[tauri::command]
+pub(crate) fn start_osc_recording(
+    state: State<'_, OscListenerState>,
+) -> Result<RecordingStatus, String> {
+    let listener = state.0.lock().map_err(|err| err.to_string())?;
+    if !listener
+        .as_ref()
+        .is_some_and(|listener| !listener.thread.is_finished())
+    {
+        return Err("Start the OSC listener before recording".into());
+    }
+    let mut recording = state.1.lock().map_err(|err| err.to_string())?;
+    if recording.status().recording {
+        return Err("OSC recording is already running".into());
+    }
+    *recording = Recording {
+        started: Some(Instant::now()),
+        ..Default::default()
+    };
+    Ok(recording.status())
+}
+
+#[tauri::command]
+pub(crate) fn stop_osc_recording(
+    state: State<'_, OscListenerState>,
+) -> Result<RecordingStatus, String> {
+    let mut recording = state.1.lock().map_err(|err| err.to_string())?;
+    recording.status();
+    recording.started = None;
+    Ok(recording.status())
+}
+
+#[tauri::command]
+pub(crate) fn get_osc_recording_status(
+    state: State<'_, OscListenerState>,
+) -> Result<RecordingStatus, String> {
+    Ok(state.1.lock().map_err(|err| err.to_string())?.status())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecordedPacket {
+    offset_us: u64,
+    source: String,
+    bytes_base64: String,
+}
+
+#[tauri::command]
+pub(crate) async fn get_osc_recording(
+    state: State<'_, OscListenerState>,
+) -> Result<Vec<RecordedPacket>, String> {
+    let recording = state.1.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let packets = recording
+            .lock()
+            .map_err(|err| err.to_string())?
+            .packets
+            .clone();
+        Ok(packets
+            .into_iter()
+            .map(|packet| RecordedPacket {
+                offset_us: packet.offset_us,
+                source: packet.source,
+                bytes_base64: STANDARD.encode(packet.bytes),
+            })
+            .collect())
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReplayPacket {
+    offset_us: u64,
+    messages: Vec<OscMessageDto>,
+}
+
+#[tauri::command]
+pub(crate) async fn replay_osc_recording(
+    state: State<'_, OscListenerState>,
+) -> Result<Vec<ReplayPacket>, String> {
+    let recording = state.1.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut recording = recording.lock().map_err(|err| err.to_string())?;
+        if recording.status().recording {
+            return Err("Stop the recording before replaying it".into());
+        }
+        let packets = recording.packets.clone();
+        drop(recording);
+        Ok(packets
+            .into_iter()
+            .map(|packet| {
+                let mut messages = Vec::new();
+                decode_messages(
+                    &packet.bytes,
+                    &packet.source,
+                    packet.offset_us / 1000,
+                    |message| messages.push(message),
+                );
+                ReplayPacket {
+                    offset_us: packet.offset_us,
+                    messages,
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct AvatarParameter {
+    name: String,
+    input: Option<AvatarEndpoint>,
+    output: Option<AvatarEndpoint>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct AvatarEndpoint {
+    address: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct VrchatAvatar {
+    id: String,
+    name: String,
+    parameters: Vec<AvatarParameter>,
+}
+
+fn avatar_entries(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .take(1000)
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .path()
+                .symlink_metadata()
+                .is_ok_and(|meta| !crate::storage::is_link(&meta))
+        })
+}
+
+fn avatars_in(root: &Path) -> Vec<VrchatAvatar> {
+    if !root
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.is_dir() && !crate::storage::is_link(&meta))
+    {
+        return Vec::new();
+    }
+    let mut avatars = Vec::new();
+    for user in
+        avatar_entries(root).filter(|entry| entry.file_name().to_string_lossy().starts_with("usr_"))
+    {
+        let directory = user.path().join("Avatars");
+        if !user.file_type().is_ok_and(|kind| kind.is_dir())
+            || !directory
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_dir() && !crate::storage::is_link(&meta))
+        {
+            continue;
+        }
+        for config in avatar_entries(&directory).filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        }) {
+            const MAX_CONFIG: u64 = 1024 * 1024;
+            let path = config.path();
+            if !path.symlink_metadata().is_ok_and(|meta| {
+                meta.is_file() && !crate::storage::is_link(&meta) && meta.len() <= MAX_CONFIG
+            }) {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            if fs::File::open(path)
+                .and_then(|file| file.take(MAX_CONFIG + 1).read_to_end(&mut bytes))
+                .is_ok()
+                && bytes.len() as u64 <= MAX_CONFIG
+            {
+                if let Ok(avatar) = serde_json::from_slice::<VrchatAvatar>(&bytes) {
+                    if !avatars
+                        .iter()
+                        .any(|item: &VrchatAvatar| item.id == avatar.id)
+                    {
+                        avatars.push(avatar);
+                    }
+                }
+            }
+            if avatars.len() == 200 {
+                break;
+            }
+        }
+        if avatars.len() == 200 {
+            break;
+        }
+    }
+    avatars.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    avatars
+}
+
+#[cfg(windows)]
+fn avatar_root() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .map(|path| PathBuf::from(path).join("AppData/LocalLow/VRChat/VRChat/OSC"))
+}
+
+#[cfg(not(windows))]
+fn avatar_root() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let suffix = "steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat/OSC";
+    [
+        ".local/share/Steam",
+        ".steam/steam",
+        ".var/app/com.valvesoftware.Steam/data/Steam",
+    ]
+    .into_iter()
+    .map(|root| home.join(root).join(suffix))
+    .find(|path| path.is_dir())
+}
+
+#[tauri::command]
+pub(crate) async fn list_vrchat_osc_avatars() -> Result<Vec<VrchatAvatar>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        avatar_root().map_or_else(Vec::new, |root| avatars_in(&root))
+    })
+    .await
+    .map_err(|err| err.to_string())
 }

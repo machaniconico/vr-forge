@@ -1,14 +1,19 @@
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
 import { TriangleAlert, Bot, Save, Copy, Undo2 } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, Modal, app, artifact, hub, toast, fail } from '@/components/ui/common'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { receiveOscMessages } from '@/components/ui/toggleOsc'
 import { GENERATOR_LABELS } from '@/data/catalog'
 import { LISTEN_PORT_ERROR, LISTEN_PORT_MAX, LISTEN_PORT_MIN, parseListenPort } from '@/core/oscPort'
 import { generateCode, generatorGuides, GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '@/core/generators'
-import { oscSend, oscStartListener, oscStopListener, exportTextFile, type OscArg } from '@/lib/tauriBridge'
+import {
+  oscSend, oscStartListener, oscStopListener, exportTextFile, getPlatformCapabilities,
+  getOscRecordingStatus, startOscRecording, stopOscRecording, replayOscRecording, listVrchatOscAvatars,
+  pickProjectDirectory, writeProjectFiles, type ExportFile, type OscArg, type OscRecordingStatus,
+  type OscReplayPacket, type VrchatOscAvatar,
+} from '@/lib/tauriBridge'
 import { CodeHighlight } from './CodeHighlight'
 import { OscMonitor, sampleOsc } from './OscMonitor'
 
@@ -33,7 +38,7 @@ function Osc() {
   const oscLogs = useAppStore((s) => s.oscLogs),
     oscListening = useAppStore((s) => s.oscListening),
     receive = useAppStore((s) => s.studio.listenPort),
-    native = isTauri()
+    native = getPlatformCapabilities().oscUdp
   const setReceive = (listenPort: string) => app().setStudio({ listenPort })
   const [host, setHost] = useState('127.0.0.1'),
     [port, setPort] = useState('9000'),
@@ -44,27 +49,134 @@ function Osc() {
     [error, setError] = useState('')
   const [paused, pause] = useState<typeof oscLogs | null>(null)
   const [filter, setFilter] = useState('')
-  const [replay, setReplay] = useState(false)
+  const [source, setSource] = useState<'live' | 'sample' | 'capture'>('live')
   const [playing, setPlaying] = useState(false)
   const [sampleCount, setSampleCount] = useState(0)
+  const [allowLan, setAllowLan] = useState(false)
+  const [recording, setRecording] = useState<OscRecordingStatus>()
+  const [captureBusy, setCaptureBusy] = useState(false)
+  const [capture, setCapture] = useState<OscReplayPacket[]>([])
+  const [captureLogs, setCaptureLogs] = useState<typeof oscLogs>([])
+  const [avatars, setAvatars] = useState<VrchatOscAvatar[]>()
+  const [avatarId, setAvatarId] = useState('')
+  const [avatarLoading, setAvatarLoading] = useState(false)
+  const [nativeError, setNativeError] = useState('')
   const elapsed = useRef(0)
+  const cursor = useRef(0)
+  const replay = source !== 'live'
+  const avatar = avatars?.find((item) => item.id === avatarId)
+
+  useEffect(() => {
+    if (!native) return
+    let active = true
+    void getOscRecordingStatus().then((value) => {
+      if (active) setRecording(value)
+    }, (error: unknown) => {
+      if (active) setNativeError(errorMessage(error, 'OSC の録画状態を取得できませんでした'))
+    })
+    return () => { active = false }
+  }, [native, oscListening])
+
+  useEffect(() => {
+    if (!recording?.recording || captureBusy || pending) return
+    let active = true
+    let polling = false
+    const timer = window.setInterval(() => {
+      if (polling) return
+      polling = true
+      void getOscRecordingStatus().then((value) => {
+        if (active) setRecording(value)
+      }, (error: unknown) => {
+        if (active) setNativeError(errorMessage(error, 'OSC の録画状態を取得できませんでした'))
+      }).finally(() => { polling = false })
+    }, 500)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [recording?.recording, captureBusy, pending])
+
   useEffect(() => {
     if (!replay || !playing) return
     const start = performance.now() - elapsed.current
     const tick = () => {
       elapsed.current = performance.now() - start
-      const count = sampleOsc.filter((sample) => sample.at <= elapsed.current).length
-      setSampleCount(count)
-      if (count === sampleOsc.length) setPlaying(false)
+      if (source === 'sample') {
+        const count = sampleOsc.filter((sample) => sample.at <= elapsed.current).length
+        setSampleCount(count)
+        if (count === sampleOsc.length) setPlaying(false)
+        return
+      }
+      const batch: typeof oscLogs = []
+      while (cursor.current < capture.length && capture[cursor.current].offsetUs / 1000 <= elapsed.current) {
+        const packetIndex = cursor.current++
+        capture[packetIndex].messages.forEach((message, index) => batch.push({
+          ...message, direction: 'receive', id: 'capture-' + packetIndex + '-' + index,
+        }))
+      }
+      if (batch.length) setCaptureLogs((previous) => previous.concat(batch).slice(-500))
+      if (cursor.current === capture.length) setPlaying(false)
     }
     tick()
-    const timer = window.setInterval(tick, 45)
+    const timer = window.setInterval(tick, 16)
     return () => window.clearInterval(timer)
-  }, [replay, playing])
+  }, [capture, replay, playing, source])
+
+  function rewind() {
+    elapsed.current = 0
+    cursor.current = 0
+    setSampleCount(0)
+    setCaptureLogs([])
+  }
+
   const sampleLogs: typeof oscLogs = sampleOsc.slice(0, sampleCount).map(({ at, address, args }, i) => ({
     id: 'sample-' + i, address, args, source: '同梱サンプル', direction: 'receive', timestamp_ms: at,
   }))
-  const logs = (replay ? sampleLogs : (paused ?? oscLogs)).filter((log) => log.address.includes(filter.trim()))
+  const logs = (source === 'sample' ? sampleLogs : source === 'capture' ? captureLogs : (paused ?? oscLogs))
+    .filter((log) => log.address.includes(filter.trim()))
+
+  async function captureAction(action: 'start' | 'stop' | 'replay') {
+    setCaptureBusy(true)
+    setNativeError('')
+    try {
+      if (action === 'replay') {
+        const result = await replayOscRecording()
+        if (!result.some((packet) => packet.messages.length)) {
+          throw new Error('この録画にはモニターで表示できる OSC メッセージがありません')
+        }
+        setCapture(result)
+        rewind()
+        setSource('capture')
+        setPlaying(true)
+      } else {
+        setRecording(await (action === 'start' ? startOscRecording() : stopOscRecording()))
+        if (action === 'start') {
+          setPlaying(false)
+          setSource('live')
+          setCapture([])
+          pause(null)
+        }
+      }
+    } catch (error) {
+      setNativeError(errorMessage(error, '録画の操作に失敗しました'))
+    } finally {
+      setCaptureBusy(false)
+    }
+  }
+
+  async function loadAvatars() {
+    setAvatarLoading(true)
+    setNativeError('')
+    try {
+      const found = await listVrchatOscAvatars()
+      setAvatars(found)
+      setAvatarId(found[0]?.id ?? '')
+    } catch (error) {
+      setNativeError(errorMessage(error, 'VRChat アバター設定を読み込めませんでした'))
+    } finally {
+      setAvatarLoading(false)
+    }
+  }
   async function toggle() {
     busy(true)
     setError('')
@@ -73,7 +185,7 @@ function Osc() {
       else {
         const listenPort = parseListenPort(receive)
         if (listenPort === null) throw Error(LISTEN_PORT_ERROR)
-        await oscStartListener(listenPort)
+        await oscStartListener(listenPort, allowLan, receiveOscMessages)
       }
       app().setOscListening(!oscListening)
     } catch (e) {
@@ -184,32 +296,109 @@ function Osc() {
               {error}
             </p>
           )}
-          <button type="button" disabled={!native || pending} onClick={toggle}>
+          {native && (
+            <label className="row">
+              <input type="checkbox" checked={allowLan} disabled={oscListening || pending}
+                onChange={(event) => setAllowLan(event.target.checked)} />
+              LAN からの受信を許可
+            </label>
+          )}
+          <button type="button" disabled={!native || pending || captureBusy} onClick={toggle}>
             {pending ? '処理中' : oscListening ? '待受停止' : '待受開始'}
           </button>
+          {native && (
+            <section className="stack pt-3 border-t" aria-label="OSC 録画と VRChat アバター">
+              <h3>OSC 録画</h3>
+              <div className="row flex-wrap">
+                <button type="button" disabled={!oscListening || pending || captureBusy || !recording}
+                  onClick={() => void captureAction(recording?.recording ? 'stop' : 'start')}>
+                  {recording?.recording ? '録画停止' : '録画開始'}
+                </button>
+                <button type="button" disabled={pending || captureBusy || !recording?.packetCount || recording.recording}
+                  onClick={() => void captureAction('replay')}>
+                  録画をリプレイ
+                </button>
+              </div>
+              <p className="text-muted-foreground num" role="status">
+                {recording ? (
+                  (recording.recording ? '録画中' : '録画停止中') + ' · ' + recording.packetCount + ' パケット'
+                  + (recording.limitReached ? ' (録画上限に達しました)' : '')
+                ) : '録画状態を確認中'}
+              </p>
+              <button type="button" disabled={avatarLoading} onClick={() => void loadAvatars()}>
+                {avatarLoading ? '設定を読み込み中' : 'VRChat アバター設定を読み込む'}
+              </button>
+              {avatars?.length === 0 && <p role="status">VRChat の OSC アバター設定が見つかりませんでした。</p>}
+              {!!avatars?.length && (
+                <label className="field">
+                  アバター
+                  <select value={avatarId} onChange={(event) => setAvatarId(event.target.value)}>
+                    {avatars.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
+                  </select>
+                </label>
+              )}
+              {avatar && avatar.parameters.some(({ input }) => input && ['Bool', 'Float', 'Int'].includes(input.type)) && (
+                <label className="field">
+                  アバターの送信パラメーター
+                  <select key={avatar.id} defaultValue="" onChange={(event) => {
+                    const input = avatar.parameters[Number(event.target.value)]?.input
+                    if (!input) return
+                    setAddr(input.address)
+                    setText(input.type === 'Bool' ? '[true]' : input.type === 'Float' ? '[0.5]' : '[0]')
+                  }}>
+                    <option value="" disabled>パラメーターを選択</option>
+                    {avatar.parameters.map(({ name, input }, index) =>
+                      input && ['Bool', 'Float', 'Int'].includes(input.type)
+                        ? <option key={index} value={index}>{name} ({input.type})</option> : null)}
+                  </select>
+                </label>
+              )}
+              {avatar && (
+                <details>
+                  <summary>OSC パラメーター ({avatar.parameters.length} 件)</summary>
+                  {avatar.parameters.length === 0 ? <p>パラメーターは登録されていません。</p> : (
+                    <dl className="stack num break-words pt-2">
+                      {avatar.parameters.map(({ name, input, output }, index) => (
+                        <div key={index}>
+                          <dt>{name}</dt>
+                          {input && <dd className="text-muted-foreground">入力 {input.address} ({input.type})</dd>}
+                          {output && <dd className="text-muted-foreground">出力 {output.address} ({output.type})</dd>}
+                          {!input && !output && <dd className="text-muted-foreground">OSC アドレス未設定</dd>}
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </details>
+              )}
+              {nativeError && <p role="alert" className="text-destructive break-words">{nativeError}</p>}
+            </section>
+          )}
         </div>
       </form>
       <div className="panel column">
         <div className="row flex-wrap p-4">
           <label className="row">ログの入力元
-            <select value={replay ? 'recording' : 'live'} onChange={(e) => {
+            <select value={source} onChange={(event) => {
               setPlaying(false)
-              setReplay(e.target.value === 'recording')
+              rewind()
+              setSource(event.target.value as typeof source)
             }}>
               <option value="live">ライブ OSC</option>
-              <option value="recording">記録データ再生</option>
+              <option value="sample">同梱サンプル</option>
+              {!!capture.length && <option value="capture">録画リプレイ</option>}
             </select>
           </label>
           {replay && <>
             <button type="button" onClick={() => {
-              if (!playing && sampleCount === sampleOsc.length) { elapsed.current = 0; setSampleCount(0) }
+              if (!playing && (source === 'sample' ? sampleCount === sampleOsc.length : cursor.current === capture.length)) rewind()
               setPlaying(!playing)
-            }}>{playing ? '再生を一時停止' : sampleCount ? '再生する' : '再生開始'}</button>
-            <button type="button" onClick={() => { setPlaying(false); elapsed.current = 0; setSampleCount(0) }}>先頭に戻す</button>
+            }}>{playing ? '再生を一時停止' : '再生する'}</button>
+            <button type="button" onClick={() => { setPlaying(false); rewind() }}>先頭に戻す</button>
+            {source === 'capture' && <span className="text-muted-foreground">アプリ内再生</span>}
           </>}
         </div>
         <div className="spread px-4 pb-3">
-          <h2>{replay ? '記録データ再生' : 'OSC ログ'}</h2>
+          <h2>{source === 'capture' ? '録画リプレイ' : source === 'sample' ? '同梱サンプル' : 'OSC ログ'}</h2>
           {!replay && <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
             {paused ? 'ログ再開 (Resume)' : 'ログ一時停止 (Pause)'}
           </button>}
@@ -234,7 +423,7 @@ function Osc() {
           </label>
         </div>
         <div className="scroll">
-          <OscMonitor key={replay ? 'recording' : 'live'} logs={logs} />
+          <OscMonitor key={source} logs={logs} />
           <table className="num table-fixed">
             <thead>
               <tr>
@@ -272,7 +461,7 @@ function Osc() {
             <div className="p-5 text-muted-foreground num">
               {filter.trim()
                 ? '一致するログはありません'
-                : replay ? '再生を開始すると同梱サンプルが表示されます。'
+                : replay ? (playing ? '再生中のメッセージを待っています' : '再生を開始するとログが表示されます')
                 : paused
                   ? '一時停止中'
                   : oscListening
@@ -302,7 +491,10 @@ function Code() {
     [problem, setProblem] = useState(''),
     [idea, setIdea] = useState(''),
     [reverting, revert] = useState(false),
-    [preview, setPreview] = useState(true)
+    [preview, setPreview] = useState(true),
+    [projectExport, setProjectExport] = useState<ExportFile[]>(),
+    [exporting, setExporting] = useState(false),
+    [exportError, setExportError] = useState('')
   const valid =
     id !== 'vrchat-osc' ||
     (/^[a-zA-Z0-9_]{1,64}$/.test(parameter) && Number.isInteger(+port) && +port > 0 && +port <= 65535)
@@ -311,8 +503,10 @@ function Code() {
       valid ? { unrealTarget: target, oscParameter: parameter, oscPort: +port } : {},
     ),
     file = files[index] ?? files[0],
-    key =
-      file.filename + (id === 'vrchat-osc' ? parameter + ':' + port : id === 'unreal-vr-bridge' ? target : '')
+    key = draftKey(file.filename)
+  function draftKey(filename: string) {
+    return filename + (id === 'vrchat-osc' ? parameter + ':' + port : id === 'unreal-vr-bridge' ? target : '')
+  }
   // 空文字の下書きも編集内容として扱う
   const draft = Object.hasOwn(drafts, key) ? drafts[key] : undefined,
     code = draft ?? file.content,
@@ -335,6 +529,23 @@ function Code() {
     setIdea('')
     toast('作品を保存しました', work.id)
   }
+  async function exportProject() {
+    if (!projectExport || exporting) return
+    setExporting(true)
+    setExportError('')
+    try {
+      const folder = await pickProjectDirectory(true)
+      if (!folder) return
+      const count = await writeProjectFiles(folder, projectExport)
+      toast(count + ' ファイルを書き出しました')
+      setProjectExport(undefined)
+    } catch (error) {
+      setExportError(errorMessage(error, 'プロジェクトに書き出せませんでした'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="split studio-code">
       <aside className="panel scroll p-2">
@@ -449,12 +660,39 @@ function Code() {
           >
             ファイル保存
           </button>
+          {getPlatformCapabilities().directProjectExport && (
+            <button disabled={!valid} onClick={() => {
+              setExportError('')
+              setProjectExport(files.map((item) => ({
+                relativePath: item.filename, content: drafts[draftKey(item.filename)] ?? item.content,
+              })))
+            }}>ローカルフォルダへ直接書き出し</button>
+          )}
           <button className="primary" disabled={blocked} onClick={() => setTitle(file.filename)}>
             <Save />
             マイ作品として保存
           </button>
         </div>
       </section>
+      {projectExport && (
+        <Modal title="ローカルフォルダへ直接書き出し" close={() => { if (!exporting) setProjectExport(undefined) }}>
+          <div className="stack">
+            <p>選択したフォルダに以下のファイルを作成します。既存ファイルがある場合は書き出しを停止します。</p>
+            <ul className="num break-words">
+              {projectExport.map(({ relativePath, content }) => (
+                <li key={relativePath}>{relativePath} ({new TextEncoder().encode(content).length.toLocaleString()} B)</li>
+              ))}
+            </ul>
+            {exportError && <p role="alert" className="text-destructive break-words">{exportError}</p>}
+            <div className="actions">
+              <button disabled={exporting} onClick={() => setProjectExport(undefined)}>閉じる</button>
+              <button className="primary" disabled={exporting} onClick={() => void exportProject()}>
+                {exporting ? '処理中' : 'フォルダを選んで書き出す'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {reverting && (
         <ConfirmDialog
           title="編集内容を破棄しますか？"

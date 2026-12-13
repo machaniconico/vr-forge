@@ -1,10 +1,12 @@
 import { errorMessage } from '@/core/display'
 import { useState, useLayoutEffect, useRef } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
 import {
   aiDetectProviders,
   aiListLocalModels,
   aiChat,
+  cancelAiChat,
+  getPlatformCapabilities,
+  nextAiChatRequestId,
   AI_PROVIDERS,
   type AiProviderStatus,
   type AiProviderKind,
@@ -32,9 +34,32 @@ export function AiDrawer() {
   const [custom, setCustom] = useState(false)
   const isLocal = config.provider === 'LocalOpenAi'
   const requestSeq = useRef(0)
+  const pendingChat = useRef<number | null>(null)
+  const canceledChat = useRef<number | null>(null)
+  const [canceling, setCanceling] = useState(false)
+
+  async function cancel() {
+    const id = pendingChat.current
+    if (id === null || canceledChat.current === id) return
+    canceledChat.current = id
+    setCanceling(true)
+    try {
+      if (!(await cancelAiChat(id)) && pendingChat.current === id) {
+        canceledChat.current = null
+        setCanceling(false)
+      }
+    } catch (error) {
+      if (pendingChat.current === id) {
+        canceledChat.current = null
+        setCanceling(false)
+        setError(errorMessage(error, 'AI チャットを中断できませんでした'))
+      }
+    }
+  }
   async function run(job: string) {
     const seq = ++requestSeq.current
     const current = () => seq === requestSeq.current && session === useHub.getState()
+    let chatId: number | undefined
     remember(job)
     setBusy(job)
     setError('')
@@ -57,7 +82,13 @@ export function AiDrawer() {
         const messages: AiMessage[] = test
           ? [{ role: 'user', content: 'Reply OK' }]
           : [...history, { role: 'user', content: text }]
-        const response = await aiChat({ ...config, messages })
+        chatId = nextAiChatRequestId()
+        pendingChat.current = chatId
+        const response = await aiChat({ ...config, messages }, chatId)
+        if (canceledChat.current === chatId && current()) {
+          setResult('中断しました')
+          return
+        }
         if (!current()) return
         if (test) setResult('接続成功')
         else {
@@ -66,13 +97,21 @@ export function AiDrawer() {
         }
       }
     } catch (e) {
-      if (current()) setError(errorMessage(e, 'AI サービスに接続できませんでした'))
+      if (current()) {
+        if (chatId !== undefined && canceledChat.current === chatId) setResult('中断しました')
+        else setError(errorMessage(e, 'AI サービスに接続できませんでした'))
+      }
     } finally {
-      if (current()) setBusy('')
+      if (chatId !== undefined && pendingChat.current === chatId) pendingChat.current = null
+      if (current()) {
+        setBusy('')
+        setCanceling(false)
+      }
     }
   }
   useLayoutEffect(() => {
     setBusy('')
+    setCanceling(false)
     setResult('')
     if (draft !== null) {
       setError('')
@@ -84,6 +123,11 @@ export function AiDrawer() {
     }
     return () => {
       requestSeq.current++
+      const id = pendingChat.current
+      if (id !== null) {
+        pendingChat.current = null
+        void cancelAiChat(id).catch(() => {})
+      }
     }
   }, [session])
   if (draft === null) return null
@@ -122,6 +166,11 @@ export function AiDrawer() {
         >
           Cloud CLI
         </button>
+        {(busy === '送信' || busy === 'テスト') && getPlatformCapabilities().aiChatCancellation && (
+          <button className="min-h-11" disabled={canceling} onClick={() => void cancel()}>
+            {canceling ? '中断中' : '中断'}
+          </button>
+        )}
         <button onClick={() => hub(null)}>閉じる</button>
       </div>
       <fieldset disabled={!!busy} className="stack">
@@ -161,7 +210,7 @@ export function AiDrawer() {
           </>
         ) : (
           <>
-            {!isTauri() && <p>Cloud CLI はデスクトップアプリで利用できます</p>}
+            {getPlatformCapabilities().platform === 'web' && <p>Cloud CLI はデスクトップアプリで利用できます</p>}
             <label className="field">
               CLI
               <select

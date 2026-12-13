@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle,
-  exportPortfolioBundle, listenOscMessages, type OscMessage } from '../tauriBridge'
+  exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -64,4 +64,39 @@ it('maps IPC DTOs exactly and treats native cancellation as a normal result', as
   })
   expect(await listenOscMessages(received)).toBe(unlisten)
   expect(received).toHaveBeenCalledWith(payload)
+})
+
+it('reports capabilities for web and desktop', async () => {
+  expect(getPlatformCapabilities()).toEqual({
+    platform: 'web', localProjectAudit: false, directProjectExport: false,
+    openXrRuntime: false, systemTelemetry: false, oscUdp: false, oscRecording: false,
+    vrchatAvatars: false, aiChatCancellation: true, windowState: false,
+  })
+  await expect(scanLocalProject('/workspace')).rejects.toThrow('デスクトップ版')
+  await expect(inspectOpenXrRuntime()).resolves.toMatchObject({ status: 'unavailable', name: null })
+  expect(invoke).not.toHaveBeenCalled()
+  vi.stubGlobal('window', {})
+  expect(getPlatformCapabilities()).toEqual({
+    platform: 'desktop', localProjectAudit: true, directProjectExport: true,
+    openXrRuntime: true, systemTelemetry: true, oscUdp: true, oscRecording: true,
+    vrchatAvatars: true, aiChatCancellation: true, windowState: true,
+  })
+  await oscStartListener(9001, true)
+  expect(invoke).toHaveBeenLastCalledWith('osc_start_listener', { port: 9001, allowLan: true })
+  await scanLocalProject('/workspace')
+  expect(invoke).toHaveBeenLastCalledWith('scan_local_project', { rootPath: '/workspace' })
+})
+
+it('aborts an in-flight browser chat', async () => {
+  vi.stubGlobal('fetch', vi.fn((_url, init: RequestInit) => new Promise((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+  })))
+  const request = aiChat({
+    provider: 'LocalOpenAi', baseUrl: 'http://localhost:11434/v1', model: 'forge',
+    messages: [{ role: 'user', content: '確認' }],
+  }, 99)
+  const result = expect(request).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(cancelAiChat(99)).resolves.toBe(true)
+  await result
+  await expect(cancelAiChat(99)).resolves.toBe(false)
 })

@@ -13,6 +13,7 @@ import { LESSON_INDEX as LESSONS } from '@/data/curriculumIndex'
 import { useAppStore } from '@/store/useAppStore'
 import { DailyChallengeCard } from './DailyChallengeCard'
 import { DashboardHero } from './DashboardHero'
+import { DesktopEnvironmentPanel } from './DesktopEnvironmentPanel'
 import { LauncherRail } from './LauncherRail'
 import { LearningMatrix } from './LearningMatrix'
 import { RecentEvidenceStrip } from './RecentEvidenceStrip'
@@ -129,6 +130,7 @@ export default function DashboardView() {
           <LearningMatrix />
           <DailyChallengeCard />
         </div>
+        <DesktopEnvironmentPanel />
       </div>
     </div>
   )

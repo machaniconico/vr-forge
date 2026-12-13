@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core'
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { strToU8, zipSync } from 'fflate'
 import { normalizeDashes } from '../core/content'
@@ -29,13 +29,106 @@ const MAX_AI_BYTES = 128 * 1024
 const noUdp = () => new Error('ブラウザプレビューでは UDP を使えません')
 const inTauri = () => typeof window !== 'undefined' && isTauri()
 
+export interface PlatformCapabilities {
+  platform: 'web' | 'desktop'
+  localProjectAudit: boolean
+  directProjectExport: boolean
+  openXrRuntime: boolean
+  systemTelemetry: boolean
+  oscUdp: boolean
+  oscRecording: boolean
+  vrchatAvatars: boolean
+  aiChatCancellation: boolean
+  windowState: boolean
+}
+
+export function getPlatformCapabilities(): PlatformCapabilities {
+  const desktop = inTauri()
+  return {
+    platform: desktop ? 'desktop' : 'web',
+    localProjectAudit: desktop, directProjectExport: desktop,
+    openXrRuntime: desktop, systemTelemetry: desktop,
+    oscUdp: desktop, oscRecording: desktop, vrchatAvatars: desktop,
+    aiChatCancellation: true, windowState: desktop,
+  }
+}
+
+export interface OpenXrRuntime {
+  status: 'available' | 'unavailable'
+  name: string | null
+  manifestPath: string | null
+  source: 'environment' | 'registry' | 'xdg' | null
+  steamVrDetected: boolean
+}
+
+export interface SystemTelemetry {
+  os: string
+  architecture: string
+  logicalCpuCount: number | null
+  availableMemoryBytes: number | null
+  gpuName: string | null
+}
+
+export interface ProjectAuditReport {
+  projectName: string
+  engines: ('Unity' | 'Unreal' | 'Blender')[]
+  filesScanned: number
+  limit: 'files' | 'time' | 'canceled' | null
+  skippedEntries: number
+  unityPackages: Record<string, string>
+  unitySettings: Record<string, string>
+  unrealSettings: Record<string, string>
+  blendFiles: number
+  textureCount: number
+  largeTextureCount: number
+  largeTextures: { relativePath: string; bytes: number }[]
+}
+
+export interface ExportFile { relativePath: string; content: string }
+export interface OscRecordingStatus { recording: boolean; packetCount: number; limitReached: boolean }
+export interface OscRecordedPacket { offsetUs: number; source: string; bytesBase64: string }
+export interface OscReplayPacket { offsetUs: number; messages: OscMessage[] }
+export interface VrchatOscEndpoint { address: string; type: string }
+export interface VrchatOscAvatar {
+  id: string
+  name: string
+  parameters: { name: string; input: VrchatOscEndpoint | null; output: VrchatOscEndpoint | null }[]
+}
+
+function desktopInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!inTauri()) return Promise.reject(new Error('この機能はデスクトップ版で利用できます'))
+  return invoke<T>(command, args)
+}
+
+export const inspectOpenXrRuntime = (): Promise<OpenXrRuntime> => inTauri()
+  ? invoke('inspect_openxr_runtime')
+  : Promise.resolve({ status: 'unavailable', name: null, manifestPath: null, source: null, steamVrDetected: false })
+export const getSystemTelemetry = (): Promise<SystemTelemetry | null> => inTauri()
+  ? invoke('get_system_telemetry')
+  : Promise.resolve(null)
+export const pickProjectDirectory = (forExport = false) => desktopInvoke<string | null>('pick_project_directory', { forExport })
+export function scanLocalProject(rootPath: string, onProgress?: (filesScanned: number) => void) {
+  return desktopInvoke<ProjectAuditReport>('scan_local_project', {
+    rootPath, ...(inTauri() && onProgress ? { progress: new Channel(onProgress) } : {}),
+  })
+}
+export const cancelProjectScan = () => desktopInvoke<void>('cancel_project_scan')
+export const writeProjectFiles = (targetDir: string, files: readonly ExportFile[]) =>
+  desktopInvoke<number>('write_project_files', { targetDir, files })
+export const startOscRecording = () => desktopInvoke<OscRecordingStatus>('start_osc_recording')
+export const stopOscRecording = () => desktopInvoke<OscRecordingStatus>('stop_osc_recording')
+export const getOscRecordingStatus = () => desktopInvoke<OscRecordingStatus>('get_osc_recording_status')
+export const getOscRecording = () => desktopInvoke<OscRecordedPacket[]>('get_osc_recording')
+export const replayOscRecording = () => desktopInvoke<OscReplayPacket[]>('replay_osc_recording')
+export const listVrchatOscAvatars = () => desktopInvoke<VrchatOscAvatar[]>('list_vrchat_osc_avatars')
+
 export async function oscSend(request: OscSendRequest): Promise<void> {
   if (!inTauri()) throw noUdp()
   await invoke('osc_send', { ...request })
 }
-export async function oscStartListener(port: number): Promise<void> {
+export async function oscStartListener(port: number, allowLan = false, onMessages?: (messages: OscMessage[]) => void): Promise<void> {
   if (!inTauri()) throw noUdp()
-  await invoke('osc_start_listener', { port })
+  await invoke('osc_start_listener', { port, allowLan, ...(onMessages ? { messages: new Channel(onMessages) } : {}) })
 }
 export async function oscStopListener(): Promise<void> {
   if (inTauri()) await invoke('osc_stop_listener')
@@ -174,8 +267,19 @@ export async function aiListLocalModels(baseUrl: string): Promise<string[]> {
   }
 }
 
-export async function aiChat(req: AiChatRequest): Promise<AiChatResponse> {
-  if (inTauri()) return invoke('ai_chat', { req })
+const webChats = new Map<number, AbortController>()
+let chatSequence = 0
+export const nextAiChatRequestId = () => ++chatSequence
+
+export async function cancelAiChat(requestId?: number): Promise<boolean> {
+  if (inTauri()) return invoke('cancel_ai_chat', { requestId })
+  const controller = webChats.get(requestId ?? chatSequence)
+  controller?.abort()
+  return !!controller
+}
+
+export async function aiChat(req: AiChatRequest, requestId = nextAiChatRequestId()): Promise<AiChatResponse> {
+  if (inTauri()) return invoke('ai_chat', { req, requestId })
   if (req.provider !== 'LocalOpenAi') throw new Error('Cloud CLI はデスクトップアプリで利用できます')
   const model = req.model?.trim()
   if (!model || !req.baseUrl) throw new Error('ベース URL とモデル名を指定してください')
@@ -186,10 +290,18 @@ export async function aiChat(req: AiChatRequest): Promise<AiChatResponse> {
   if (messagesSize > MAX_AI_BYTES || !req.messages.some((message) => message.role === 'user' && message.content.trim())) {
     throw new Error('128 KiB 以内でユーザーのメッセージを指定してください')
   }
-  const result = await readJson(openAiPath(httpBase(req.baseUrl), 'chat/completions'), AbortSignal.timeout(60_000), {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages: req.messages, stream: false }),
-  })
+  const controller = new AbortController()
+  webChats.set(requestId, controller)
+  let result: unknown
+  try {
+    result = await readJson(openAiPath(httpBase(req.baseUrl), 'chat/completions'),
+      AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: req.messages, stream: false }),
+      })
+  } finally {
+    webChats.delete(requestId)
+  }
   const choices = field(result, 'choices')
   const content = Array.isArray(choices) ? field(field(choices[0], 'message'), 'content') : undefined
   if (typeof content !== 'string' || !content.trim()) throw new Error('AI 応答に本文がありません')

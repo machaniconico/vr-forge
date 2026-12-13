@@ -1,12 +1,12 @@
 import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft } from 'lucide-react'
-import { type ReactNode, useEffect } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
+import { type ReactNode, useContext, useEffect, useState } from 'react'
 import { getHeadset, HEADSETS, type HeadsetId } from '@/core/headsets'
 import { WORKSPACES, workspaceName, type NavGroup } from '@/data/catalog'
 import { PROJECTS, projectLink } from '@/data/projects'
 import type { WorkspaceTab } from '@/data/curriculum'
 import { useAppStore } from '@/store/useAppStore'
-import { listenOscMessages } from '@/lib/tauriBridge'
+import { getPlatformCapabilities, getSystemTelemetry, inspectOpenXrRuntime, listenOscMessages } from '@/lib/tauriBridge'
+import { DesktopEnvironmentContext, type DesktopEnvironment } from '@/lib/desktopEnvironment'
 import { app, useKey, hub, fail, digits, palette } from '../ui/common'
 import { CommandPalette } from '../ui/CommandPalette'
 import { StatusIndicator } from '../instruments/StatusIndicator'
@@ -101,14 +101,19 @@ function StatusBar() {
   const listening = useAppStore((s) => s.oscListening)
   const persistence = useAppStore((s) => s.persistenceStatus)
   const unsaved = useAppStore((s) => s.unsaved)
-  const native = isTauri()
+  const native = getPlatformCapabilities().oscUdp
+  const { runtime } = useContext(DesktopEnvironmentContext)
   return (
     <footer
       aria-label="ステータス"
       className="row shrink-0 h-[26px] px-4 border-t text-[12px] text-muted-foreground gap-4 overflow-hidden"
     >
       <span className="whitespace-nowrap">{digits(name)}(プリセット)</span>
-      <StatusIndicator tone="off">OpenXR 未確認</StatusIndicator>
+      <StatusIndicator tone={runtime?.name ? 'ok' : 'off'}>
+        <span className="max-w-52 truncate sm:max-w-64" title={runtime?.name ?? undefined}>
+          OpenXR {runtime?.name ?? (runtime === undefined ? '未確認' : '検知不可')}
+        </span>
+      </StatusIndicator>
       <StatusIndicator tone={listening ? 'ok' : 'off'}>
         {native ? 'OSC ' + (listening ? '待受中' : '停止') : 'OSC はデスクトップ版のみ'}
       </StatusIndicator>
@@ -147,6 +152,23 @@ function ProjectReturn() {
 export function AppShell({ children }: { children: ReactNode }) {
   const activeTab = useAppStore((s) => s.activeTab)
   const navSeq = useAppStore((s) => s.navSeq)
+  const [environment, setEnvironment] = useState<DesktopEnvironment>({})
+  useEffect(() => {
+    if (!getPlatformCapabilities().openXrRuntime) return
+    let active = true
+    void inspectOpenXrRuntime().catch(() => null).then((runtime) => {
+      if (active) setEnvironment((value) => ({ ...value, runtime }))
+    })
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    if (activeTab !== 'dashboard' || !getPlatformCapabilities().systemTelemetry) return
+    let active = true
+    void getSystemTelemetry().catch(() => null).then((telemetry) => {
+      if (active) setEnvironment((value) => ({ ...value, telemetry }))
+    })
+    return () => { active = false }
+  }, [activeTab])
   useKey((e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
     if (/^[1-6]$/.test(e.key)) {
@@ -168,19 +190,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
   return (
-    <div className="column h-dvh">
-      <div className="flex flex-1 min-h-0">
-        <Navigation />
-        <div className="column flex-1">
-          <TopBar />
-          <ProjectReturn />
-          <main key={activeTab + ':' + navSeq} tabIndex={-1} className="workspace">
-            {children}
-          </main>
+    <DesktopEnvironmentContext value={environment}>
+      <div className="column h-dvh">
+        <div className="flex flex-1 min-h-0">
+          <Navigation />
+          <div className="column flex-1">
+            <TopBar />
+            <ProjectReturn />
+            <main key={activeTab + ':' + navSeq} tabIndex={-1} className="workspace">
+              {children}
+            </main>
+          </div>
         </div>
+        <StatusBar />
+        <CommandPalette />
       </div>
-      <StatusBar />
-      <CommandPalette />
-    </div>
+    </DesktopEnvironmentContext>
   )
 }

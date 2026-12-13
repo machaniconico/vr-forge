@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { BookOpen, Box, BriefcaseBusiness, Calculator, Terminal } from 'lucide-react'
-import { isTauri } from '@tauri-apps/api/core'
+import { getPlatformCapabilities } from '@/lib/tauriBridge'
 import { useShallow } from 'zustand/react/shallow'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { app, digits } from '@/components/ui/common'
@@ -29,7 +29,7 @@ export function LauncherRail({ checklist }: { checklist: readonly SubmissionChec
       recent: state.recent,
     })),
   )
-  const native = isTauri()
+  const native = getPlatformCapabilities().oscUdp
   const panel =
     CALCULATOR_PANELS.find((item) => item.id === s.recent.calculatorsPanel) ?? CALCULATOR_PANELS[0]
   const shots = s.snapshots.filter((shot) => shot.sceneId !== 'external')

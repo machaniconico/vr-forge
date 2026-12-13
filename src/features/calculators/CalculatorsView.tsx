@@ -1,4 +1,5 @@
 import { HeadsetDetails } from './HeadsetDetails'
+import { LocalProjectAudit } from './LocalProjectAudit'
 import { errorMessage } from '@/core/display'
 import { useState, useEffect, useRef } from 'react'
 import { Save, Download } from 'lucide-react'
@@ -19,7 +20,7 @@ import {
   type EngineAudit,
   type Finding,
 } from '@/core/comfort'
-import { exportTextFile } from '@/lib/tauriBridge'
+import { exportTextFile, getPlatformCapabilities } from '@/lib/tauriBridge'
 import type { PresetValue } from '@/data/curriculum'
 const names = CALCULATOR_PANELS.map((panel) => panel.name)
 const ids: string[] = CALCULATOR_PANELS.map((panel) => panel.id)
@@ -340,6 +341,8 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
           {index === 0 && <HeadsetDetails headset={h} />}
           {index === 1 && (
             <>
+              {getPlatformCapabilities().localProjectAudit ? <LocalProjectAudit /> :
+                <p className="text-muted-foreground">Web 版ではエンジンから出力した監査 JSON を読み込めます。</p>}
               <label className="field">
                 監査 JSON {audit?.engine}
                 <input

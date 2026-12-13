@@ -24,11 +24,18 @@ describe('palette OSC toggle', () => {
     expect(useAppStore.getState().toastQueue[0].message).toContain('1024〜65535')
   })
 
-  it('starts on a valid port', async () => {
+  it('starts on loopback and receives a batch on a valid port', async () => {
     setPort('9001')
     await toggleOsc()
-    expect(oscStartListener).toHaveBeenCalledWith(9001)
+    expect(oscStartListener).toHaveBeenCalledWith(9001, false, expect.any(Function))
     expect(useAppStore.getState().oscListening).toBe(true)
+    const onMessages = vi.mocked(oscStartListener).mock.calls[0][2]
+    onMessages?.([
+      { address: '/one', args: [], source: '127.0.0.1', timestamp_ms: 1 },
+      { address: '/two', args: [], source: '127.0.0.1', timestamp_ms: 2 },
+    ])
+    expect(useAppStore.getState().oscLogs.map(({ address, direction }) => [address, direction]))
+      .toEqual([['/one', 'receive'], ['/two', 'receive']])
   })
 
   it('can stop even when the port field is invalid', async () => {
