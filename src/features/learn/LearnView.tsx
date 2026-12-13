@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ArrowRight, CheckCircle, XCircle, Bot, Check } from 'lucide-react'
 import { LESSONS, TRACKS, type TrackId, type DeepLink } from '@/data/curriculum'
+import { workspaceName } from '@/data/catalog'
 import { QUIZZES, INTERVIEW_DRILLS } from '@/data/drills'
 import { searchGlossary } from '@/data/glossary'
 import { useAppStore } from '@/store/useAppStore'
@@ -8,8 +9,8 @@ import { app, Tabs, useKey, hub, digits } from '@/components/ui/common'
 import { EmptyState } from '@/components/ui/EmptyState'
 function Link({ link }: { link: DeepLink }) {
   return (
-    <button className="link capitalize" onClick={() => app().openDeepLink(link)}>
-      {link.targetTab} を開く
+    <button className="link" onClick={() => app().openDeepLink(link)}>
+      {digits(workspaceName(link.targetTab))} を開く
       <ArrowRight />
     </button>
   )
@@ -49,8 +50,8 @@ function Curriculum() {
         })}
       </div>
       <div className="scroll panel pad">
-        <article className="max-w-[40em] mx-auto stack py-5" key={lesson.id}>
-          <h1>{digits(lesson.title)}</h1>
+        <article className="reading max-w-[40em] mx-auto stack py-5" key={lesson.id}>
+          <h2 className="!text-[24px]">{digits(lesson.title)}</h2>
           <p>{digits(lesson.body)}</p>
           <h2 className="pt-4 border-t">{digits(lesson.objective)}</h2>
           <p>{digits(lesson.exercise)}</p>
@@ -71,18 +72,22 @@ function Curriculum() {
   )
 }
 function Exercise({ interview }: { interview: boolean }) {
-  const s = useAppStore(),
+  const quizAnswers = useAppStore((s) => s.quizAnswers),
+    drillAnswers = useAppStore((s) => s.drillAnswers),
+    drillUserNotes = useAppStore((s) => s.drillUserNotes),
     items = interview ? INTERVIEW_DRILLS : QUIZZES
-  const [index, go] = useState(0),
+  const [index, go] = useState(() =>
+      Math.max(0, items.findIndex((item) => item.id === app().deepLinkPayload?.presetParams.question)),
+    ),
     [choice, select] = useState<number>(),
     [answered, set] = useState(false)
   const q = items[index],
     d = interview ? INTERVIEW_DRILLS[index] : undefined,
     correct = choice === q.correctIndex,
-    note = s.drillUserNotes[q.id] ?? ''
+    note = drillUserNotes[q.id] ?? ''
   function answer() {
     if (choice !== undefined && !answered) {
-      ;(interview ? s.answerDrill : s.answerQuiz)(q.id, choice)
+      ;(interview ? app().answerDrill : app().answerQuiz)(q.id, choice)
       set(true)
     }
   }
@@ -117,7 +122,7 @@ function Exercise({ interview }: { interview: boolean }) {
           {items.map((item, i) => (
             <option key={item.id} value={i}>
               {i + 1} / {items.length}{' '}
-              {item.id in (interview ? s.drillAnswers : s.quizAnswers) ? '回答済み' : ''}
+              {item.id in (interview ? drillAnswers : quizAnswers) ? '回答済み' : ''}
             </option>
           ))}
         </select>
@@ -149,7 +154,7 @@ function Exercise({ interview }: { interview: boolean }) {
               className="num"
               rows={3}
               value={note}
-              onChange={(e) => s.setDrillUserNote(q.id, e.target.value)}
+              onChange={(e) => app().setDrillUserNote(q.id, e.target.value)}
             />
           </label>
           <button
@@ -213,7 +218,7 @@ function Practice() {
   )
 }
 function Glossary() {
-  const [query, set] = useState(''),
+  const [query, set] = useState(() => String(app().deepLinkPayload?.presetParams.term ?? '')),
     [category, change] = useState<TrackId>(),
     ref = useRef<HTMLInputElement>(null)
   useKey((e) => {
@@ -270,7 +275,10 @@ function Glossary() {
   )
 }
 export default function LearnView() {
-  const [index, set] = useState(app().deepLinkPayload?.presetParams.panel === 'drills' ? 1 : 0)
+  const [index, set] = useState(() => {
+    const panel = app().deepLinkPayload?.presetParams.panel
+    return panel === 'drills' || panel === 'quizzes' ? 1 : panel === 'glossary' ? 2 : 0
+  })
   return (
     <Tabs names={['カリキュラム', '演習＆技術面接', '用語集']} index={index} change={set}>
       {index === 0 ? <Curriculum /> : index === 1 ? <Practice /> : <Glossary />}

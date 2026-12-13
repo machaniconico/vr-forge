@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { generateCode } from '../../../core/generators'
+import { useAppStore } from '../../../store/useAppStore'
+import StudioView from '../StudioView'
+
+const initial = useAppStore.getInitialState()
+const studio = initial.studio
+const key = generateCode('unity-xri', {})[0].filename
+
+// SSR は getInitialState() を読むので、初期状態そのものを差し替えて描画する
+function render(drafts: Record<string, string>) {
+  initial.studio = { ...studio, tab: 1, generatorId: 'unity-xri', fileIndex: 0, drafts }
+  return renderToStaticMarkup(<StudioView />)
+}
+const buttonTag = (html: string, label: string) =>
+  [...html.matchAll(/<button[^>]*>(?:(?!<\/button>).)*<\/button>/gs)].map(([tag]) => tag).find((tag) => tag.includes(label))
+
+beforeEach(() => {
+  initial.studio = studio
+})
+
+describe('generated code editor', () => {
+  it('can restore the generated code after everything was deleted', () => {
+    const html = render({ [key]: '' })
+    const restore = buttonTag(html, '生成内容に戻す')
+    expect(restore).toBeDefined()
+    expect(restore).not.toContain('disabled')
+    // 祖先の fieldset で無効化されていないこと
+    expect(html).not.toMatch(/<fieldset[^>]*disabled/)
+    for (const label of ['コピー', 'ファイル保存', 'マイ作品として保存']) expect(buttonTag(html, label)).toContain('disabled')
+  })
+
+  it('offers no restore without a draft', () => {
+    const html = render({})
+    expect(buttonTag(html, '生成内容に戻す')).toBeUndefined()
+    expect(buttonTag(html, 'コピー')).not.toContain('disabled')
+  })
+})

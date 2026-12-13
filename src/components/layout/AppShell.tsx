@@ -1,35 +1,142 @@
-import {
-  Box,
-  Calculator,
-  PanelsTopLeft,
-  Terminal,
-  BookOpen,
-  BriefcaseBusiness,
-  Glasses,
-  Bot,
-  Headset,
-} from 'lucide-react'
+import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
-import { HEADSETS, type HeadsetId } from '@/core/headsets'
-import { calculateReadiness } from '@/core/readiness'
+import { isTauri } from '@tauri-apps/api/core'
+import { getHeadset, HEADSETS, type HeadsetId } from '@/core/headsets'
+import { WORKSPACES, workspaceName, type NavGroup } from '@/data/catalog'
+import type { WorkspaceTab } from '@/data/curriculum'
 import { useAppStore } from '@/store/useAppStore'
 import { listenOscMessages } from '@/lib/tauriBridge'
-import { app, useKey, hub, fail, digits } from '../ui/common'
-export const pages = [
-  ['dashboard', 'Dashboard', PanelsTopLeft],
-  ['calculators', 'Calculators', Calculator],
-  ['lab', '3D Lab', Box],
-  ['studio', 'Tool Studio', Terminal],
-  ['academy', 'Academy', BookOpen],
-  ['portfolio', 'Portfolio', BriefcaseBusiness],
-] as const
+import { app, useKey, hub, fail, digits, palette } from '../ui/common'
+import { CommandPalette } from '../ui/CommandPalette'
+import { StatusIndicator } from '../instruments/StatusIndicator'
+import { BrandMark } from './BrandMark'
+
+const icons: Readonly<Record<WorkspaceTab, typeof Box>> = {
+  dashboard: PanelsTopLeft,
+  calculators: Calculator,
+  lab: Box,
+  studio: Terminal,
+  academy: BookOpen,
+  portfolio: BriefcaseBusiness,
+}
+const groups: readonly NavGroup[] = ['WORKSPACE', 'ENGINEERING', 'CAREER']
+
+function Navigation() {
+  const activeTab = useAppStore((s) => s.activeTab)
+  const setActiveTab = useAppStore((s) => s.setActiveTab)
+  return (
+    <nav aria-label="ワークスペース" className="w-[56px] xl:w-[200px] shrink-0 border-r overflow-y-auto">
+      <div className="row h-[44px] px-[17px] border-b mb-2">
+        <BrandMark />
+        <span className="wide whitespace-nowrap font-semibold text-[16px]">VR Forge</span>
+      </div>
+      {groups.map((group) => (
+        <div key={group} role="group" aria-label={group}>
+          <div aria-hidden className="wide px-[18px] pt-3 pb-1 text-[12px] tracking-[0.08em] text-text-tertiary">
+            {group}
+          </div>
+          {group !== 'WORKSPACE' && <div aria-hidden className="compact mx-3 my-2 border-t" />}
+          {WORKSPACES.map((item, i) => {
+            if (item.group !== group) return null
+            const Icon = icons[item.id]
+            return (
+              <button
+                key={item.id}
+                title={item.name + ' (Ctrl+' + (i + 1) + ')'}
+                aria-label={item.name}
+                aria-current={activeTab === item.id ? 'page' : undefined}
+                className="list h-[40px] !px-[18px] !gap-2 !text-[14px] !py-0"
+                onClick={() => setActiveTab(item.id)}
+              >
+                <Icon style={{ width: 20, height: 20 }} />
+                <span className="wide whitespace-nowrap">{digits(item.name)}</span>
+                <kbd className="wide ml-auto num !text-[12px] !text-text-tertiary">{i + 1}</kbd>
+              </button>
+            )
+          })}
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+function TopBar() {
+  const activeTab = useAppStore((s) => s.activeTab)
+  const headsetId = useAppStore((s) => s.selectedHeadsetId)
+  const selectHeadset = useAppStore((s) => s.selectHeadset)
+  const listening = useAppStore((s) => s.oscListening)
+  return (
+    <header className="row shrink-0 h-[44px] px-4 xl:px-5 border-b text-[13px] text-muted-foreground">
+      <h1 className="text-foreground whitespace-nowrap truncate">{workspaceName(activeTab)}</h1>
+      <div className="row ml-auto">
+        <label>
+          <Headset aria-hidden />
+          <span className="sr-only">共有ヘッドセット</span>
+          <select className="num" value={headsetId} onChange={(e) => selectHeadset(e.target.value as HeadsetId)}>
+            {HEADSETS.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button aria-keyshortcuts="Control+K" onClick={() => palette()}>
+          <Search aria-hidden />
+          <span className="wide">検索と操作</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <StatusIndicator tone={listening ? 'ok' : 'off'}>OSC {listening ? '待受中' : '停止'}</StatusIndicator>
+        <button className="text-foreground" onClick={() => hub()}>
+          <Bot aria-hidden />
+          AI Engine Hub
+        </button>
+      </div>
+    </header>
+  )
+}
+
+function StatusBar() {
+  const name = useAppStore((s) => getHeadset(s.selectedHeadsetId, s.customHeadset).name)
+  const listening = useAppStore((s) => s.oscListening)
+  const persistence = useAppStore((s) => s.persistenceStatus)
+  const unsaved = useAppStore((s) => s.unsaved)
+  const native = isTauri()
+  return (
+    <footer
+      aria-label="ステータス"
+      className="row shrink-0 h-[26px] px-4 border-t text-[12px] text-muted-foreground gap-4 overflow-hidden"
+    >
+      <span className="whitespace-nowrap">{digits(name)}(プリセット)</span>
+      <StatusIndicator tone="off">OpenXR 未確認</StatusIndicator>
+      <StatusIndicator tone={listening ? 'ok' : 'off'}>
+        {native ? 'OSC ' + (listening ? '待受中' : '停止') : 'OSC はデスクトップ版のみ'}
+      </StatusIndicator>
+      <span className="ml-auto" role="status">
+        {persistence === 'error' ? (
+          <StatusIndicator tone="error">保存エラー</StatusIndicator>
+        ) : persistence === 'loading' ? (
+          <StatusIndicator tone="off">読み込み中</StatusIndicator>
+        ) : unsaved ? (
+          <StatusIndicator tone="warn">未保存の変更</StatusIndicator>
+        ) : (
+          <StatusIndicator tone="ok">保存済み</StatusIndicator>
+        )}
+      </span>
+    </footer>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const s = useAppStore(),
-    score = calculateReadiness(s).score
+  const activeTab = useAppStore((s) => s.activeTab)
+  const navSeq = useAppStore((s) => s.navSeq)
   useKey((e) => {
-    if (e.ctrlKey && /^[1-6]$/.test(e.key)) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+    if (/^[1-6]$/.test(e.key)) {
       e.preventDefault()
-      s.setActiveTab(pages[+e.key - 1][0])
+      app().setActiveTab(WORKSPACES[+e.key - 1].id)
+    } else if (e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      palette()
     }
   })
   useEffect(() => {
@@ -43,61 +150,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
   return (
-    <div className="flex h-dvh">
-      <nav aria-label="ワークスペース" className="bg-card w-[56px] xl:w-[200px] shrink-0 border-r">
-        <div className="row h-[64px] px-[18px] mb-4">
-          <Glasses style={{ width: 20, height: 20 }} />
-          <h1 className="wide whitespace-nowrap">VR Forge</h1>
+    <div className="column h-dvh">
+      <div className="flex flex-1 min-h-0">
+        <Navigation />
+        <div className="column flex-1">
+          <TopBar />
+          <main key={activeTab + ':' + navSeq} tabIndex={-1} className="workspace">
+            {children}
+          </main>
         </div>
-        {pages.map(([id, name, Icon], i) => (
-          <button
-            key={id}
-            title={name + ' (Ctrl+' + (i + 1) + ')'}
-            aria-label={name}
-            aria-current={s.activeTab === id ? 'page' : undefined}
-            className="list h-[46px] !px-[18px] !gap-2 !text-[14px]"
-            onClick={() => s.setActiveTab(id)}
-          >
-            <Icon style={{ width: 20, height: 20 }} />
-            <span className="wide">{digits(name)}</span>
-            <kbd className="wide ml-auto num">Ctrl+{i + 1}</kbd>
-          </button>
-        ))}
-      </nav>
-      <div className="column flex-1">
-        <header className="row shrink-0 h-[40px] bg-card px-4 border-b text-[13px] text-muted-foreground">
-          <Headset />
-          <select
-            aria-label="共有ヘッドセット"
-            className="num"
-            value={s.selectedHeadsetId}
-            onChange={(e) => s.selectHeadset(e.target.value as HeadsetId)}
-          >
-            {HEADSETS.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
-          <span className="ml-auto">就職準備度</span>
-          <span className="num text-foreground min-w-[4ch]">{score}%</span>
-          <span className="border-l pl-4">作品</span>
-          <span className="num text-foreground">{s.artifacts.filter((a) => !a.isSample).length}</span>
-          <span className="row border-l px-4">
-            <span
-              className={'rounded-full size-2 ' + (s.oscListening ? 'bg-success' : 'bg-muted-foreground')}
-            />
-            OSC {s.oscListening ? '待受中' : '停止中'}
-          </span>
-          <button className="text-foreground" onClick={() => hub()}>
-            <Bot />
-            AI Engine Hub
-          </button>
-        </header>
-        <main key={s.activeTab} className="workspace">
-          {children}
-        </main>
       </div>
+      <StatusBar />
+      <CommandPalette />
     </div>
   )
 }

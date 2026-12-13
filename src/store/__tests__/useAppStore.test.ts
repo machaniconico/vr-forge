@@ -131,3 +131,49 @@ it('resets even unreadable storage and cancels delayed saves before reloading', 
     profile: { name: '' }, artifacts: [{ isSample: true }], snapshots: [], completedLessonIds: [],
   })
 })
+
+it('keeps studio drafts across workspace switches without persisting them', async () => {
+  const storage = mockStorage(null)
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  useAppStore.getState().setActiveTab('studio')
+  useAppStore.getState().setStudio({ tab: 1, generatorId: 'urp-vr-shader' })
+  useAppStore.getState().setStudioDraft('ForgeStereo.shader', '// edited')
+  useAppStore.getState().setActiveTab('dashboard')
+  useAppStore.getState().setActiveTab('studio')
+  expect(useAppStore.getState().studio).toMatchObject({
+    tab: 1, generatorId: 'urp-vr-shader', drafts: { 'ForgeStereo.shader': '// edited' },
+  })
+  useAppStore.getState().setProfile({ name: '作者' })
+  expect(useAppStore.getState().unsaved).toBe(true)
+  await useAppStore.getState().savePersistence()
+  expect(useAppStore.getState().unsaved).toBe(false)
+  const saved = JSON.parse(storage.setItem.mock.calls.at(-1)![1])
+  for (const key of ['studio', 'exportSelection', 'recent', 'dailyAnswer', 'heroPaused', 'navSeq', 'unsaved']) {
+    expect(saved).not.toHaveProperty(key)
+  }
+  useAppStore.getState().setStudioDraft('ForgeStereo.shader', null)
+  expect(useAppStore.getState().studio.drafts).toEqual({})
+})
+
+it('applies studio deep links to the session and remounts on each link', async () => {
+  mockStorage(null)
+  const { useAppStore } = await import('../useAppStore')
+  const before = useAppStore.getState().navSeq
+  useAppStore.getState().openDeepLink({
+    targetTab: 'studio', presetParams: { panel: 'code', generatorId: 'unity-xri', xriVariant: 'physics-hand' },
+  })
+  expect(useAppStore.getState().studio).toMatchObject({ tab: 1, generatorId: 'unity-xri', fileIndex: 1 })
+  useAppStore.getState().openDeepLink({ targetTab: 'studio', presetParams: { panel: 'osc' } })
+  expect(useAppStore.getState().studio.tab).toBe(0)
+  expect(useAppStore.getState().navSeq).toBe(before + 2)
+})
+
+it('does not mark the workspace unsaved for a no-op edit', async () => {
+  mockStorage(null)
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+  useAppStore.getState().selectHeadset(useAppStore.getState().selectedHeadsetId)
+  useAppStore.getState().moveArtifact('missing', 1)
+  expect(useAppStore.getState().unsaved).toBe(false)
+})

@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { app, artifact, fail, headset, Tabs, useKey, toast } from '@/components/ui/common'
 import { InlineError } from '@/components/ui/InlineError'
 import { exportPngFile } from '@/lib/tauriBridge'
+import { CAPTURE_EVENT } from '@/components/ui/CommandPalette'
 import type { Snapshot } from '@/core/portfolioBuilder'
 import { stereo } from './scenes/StereoFrustumScene'
 import { coordinates } from './scenes/CoordQuaternionScene'
@@ -37,7 +38,7 @@ function Overlay({ rows }: { rows: InstrumentReadout[] }) {
             (i % 2 ? 'right-[12px] ' : 'left-[12px] ') +
             (i > 1 ? 'bottom-[12px]' : 'top-[12px]')
           }
-          style={{ background: 'rgb(11 15 23 / .88)' }}
+          style={{ background: 'color-mix(in srgb, var(--color-surface-0) 88%, transparent)' }}
         >
           {group(rows, corner).map((r, j) => (
             <div key={r.id} className={r.axes ? 'spread' : 'spread h-[22px]'}>
@@ -341,6 +342,19 @@ function Experiment({ spec }: { spec: LabScene }) {
       show(undefined)
     }
   })
+  // コマンドパレットの「撮影」: 表示中は即時、他の画面から来たときは初回描画のあとに 1 回
+  const pendingCapture = useRef(app().deepLinkPayload?.presetParams.action === 'capture')
+  useEffect(() => {
+    const listen = () => void snap()
+    window.addEventListener(CAPTURE_EVENT, listen)
+    return () => window.removeEventListener(CAPTURE_EVENT, listen)
+  })
+  useEffect(() => {
+    if (!pendingCapture.current || loading || error) return
+    pendingCapture.current = false
+    app().clearDeepLink()
+    void snap()
+  }, [loading, error])
   function keydown(e: React.KeyboardEvent) {
     const r = rt.current
     if (!r) return
@@ -534,6 +548,7 @@ export default function LabView() {
     ),
   )
   const id = useAppStore((s) => s.selectedHeadsetId)
+  useEffect(() => app().remember({ labScene: scenes[i].id }), [i])
   const preset = useAppStore((s) => s.deepLinkPayload?.presetParams)
   useEffect(() => {
     const saved = HEADSETS.find((h) => h.id === preset?.headsetId)

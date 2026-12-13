@@ -1,233 +1,131 @@
-# Design System Master File
+# VR Forge Design System v2「焼き入れ / Tempered」
 
-> **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.
-> If that file exists, its rules **override** this Master file.
-> If not, strictly follow the rules below.
+このファイルが正本です。ページ固有の規則は `pages/<page>.md` が上書きします。
+色の表は `src/styles/tokens.css` と `pnpm verify:ui` が照合します。片方だけを変えないでください。
 
----
+## Design Read と 3 つのダイアル
 
-**Project:** VR Forge
-**Generated:** 2026-12-13 07:22:21
-**Category:** Developer Tool / IDE
-**Design Dials:** Variance 7/10 (Balanced / Modern) | Motion 6/10 (Standard) | Density 7/10 (Standard)
+> Reading this as: 就職準備の進捗を司る計器盤型デスクトップツール for VR/XR エンジニア志望の日本語話者(毎日数十分から数時間使う), with a 精密計器と鍛造の熱 vibe, leaning toward 独自トークンの暗色インストルメントパネル(Tailwind v4 `@theme`).
 
----
+| 面 | DESIGN_VARIANCE | MOTION_INTENSITY | VISUAL_DENSITY |
+|---|---|---|---|
+| 全体の基準 | 6 | 4 | 7 |
+| Dashboard | 8 | 6 | 6 |
+| 作業面(Calculators / Studio / Portfolio 編集) | 4 | 2 | 8 |
 
-## Global Rules
+題材は製品名の Forge です。鉄が冷えた黒から白熱へ変わる温度の色を、進捗の手応えに使います。
+題材由来の細部は「焼き色ゲージ」の 1 つだけに絞ります。
 
-### Color Palette
+## 色
 
-| Role | Hex | CSS Variable |
-|------|-----|--------------|
-| Primary | `#1E293B` | `--color-primary` |
-| On Primary | `#FFFFFF` | `--color-on-primary` |
-| Secondary | `#334155` | `--color-secondary` |
-| On Secondary | `#FFFFFF` | `--color-on-secondary` |
-| Accent/CTA | `#22C55E` | `--color-accent` |
-| On Accent/CTA | `#0F172A` | `--color-on-accent` |
-| Background | `#0F172A` | `--color-background` |
-| Foreground | `#F8FAFC` | `--color-foreground` |
-| Card | `#1B2336` | `--color-card` |
-| Card Foreground | `#F8FAFC` | `--color-card-foreground` |
-| Muted | `#272F42` | `--color-muted` |
-| Muted Foreground | `#94A3B8` | `--color-muted-foreground` |
-| Border | `#475569` | `--color-border` |
-| Destructive | `#EF4444` | `--color-destructive` |
-| On Destructive | `#000000` | `--color-on-destructive` |
-| Ring | `#FFFFFF` | `--color-ring` |
+| トークン | 値 | 役割 |
+|---|---|---|
+| `--color-surface-0` | `#07080A` | S0 虚空。3D ステージ、入力欄の窪み |
+| `--color-surface-1` | `#0D0F12` | S1 地。アプリの地、ナビ、トップバー |
+| `--color-surface-2` | `#15181D` | S2 盤。パネル、ボタンの地 |
+| `--color-surface-3` | `#1E2229` | S3 浮き。ダイアログ、トースト、hover、選択 |
+| `--color-foreground` | `#F2F4F7` | 本文、主要数値 |
+| `--color-muted-foreground` | `#AEB5C0` | ラベル、補助 |
+| `--color-text-tertiary` | `#8D96A5` | 最弱の文字。これより弱い文字は禁止 |
+| `--color-border` | `#262B33` | 装飾の区切り。意味を持たせない |
+| `--color-border-strong` | `#768091` | 入力欄と操作部品の境界 |
+| `--color-accent` | `#FF8A3D` | 主操作、現在地、選択 |
+| `--color-accent-hover` | `#FFA15F` | 主操作の hover |
+| `--color-accent-pressed` | `#F07A2E` | 主操作の pressed |
+| `--color-on-accent` | `#1A0E05` | accent の上の文字。白は禁止 |
+| `--color-success` | `#3DD68C` | 完了、目標内 |
+| `--color-warning` | `#F5C518` | 注意、目標外、推定値 |
+| `--color-destructive` | `#FF6F91` | 破壊的操作、失敗 |
+| `--color-temper-d` | `#768091` | 焼き色 D 冷鉄 |
+| `--color-temper-c` | `#D2601F` | 焼き色 C 鈍赤 |
+| `--color-temper-b` | `#FF8A3D` | 焼き色 B 橙 |
+| `--color-temper-a` | `#FFC078` | 焼き色 A 淡黄 |
+| `--color-temper-s` | `#FFF1DC` | 焼き色 S 白熱 |
 
-**Color Notes:** Code dark + run green
+旧名の `--color-background` / `--color-card` / `--color-muted` は S1 / S2 / S3 の別名です。Phase 2 の終わりに削除します。
 
-### Typography
+規則:
 
-- **Heading Font:** JetBrains Mono
-- **Body Font:** IBM Plex Sans
-- **Mood:** code, developer, technical, precise, functional, hacker
-- **Google Fonts:** [JetBrains Mono + IBM Plex Sans](https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap)
+- アクセントは 1 色。塗りの主操作は 1 画面に 1 つ(`.primary`)。
+- 状態色は必ず形(アイコン)と文言を伴う。`accent` を状態表示に使わない。
+- 破壊的操作は塗らず、枠線 + アイコン + 動詞(`.destructive`)。
+- 文字は全サーフェス上で 4.5:1 以上、境界と図形は 3:1 以上。
+- コンポーネントに生の hex を書かない。3D とキャンバスは CSS 変数を読むか `sceneColors.ts` を使う。
 
-**CSS Import:**
-```css
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
-```
+## サーフェス深度
 
-### Spacing Variables
+暗色 UI なので、高さは影の濃さではなく面の明るさで示します。
 
-*Density: 7/10 — Standard*
+| 層 | 表現 |
+|---|---|
+| S0 | 平面。方眼と光源を置けるのはここだけ |
+| S1 | 平面、影なし |
+| S2 | `--color-border` の枠 + 上辺 1px のスペキュラ + 深度影(`--shadow-panel`) |
+| S3 | `--color-border-strong` の枠 + `--shadow-float` + 背面スクリム(ぼかし 12px 以下) |
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--space-xs` | `4px` / `0.25rem` | Tight gaps |
-| `--space-sm` | `8px` / `0.5rem` | Icon gaps, inline spacing |
-| `--space-md` | `16px` / `1rem` | Standard padding |
-| `--space-lg` | `24px` / `1.5rem` | Section padding |
-| `--space-xl` | `32px` / `2rem` | Large gaps |
-| `--space-2xl` | `48px` / `3rem` | Section margins |
-| `--space-3xl` | `64px` / `4rem` | Hero padding |
+パネルの入れ子は 1 段まで。S2 の中に S2 の見た目を重ねません。
 
-### Shadow Depths
+角丸は 3 値に固定します: 4px(チップ、入力)、8px(操作部品、パネル)、12px(S3、ヒーローステージ)。ピル形は使いません。
 
-| Level | Value | Usage |
-|-------|-------|-------|
-| `--shadow-sm` | `0 1px 2px rgba(0,0,0,0.05)` | Subtle lift |
-| `--shadow-md` | `0 4px 6px rgba(0,0,0,0.1)` | Cards, buttons |
-| `--shadow-lg` | `0 10px 15px rgba(0,0,0,0.1)` | Modals, dropdowns |
-| `--shadow-xl` | `0 20px 25px rgba(0,0,0,0.15)` | Hero images, featured cards |
+## タイポグラフィ
 
----
+| 役割 | 書体 | サイズ / 行送り |
+|---|---|---|
+| Display 数字 | IBM Plex Sans JP 600、`tabular-nums` | 72 / 1.0(1280 幅未満または高さ 800 未満は 56) |
+| 見出し 1 | IBM Plex Sans JP 600 | 28 / 1.3。1 画面に 1 つ(トップバーのワークスペース名) |
+| 見出し 2 | IBM Plex Sans JP 600 | 16 / 1.4 |
+| UI 本文 | IBM Plex Sans JP 400 | 14 / 1.5 |
+| 読み物本文 | IBM Plex Sans JP 400 | 16 / 1.8、行長 40 字以内(`.reading`) |
+| ラベル | IBM Plex Sans JP 500 | 12。12px 未満は禁止 |
+| 数値、コード、キー | JetBrains Mono | 単位は数値より小さく分ける |
 
-## Component Specs
+欧文ディスプレイ書体(Archivo / Barlow 候補)の比較は未実施です。決まるまで Plex を使います。
+書体は `@fontsource` で同梱し、CDN を使いません。
 
-### Buttons
+## 演出予算
 
-```css
-/* Primary Button */
-.btn-primary {
-  background: #22C55E;
-  color: white;
-  padding: 12px 24px;
-  border-radius: 8px;
-  font-weight: 600;
-  transition: all 200ms ease;
-  cursor: pointer;
-}
+| 演出 | 許可する場所 | 上限 |
+|---|---|---|
+| 光源(放射状の明るみ) | Dashboard ヒーローの S0 | 1 画面に 1 つ |
+| 方眼 | S0 のみ | 作業パネルには入れない |
+| 背景ぼかし | S3 のスクリム | 12px 以下 |
+| グラデーション | ヒーローの光源のみ | 文字と枠に使わない |
 
-.btn-primary:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
-}
+画面の数値はすべて `core/` の計算かネイティブ計測に由来させます。偽のライブ値を出しません。
 
-/* Secondary Button */
-.btn-secondary {
-  background: transparent;
-  color: #1E293B;
-  border: 2px solid #1E293B;
-  padding: 12px 24px;
-  border-radius: 8px;
-  font-weight: 600;
-  transition: all 200ms ease;
-  cursor: pointer;
-}
-```
+## モーション
 
-### Cards
+| トークン | 値 | 用途 |
+|---|---|---|
+| `--dur-fast` | 120ms | 押下、色変化 |
+| `--dur-base` | 180ms | ダイアログ、トースト |
+| `--dur-slow` | 240ms | シート(AI Engine Hub) |
+| `--dur-scene` | 600ms | ヒーロー初回演出の上限 |
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | 出現、退出 |
+| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | 画面内の移動 |
+| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | シート |
 
-```css
-.card {
-  background: #0F172A;
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: var(--shadow-md);
-  transition: all 200ms ease;
-  cursor: pointer;
-}
+- ワークスペース切替(Ctrl+1..6、ナビ)とコマンドパレットは動かさない。
+- 出現は `scale(0.95)` + 不透明度から。ゼロ倍率からの出現は禁止。
+- `transition` は対象プロパティを列挙する(一括指定は禁止)。
+- hover は `(hover: hover) and (pointer: fine)` の中で色だけを変える。
+- `prefers-reduced-motion` では移動、拡縮、周回を止める。
+- 5 秒を超えて続く動きには停止手段を置く。
 
-.card:hover {
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-2px);
-}
-```
+## 共通部品
 
-### Inputs
+| 部品 | 場所 | 要点 |
+|---|---|---|
+| TemperGauge | `components/instruments/` | 焼き色 5 段の刻印。Rank の文字を併記。`role="meter"` |
+| ArcGauge | 同上 | 件数の円弧。中央に `n/m` |
+| NumericReadout | 同上 | ラベル、数値、単位を分離。推定は但し書き |
+| StatusIndicator | 同上 | 形(丸 / 輪 / 菱 / 三角)+ 文言 |
+| ConfirmDialog | `components/ui/` | `role="alertdialog"`。操作名は動詞で明示 |
+| CommandPalette | 同上 | Ctrl+K。矢印 / Enter / Esc。閉じるとフォーカスを戻す |
 
-```css
-.input {
-  padding: 12px 16px;
-  border: 1px solid #E2E8F0;
-  border-radius: 8px;
-  font-size: 16px;
-  transition: border-color 200ms ease;
-}
+## 合否(納品前)
 
-.input:focus {
-  border-color: #1E293B;
-  outline: none;
-  box-shadow: 0 0 0 3px #1E293B20;
-}
-```
-
-### Modals
-
-```css
-.modal-overlay {
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-}
-
-.modal {
-  background: white;
-  border-radius: 16px;
-  padding: 32px;
-  box-shadow: var(--shadow-xl);
-  max-width: 500px;
-  width: 90%;
-}
-```
-
----
-
-## Style Guidelines
-
-**Style:** Dark Mode (OLED)
-
-**Keywords:** Dark theme, low light, high contrast, deep black, midnight blue, eye-friendly, OLED, night mode, power efficient
-
-**Best For:** Night-mode apps, coding platforms, entertainment, eye-strain prevention, OLED devices, low-light
-
-**Key Effects:** Minimal glow (text-shadow: 0 0 10px), dark-to-light transitions, low white emission, high readability, visible focus
-
-### Page Pattern
-
-**Pattern Name:** FAQ/Documentation Landing
-
-- **Conversion Strategy:** Reduce support tickets. Track search analytics. Show related articles. Contact escalation path.
-- **CTA Placement:** Search bar prominent + Contact CTA for unresolved questions
-- **Section Order:** Hero with search bar > Popular categories > FAQ accordion > Contact/support CTA
-
----
-
-## Motion
-
-**Stagger List** (Standard) — Trigger: load or scroll | Duration: 300-450ms | Easing: `back.out(1.4)`
-
-```js
-gsap.from('.grid-item', { opacity: 0, scale: 0.92, y: 16, duration: 0.4, stagger: { each: 0.06, from: 'start', grid: 'auto' }, ease: 'back.out(1.4)' });
-```
-
-**Framework notes:** grid: 'auto' lets GSAP infer rows/columns from a CSS grid layout for a natural wave stagger; Use matchMedia('(prefers-reduced-motion: reduce)') to skip non-essential motion and render the final state immediately
-
-- ✅ Combine with from: 'center' for a bento-grid layout to draw the eye inward first
-- ❌ Don't use back.out on dense data tables; the overshoot reads as sloppy on informational UI
-- ⚡ Group DOM writes; avoid interleaving layout reads (getBoundingClientRect) between staggered tweens
-
----
-
-## Anti-Patterns (Do NOT Use)
-
-- ❌ Light mode default
-- ❌ Slow performance
-
-### Additional Forbidden Patterns
-
-- ❌ **Emojis as icons** — Use SVG icons (Heroicons, Lucide, Simple Icons)
-- ❌ **Missing cursor:pointer** — All clickable elements must have cursor:pointer
-- ❌ **Layout-shifting hovers** — Avoid scale transforms that shift layout
-- ❌ **Low contrast text** — Maintain 4.5:1 minimum contrast ratio
-- ❌ **Instant state changes** — Always use transitions (150-300ms)
-- ❌ **Invisible focus states** — Focus states must be visible for a11y
-
----
-
-## Pre-Delivery Checklist
-
-Before delivering any UI code, verify:
-
-- [ ] No emojis used as icons (use SVG instead)
-- [ ] All icons from consistent icon set (Heroicons/Lucide)
-- [ ] `cursor-pointer` on all clickable elements
-- [ ] Hover states with smooth transitions (150-300ms)
-- [ ] Light mode: text contrast 4.5:1 minimum
-- [ ] Focus states visible for keyboard navigation
-- [ ] `prefers-reduced-motion` respected
-- [ ] Responsive: 375px, 768px, 1024px, 1440px
-- [ ] No content hidden behind fixed navbars
-- [ ] No horizontal scroll on mobile
+1. `pnpm typecheck` / `pnpm test` / `pnpm verify:ui` / `pnpm build` / `pnpm verify:bundle` が通る。
+2. キーボードだけで主要操作を完了でき、フォーカス位置が常に見える(白 2px + 外側 S0 の二重リング)。
+3. 画面内にダッシュ記号(長いもの)、見出しの言い直しの補助文、同格の 3 枚カード、飾りの時刻やバージョン表示がない。
+4. ヒーロー 3D が無くても(読込前、WebGL 失敗、reduced-motion)同じ数値が読める。

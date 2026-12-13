@@ -2,19 +2,20 @@ import { importScreenshot, sceneNames, snapshotTitle } from '@/core/snapshots'
 import { errorMessage, formatTimestamp } from '@/core/display'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Bot, Plus, Trash2, X } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/store/useAppStore'
 import { artifact, hub, app, digits } from '@/components/ui/common'
 import { InlineError } from '@/components/ui/InlineError'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import {
-  buildGithubPortfolioBundle,
-  buildInterviewSummaryMarkdown,
   buildStandalonePortfolioHtml,
+  isExportIncluded,
+  selectExportArtifacts,
   type PortfolioArtifact,
   type PortfolioInput,
 } from '@/core/portfolioBuilder'
 import { calculateReadiness } from '@/core/readiness'
-import { exportPortfolioBundle, exportTextFile } from '@/lib/tauriBridge'
+import { exportPortfolio } from './exportPortfolio'
 const profileFields = {
   name: '氏名 / ハンドル',
   targetRole: '志望職種',
@@ -151,7 +152,9 @@ function Metrics({ item }: { item: PortfolioArtifact }) {
   )
 }
 function Editor({ item }: { item: PortfolioArtifact }) {
-  const { snapshots, benchmarks, saveArtifact } = useAppStore()
+  const snapshots = useAppStore((s) => s.snapshots),
+    benchmarks = useAppStore((s) => s.benchmarks),
+    saveArtifact = useAppStore((s) => s.saveArtifact)
   const [removeImage, setRemoveImage] = useState<string>()
   const fileInput = useRef<HTMLInputElement>(null)
   async function addImage(file: File) {
@@ -247,6 +250,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
           {removeImage && (
             <ConfirmDialog
               title="この画像をすべての作品から削除しますか？"
+              actionLabel="画像を削除"
               close={() => setRemoveImage(undefined)}
               confirm={() => {
                 app().removeSnapshot(removeImage)
@@ -255,14 +259,14 @@ function Editor({ item }: { item: PortfolioArtifact }) {
             />
           )}
           {snapshots.map((a) => (
-            <div key={a.id} className="panel stack p-3">
+            <div key={a.id} className="border rounded-[8px] stack p-3">
               <label>
                 {attach('snapshotIds', a.id)}
                 {a.pngBase64 && <img className="w-24" alt={a.alt} src={a.pngBase64} />}
                 <span className="num break-all">{snapshotTitle(a)}</span>
               </label>
               {a.sceneId === 'external' && (
-                <button className="text-destructive" onClick={() => setRemoveImage(a.id)}>
+                <button className="destructive" onClick={() => setRemoveImage(a.id)}>
                   画像を削除
                 </button>
               )}
@@ -302,8 +306,32 @@ function Editor({ item }: { item: PortfolioArtifact }) {
   )
 }
 export default function PortfolioView() {
-  const s = useAppStore(),
+  const s = useAppStore(
+      useShallow((state) => ({
+        artifacts: state.artifacts,
+        profile: state.profile,
+        snapshots: state.snapshots,
+        benchmarks: state.benchmarks,
+        completedLessonIds: state.completedLessonIds,
+        quizAnswers: state.quizAnswers,
+        drillAnswers: state.drillAnswers,
+        deepLinkPayload: state.deepLinkPayload,
+        exportSelection: state.exportSelection,
+        setActiveTab: state.setActiveTab,
+        saveArtifact: state.saveArtifact,
+        removeArtifact: state.removeArtifact,
+        moveArtifact: state.moveArtifact,
+        setProfile: state.setProfile,
+        pushToast: state.pushToast,
+        setExportIncluded: state.setExportIncluded,
+      })),
+    ),
     p = s.deepLinkPayload?.presetParams
+  const requested = p?.format === 'github' ? 1 : p?.format === 'markdown' ? 2 : 0
+  const exportButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (p?.action === 'export') exportButton.current?.focus()
+  }, [])
   const [id, select] = useState(String(p?.artifactId ?? s.artifacts.find((a) => !a.isSample)?.id ?? '')),
     [preview, show] = useState(false),
     [profile, expand] = useState(p?.panel === 'profile' || !s.artifacts.length),
@@ -316,8 +344,12 @@ export default function PortfolioView() {
   const name = useRef<HTMLInputElement>(null)
   const item = s.artifacts.find((a) => a.id === id) ?? s.artifacts[0],
     idx = s.artifacts.indexOf(item)
+  useEffect(() => {
+    if (item) useAppStore.getState().remember({ artifactId: item.id })
+  }, [item?.id])
+  const included = selectExportArtifacts(s.artifacts, s.exportSelection).length
   const input = useMemo(() => {
-    const artifacts = s.artifacts
+    const artifacts = selectExportArtifacts(s.artifacts, s.exportSelection)
     return {
       profile: s.profile,
       artifacts,
@@ -325,7 +357,7 @@ export default function PortfolioView() {
       snapshots: s.snapshots.filter((a) => artifacts.some((x) => x.snapshotIds?.includes(a.id))),
       benchmarks: s.benchmarks.filter((a) => artifacts.some((x) => x.benchmarkIds?.includes(a.id))),
     }
-  }, [s.artifacts, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers])
+  }, [s.artifacts, s.exportSelection, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers])
   async function output(i: number) {
     setError('')
     if (!s.profile.name.trim()) {
@@ -337,12 +369,7 @@ export default function PortfolioView() {
     }
     setBusy(i)
     try {
-      const path =
-        i === 1
-          ? await exportPortfolioBundle(buildGithubPortfolioBundle(input))
-          : i === 0
-            ? await exportTextFile('index.html', buildStandalonePortfolioHtml(input))
-            : await exportTextFile('STAR.md', buildInterviewSummaryMarkdown(input))
+      const path = await exportPortfolio(i, input)
       if (path) s.pushToast({ level: 'success', message: path, copy: path })
     } catch (e) {
       setRetry(i)
@@ -364,8 +391,12 @@ export default function PortfolioView() {
   const [meta, setMeta] = useState(0)
   return (
     <>
-      <div className="spread pt-4">
-        <h1>Portfolio Studio</h1>
+      <div className="spread">
+        <span role="status" className={included ? 'text-muted-foreground' : 'text-warning'}>
+          {included
+            ? digits(`提出対象 ${included} / ${s.artifacts.length} 件`)
+            : '出力する作品を 1 件以上選んでください'}
+        </span>
         <div className="actions">
           <div className="compact row" role="group" aria-label="表示切替">
             <button aria-pressed={!preview} onClick={() => show(false)}>
@@ -377,9 +408,10 @@ export default function PortfolioView() {
           </div>
           {formats.map((f, i) => (
             <button
-              className={i === (p?.format === 'github' ? 1 : 0) ? 'primary' : ''}
+              ref={i === requested ? exportButton : undefined}
+              className={i === requested ? 'primary' : ''}
               key={f}
-              disabled={busy >= 0}
+              disabled={busy >= 0 || !included}
               onClick={() => output(i)}
             >
               {busy === i ? '書き出し中' : f}
@@ -408,25 +440,34 @@ export default function PortfolioView() {
           </div>
           <div className="scroll p-1">
             {s.artifacts.map((a, i) => (
-              <button
-                key={a.id}
-                aria-current={a === item}
-                className="list !flex-col !items-start"
-                onClick={() => {
-                  select(a.id)
-                  show(false)
-                  expand(false)
-                }}
-                onKeyDown={(e) => {
-                  if (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
-                    e.preventDefault()
-                    move(i, e.key === 'ArrowUp' ? -1 : 1)
-                  }
-                }}
-              >
-                {a.isSample && <small className="border px-2 rounded-[4px]">サンプル</small>}
-                <span>{digits(a.title || '無題')}</span>
-              </button>
+              <div key={a.id} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  className="ml-2"
+                  aria-label={(a.title || '無題') + ' を提出に含める'}
+                  title="提出に含める"
+                  checked={isExportIncluded(a, s.exportSelection)}
+                  onChange={(e) => s.setExportIncluded(a.id, e.target.checked)}
+                />
+                <button
+                  aria-current={a === item}
+                  className="list !flex-col !items-start"
+                  onClick={() => {
+                    select(a.id)
+                    show(false)
+                    expand(false)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                      e.preventDefault()
+                      move(i, e.key === 'ArrowUp' ? -1 : 1)
+                    }
+                  }}
+                >
+                  {a.isSample && <small className="border px-2 rounded-[4px]">サンプル</small>}
+                  <span>{digits(a.title || '無題')}</span>
+                </button>
+              </div>
             ))}
             {!s.artifacts.some((a) => !a.isSample) && (
               <div className="stack p-3 border-t">
@@ -453,7 +494,7 @@ export default function PortfolioView() {
               >
                 <ArrowDown />
               </button>
-              <button className="text-destructive ml-auto" onClick={() => confirm(true)}>
+              <button className="destructive ml-auto" onClick={() => confirm(true)}>
                 <Trash2 />
                 削除
               </button>
@@ -504,6 +545,7 @@ export default function PortfolioView() {
       {deleting && (
         <ConfirmDialog
           title={'「' + item.title + '」を削除しますか？'}
+          actionLabel="作品を削除"
           close={() => confirm(false)}
           confirm={() => {
             s.removeArtifact(item.id)

@@ -4,6 +4,7 @@ import { AppShell } from './components/layout/AppShell'
 import { AiDrawer } from './components/ai/AiDrawer'
 import { ToastViewport } from './components/ui/ToastViewport'
 import { Skeleton } from './components/ui/Skeleton'
+import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { useAppStore } from './store/useAppStore'
 import Dashboard from './features/dashboard/DashboardView'
 const views = {
@@ -15,7 +16,7 @@ const views = {
   portfolio: lazy(() => import('./features/portfolio/PortfolioView')),
 }
 class ErrorBoundary extends Component<{ children: ReactNode }> {
-  state = { cause: '' }
+  state = { cause: '', confirming: false }
   static getDerivedStateFromError(error: unknown) {
     const kind =
       error instanceof TypeError
@@ -26,7 +27,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }> {
     return { cause: errorMessage(error, kind) }
   }
   async reset() {
-    if (!window.confirm('保存している作品や学習履歴をすべて削除して初期化しますか？')) return
+    this.setState({ confirming: false })
     try {
       await useAppStore.getState().resetWorkspace()
       window.location.reload()
@@ -45,11 +46,20 @@ class ErrorBoundary extends Component<{ children: ReactNode }> {
             <button className="primary" onClick={() => window.location.reload()}>
               ワークスペースを再読み込み
             </button>
-            <button className="text-destructive" onClick={() => void this.reset()}>
+            <button className="destructive" onClick={() => this.setState({ confirming: true })}>
               初期化
             </button>
           </div>
         </section>
+        {this.state.confirming && (
+          <ConfirmDialog
+            title="すべてのデータを初期化しますか？"
+            description="保存している作品と学習履歴がすべて削除され、元に戻せません。"
+            actionLabel="すべて削除して初期化"
+            close={() => this.setState({ confirming: false })}
+            confirm={() => void this.reset()}
+          />
+        )}
       </main>
     )
   }

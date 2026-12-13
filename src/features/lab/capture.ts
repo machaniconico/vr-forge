@@ -45,7 +45,7 @@ export async function capture(
       const height = corner === 'axes' ? 84 : items.length * 22 + 12,
         x = corner === 'stack' || corner === 'time' ? w - width - 12 : 12,
         y = corner === 'axes' || corner === 'time' ? h - height - 12 : 12
-      ctx.fillStyle = 'rgb(11 15 23 / .88)'
+      ctx.fillStyle = 'rgb(7 8 10 / .88)'
       ctx.strokeStyle = color('border')
       ctx.beginPath()
       ctx.roundRect(x, y, width, height, 4)

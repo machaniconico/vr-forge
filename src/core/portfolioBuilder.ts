@@ -70,6 +70,16 @@ export interface PortfolioInput {
 }
 export interface BundleFile { relativePath: string; content: string; isBase64: boolean }
 
+/** 提出物に含めるか。サンプル作品は明示的に選ばれない限り含めない */
+export const isExportIncluded = (artifact: PortfolioArtifact, selection: Readonly<Record<string, boolean>>) =>
+  // id が "constructor" などでもプロトタイプ側の値を拾わないよう、自身のキーだけを見る
+  Object.hasOwn(selection, artifact.id) ? selection[artifact.id] : !artifact.isSample
+
+export const selectExportArtifacts = (
+  artifacts: readonly PortfolioArtifact[],
+  selection: Readonly<Record<string, boolean>>,
+) => artifacts.filter((artifact) => isExportIncluded(artifact, selection))
+
 const h = escapeHtml
 const md = markdownText
 const value = (number?: number) => Number.isFinite(number) ? String(number) : '-'

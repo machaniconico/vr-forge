@@ -5,6 +5,7 @@ import type { DeepLink, WorkspaceTab } from '../data/curriculum'
 import { SAMPLE_ARTIFACT } from '../data/samplePortfolio'
 import { dictionary, normalizePortfolio, record, str, strings } from '../core/workspaceData'
 import { errorMessage } from '../core/display'
+import { GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '../core/generators'
 import { AI_PROVIDERS, loadWorkspaceData, saveWorkspaceData, type AiProviderKind, type OscMessage } from '../lib/tauriBridge'
 
 export interface AiConfig { provider: AiProviderKind; baseUrl: string; model: string }
@@ -23,7 +24,32 @@ interface WorkspaceData {
   aiConfig: AiConfig
   profile: PortfolioProfile
 }
-export interface AppState extends WorkspaceData {
+/** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
+export interface StudioSession {
+  tab: 0 | 1
+  generatorId: GeneratorId
+  fileIndex: number
+  unrealTarget: NonNullable<GeneratorOptions['unrealTarget']>
+  oscParameter: string
+  oscPort: string
+  listenPort: string
+  drafts: Record<string, string>
+}
+/** 直近に開いた場所。Dashboard のランチャーが使う */
+export interface RecentViews { calculatorsPanel?: string; labScene?: string; artifactId?: string }
+
+/** ここから下の session 系の値は永続化しない */
+interface SessionData {
+  studio: StudioSession
+  exportSelection: Record<string, boolean>
+  recent: RecentViews
+  dailyAnswer: { day: string; choice: number } | null
+  heroPaused: boolean
+  /** deepLink のたびに増える。同じワークスペース内の移動でも画面を作り直すため */
+  navSeq: number
+  unsaved: boolean
+}
+export interface AppState extends WorkspaceData, SessionData {
   activeTab: WorkspaceTab
   deepLinkPayload: DeepLink | null
   oscLogs: OscLog[]
@@ -48,6 +74,12 @@ export interface AppState extends WorkspaceData {
   saveBenchmark: (benchmark: Benchmark) => void
   removeBenchmark: (id: string) => void
   setOscListening: (listening: boolean) => void
+  setStudio: (changes: Partial<StudioSession>) => void
+  setStudioDraft: (key: string, code: string | null) => void
+  setExportIncluded: (id: string, included: boolean) => void
+  remember: (changes: RecentViews) => void
+  answerDaily: (day: string, choice: number) => void
+  setHeroPaused: (paused: boolean) => void
   addOscLog: (log: Omit<OscLog, 'id'>) => void
   clearOscLogs: () => void
   setAiConfig: (changes: Partial<AiConfig>) => void
@@ -64,6 +96,23 @@ const defaultWorkspace: WorkspaceData = {
   quizAnswers: {}, drillAnswers: {}, drillUserNotes: {}, artifacts: [structuredClone(SAMPLE_ARTIFACT)],
   snapshots: [], benchmarks: [], aiConfig: { provider: 'LocalOpenAi', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
   profile: { name: '', targetRole: '', focus: '', bio: '', githubUrl: '', xUrl: '', zennUrl: '', setupSteps: '', knownLimitations: '' },
+}
+
+const defaultStudio: StudioSession = {
+  tab: 0, generatorId: 'unity-xri', fileIndex: 0, unrealTarget: 'quest',
+  oscParameter: 'ForgeToggle', oscPort: '9000', listenPort: '9001', drafts: {},
+}
+
+/** Tool Studio 宛ての deepLink を編集中の状態へ反映する。下書きは残す */
+function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
+  if (link.targetTab !== 'studio') return studio
+  const { panel, generatorId, xriVariant } = link.presetParams
+  const generator = GENERATOR_IDS.find((id) => id === generatorId)
+  return {
+    ...studio,
+    tab: generator || panel === 'code' ? 1 : 0,
+    ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : 0 } : {}),
+  }
 }
 
 const persistentKeys = Object.keys(defaultWorkspace) as (keyof WorkspaceData)[]
@@ -117,14 +166,22 @@ export const useAppStore = create<AppState>((set, get) => {
   const editsBeforeLoad: WorkspaceEdit[] = []
   const edit = (apply: WorkspaceEdit) => {
     if (!hydrated) editsBeforeLoad.push(apply)
-    set(apply)
+    set((state) => {
+      const changes = apply(state)
+      const changed = Object.entries(changes).some(([key, value]) => state[key as keyof WorkspaceData] !== value)
+      return changed ? { ...changes, unsaved: true } : changes
+    })
   }
 
   return {
     ...defaultWorkspace, activeTab: 'dashboard', deepLinkPayload: null,
     oscLogs: [], oscListening: false, toastQueue: [], persistenceStatus: 'idle', persistenceError: null,
+    studio: defaultStudio, exportSelection: {}, recent: {}, dailyAnswer: null, heroPaused: false, navSeq: 0, unsaved: false,
     setActiveTab: (activeTab) => set({ activeTab, deepLinkPayload: null }),
-    openDeepLink: (deepLinkPayload) => set({ activeTab: deepLinkPayload.targetTab, deepLinkPayload }),
+    openDeepLink: (deepLinkPayload) => set((state) => ({
+      activeTab: deepLinkPayload.targetTab, deepLinkPayload,
+      navSeq: state.navSeq + 1, studio: studioFromLink(state.studio, deepLinkPayload),
+    })),
     clearDeepLink: () => set({ deepLinkPayload: null }),
     selectHeadset: (selectedHeadsetId) => edit(() => ({ selectedHeadsetId })),
     setCustomHeadset: (customHeadset) => edit(() => ({ customHeadset: customHeadset ? { ...customHeadset, id: 'custom' } : null })),
@@ -156,6 +213,17 @@ export const useAppStore = create<AppState>((set, get) => {
       artifacts: state.artifacts.map((item) => ({ ...item, benchmarkIds: item.benchmarkIds.filter((itemId) => itemId !== id) })),
     })),
     setOscListening: (oscListening) => set({ oscListening }),
+    setStudio: (changes) => set((state) => ({ studio: { ...state.studio, ...changes } })),
+    setStudioDraft: (key, code) => set((state) => {
+      const drafts = { ...state.studio.drafts }
+      if (code === null) delete drafts[key]
+      else drafts[key] = code
+      return { studio: { ...state.studio, drafts } }
+    }),
+    setExportIncluded: (id, included) => set((state) => ({ exportSelection: { ...state.exportSelection, [id]: included } })),
+    remember: (changes) => set((state) => ({ recent: { ...state.recent, ...changes } })),
+    answerDaily: (day, choice) => set({ dailyAnswer: { day, choice } }),
+    setHeroPaused: (heroPaused) => set({ heroPaused }),
     addOscLog: (log) => set((state) => ({ oscLogs: [...state.oscLogs.slice(-499), { ...log, id: sessionId() }] })),
     clearOscLogs: () => set({ oscLogs: [] }),
     setAiConfig: (changes) => edit((state) => ({ aiConfig: { ...state.aiConfig, ...changes } })),
@@ -182,7 +250,7 @@ export const useAppStore = create<AppState>((set, get) => {
           editsBeforeLoad.length = 0
         }
         hydrated = true
-        set({ ...workspace, persistenceStatus: 'ready', persistenceError: null, toastQueue: get().toastQueue.filter((t) => !t.persistence) })
+        set({ ...workspace, unsaved: needsSave, persistenceStatus: 'ready', persistenceError: null, toastQueue: get().toastQueue.filter((t) => !t.persistence) })
         if (needsSave) return get().savePersistence()
       }).catch((error: unknown) => {
         const message = errorMessage(error, 'ワークスペースを読み込めませんでした')
@@ -207,8 +275,10 @@ export const useAppStore = create<AppState>((set, get) => {
       clearTimeout(saveTimer)
       pendingSave = pendingSave.then(async () => {
         try {
-          await saveWorkspaceData(pickWorkspace(get()))
-          set({ persistenceStatus: 'ready', persistenceError: null, toastQueue: get().toastQueue.filter((t) => !t.persistence) })
+          const saved = pickWorkspace(get())
+          await saveWorkspaceData(saved)
+          const unsaved = persistentKeys.some((key) => get()[key] !== saved[key])
+          set({ unsaved, persistenceStatus: 'ready', persistenceError: null, toastQueue: get().toastQueue.filter((t) => !t.persistence) })
         } catch (error) {
           const message = error instanceof DOMException && error.name === 'QuotaExceededError'
             ? '保存容量が不足しているため、スナップショットは PNG 保存を使ってください。'

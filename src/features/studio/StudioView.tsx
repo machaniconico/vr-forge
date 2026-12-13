@@ -1,9 +1,12 @@
 import { errorMessage } from '@/core/display'
 import { useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
-import { TriangleAlert, Bot, Save, Copy } from 'lucide-react'
+import { TriangleAlert, Bot, Save, Copy, Undo2 } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, Modal, app, artifact, hub, toast, fail } from '@/components/ui/common'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { GENERATOR_LABELS } from '@/data/catalog'
+import { LISTEN_PORT_ERROR, LISTEN_PORT_MAX, LISTEN_PORT_MIN, parseListenPort } from '@/core/oscPort'
 import { generateCode, GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '@/core/generators'
 import { oscSend, oscStartListener, oscStopListener, exportTextFile, type OscArg } from '@/lib/tauriBridge'
 const presets = [
@@ -23,32 +26,33 @@ function argsOf(text: string): OscArg[] {
     throw Error('引数が無効です')
   })
 }
-let listenPort = 9001
 function Osc() {
-  const s = useAppStore(),
+  const oscLogs = useAppStore((s) => s.oscLogs),
+    oscListening = useAppStore((s) => s.oscListening),
+    receive = useAppStore((s) => s.studio.listenPort),
     native = isTauri()
+  const setReceive = (listenPort: string) => app().setStudio({ listenPort })
   const [host, setHost] = useState('127.0.0.1'),
     [port, setPort] = useState('9000'),
-    [receive, setReceive] = useState(String(listenPort)),
     [addr, setAddr] = useState(presets[0][1]),
     [text, setText] = useState(presets[0][2]),
     [sending, sendBusy] = useState(false),
     [pending, busy] = useState(false),
     [error, setError] = useState('')
-  const [paused, pause] = useState<typeof s.oscLogs | null>(null)
+  const [paused, pause] = useState<typeof oscLogs | null>(null)
   const [filter, setFilter] = useState('')
-  const logs = (paused ?? s.oscLogs).filter((log) => log.address.includes(filter.trim()))
+  const logs = (paused ?? oscLogs).filter((log) => log.address.includes(filter.trim()))
   async function toggle() {
     busy(true)
     setError('')
     try {
-      if (s.oscListening) await oscStopListener()
+      if (oscListening) await oscStopListener()
       else {
-        if (!Number.isInteger(+receive) || +receive < 1 || +receive > 65535) throw Error('ポートは 1〜65535')
-        await oscStartListener(+receive)
-        listenPort = +receive
+        const listenPort = parseListenPort(receive)
+        if (listenPort === null) throw Error(LISTEN_PORT_ERROR)
+        await oscStartListener(listenPort)
       }
-      s.setOscListening(!s.oscListening)
+      app().setOscListening(!oscListening)
     } catch (e) {
       setError(errorMessage(e, 'OSC の待受を変更できませんでした'))
     } finally {
@@ -68,9 +72,9 @@ function Osc() {
     try {
       log.args = argsOf(text)
       await oscSend({ host, port: +port, address: addr, args: log.args })
-      s.addOscLog(log)
+      app().addOscLog(log)
     } catch (e) {
-      s.addOscLog({ ...log, error: errorMessage(e, 'OSC の送信に失敗しました') })
+      app().addOscLog({ ...log, error: errorMessage(e, 'OSC の送信に失敗しました') })
     } finally {
       sendBusy(false)
     }
@@ -142,9 +146,11 @@ function Osc() {
           <label className="field">
             待受 Port
             <input
-              disabled={s.oscListening || pending}
+              disabled={oscListening || pending}
               className="num"
               type="number"
+              min={LISTEN_PORT_MIN}
+              max={LISTEN_PORT_MAX}
               aria-invalid={!!error}
               value={receive}
               onChange={(e) => setReceive(e.target.value)}
@@ -156,19 +162,19 @@ function Osc() {
             </p>
           )}
           <button type="button" disabled={!native || pending} onClick={toggle}>
-            {pending ? '処理中' : s.oscListening ? '待受停止' : '待受開始'}
+            {pending ? '処理中' : oscListening ? '待受停止' : '待受開始'}
           </button>
         </div>
       </form>
       <div className="panel column">
         <div className="spread p-4">
           <h2>OSC ログ</h2>
-          <button aria-pressed={!!paused} onClick={() => pause(paused ? null : s.oscLogs)}>
+          <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
             {paused ? 'ログ再開 (Resume)' : 'ログ一時停止 (Pause)'}
           </button>
           <button
             onClick={() => {
-              s.clearOscLogs()
+              app().clearOscLogs()
               if (paused) pause([])
             }}
           >
@@ -226,8 +232,8 @@ function Osc() {
                 ? '一致するログはありません'
                 : paused
                   ? '一時停止中'
-                  : s.oscListening
-                    ? '受信待ち :' + listenPort
+                  : oscListening
+                    ? '受信待ち :' + receive
                     : '待受停止中'}
             </div>
           )}
@@ -236,27 +242,23 @@ function Osc() {
     </div>
   )
 }
-const labels = [
-  'Unity XRI',
-  'Unity Editor Bridge',
-  'UdonSharp',
-  'URP VR Shader',
-  'OpenXR C++',
-  'Blender Bridge Add-on',
-  'Unreal VR Bridge',
-  'VRChat OSC',
-]
 function Code() {
-  const p = app().deepLinkPayload?.presetParams
-  const [id, choose] = useState<GeneratorId>((p?.generatorId as GeneratorId) ?? 'unity-xri'),
-    [target, setTarget] = useState<GeneratorOptions['unrealTarget']>('quest'),
-    [parameter, param] = useState('ForgeToggle'),
-    [port, setPort] = useState('9000')
-  const [drafts, setDrafts] = useState<Record<string, string>>({}),
-    [index, set] = useState(p?.xriVariant === 'physics-hand' ? 1 : 0),
-    [title, setTitle] = useState<string>(),
+  // 選択中の生成器と下書きはストアに置き、ワークスペースを移動しても残す
+  const session = useAppStore((s) => s.studio),
+    id: GeneratorId = session.generatorId,
+    target: GeneratorOptions['unrealTarget'] = session.unrealTarget,
+    parameter = session.oscParameter,
+    port = session.oscPort,
+    drafts = session.drafts,
+    index = session.fileIndex
+  const update = app().setStudio,
+    set = (fileIndex: number) => update({ fileIndex }),
+    param = (oscParameter: string) => update({ oscParameter }),
+    setPort = (oscPort: string) => update({ oscPort })
+  const [title, setTitle] = useState<string>(),
     [problem, setProblem] = useState(''),
-    [idea, setIdea] = useState('')
+    [idea, setIdea] = useState(''),
+    [reverting, revert] = useState(false)
   const valid =
     id !== 'vrchat-osc' ||
     (/^[a-zA-Z0-9_]{1,64}$/.test(parameter) && Number.isInteger(+port) && +port > 0 && +port <= 65535)
@@ -267,7 +269,11 @@ function Code() {
     file = files[index] ?? files[0],
     key =
       file.filename + (id === 'vrchat-osc' ? parameter + ':' + port : id === 'unreal-vr-bridge' ? target : '')
-  const code = drafts[key] ?? file.content
+  // 空文字の下書きも編集内容として扱う
+  const draft = Object.hasOwn(drafts, key) ? drafts[key] : undefined,
+    code = draft ?? file.content,
+    edited = draft !== undefined && draft !== file.content,
+    blocked = !valid || !code.trim()
   const close = () => setTitle(undefined)
   function save() {
     if (!title?.trim()) return
@@ -287,23 +293,23 @@ function Code() {
   return (
     <div className="split" style={{ gridTemplateColumns: '260px 1fr' }}>
       <aside className="panel scroll p-2">
-        {GENERATOR_IDS.map((g, i) => (
+        {GENERATOR_IDS.map((g) => (
           <button
             className="list"
             key={g}
             aria-current={g === id}
-            onClick={() => {
-              choose(g)
-              set(0)
-            }}
+            onClick={() => update({ generatorId: g, fileIndex: 0 })}
           >
-            {labels[i]}
+            {GENERATOR_LABELS[g]}
           </button>
         ))}
         {id === 'unreal-vr-bridge' && (
           <label className="field p-3">
             DefaultEngine.ini
-            <select value={target} onChange={(e) => setTarget(e.target.value as typeof target)}>
+            <select
+              value={target}
+              onChange={(e) => update({ unrealTarget: e.target.value as typeof session.unrealTarget })}
+            >
               <option>quest</option>
               <option>pcvr</option>
             </select>
@@ -355,19 +361,28 @@ function Code() {
           className="num flex-1 !resize-none !bg-background !leading-[1.7]"
           disabled={!valid}
           value={valid ? code : ''}
-          onChange={(e) => setDrafts({ ...drafts, [key]: e.target.value })}
+          onChange={(e) => app().setStudioDraft(key, e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') e.currentTarget.blur()
           }}
         />
-        <fieldset className="actions" disabled={!valid || !code.trim()}>
+        <div className="actions">
+          {/* コードを全削除した状態からでも戻せるよう、空コードでは無効にしない */}
+          {edited && (
+            <button className="mr-auto" disabled={!valid} onClick={() => revert(true)}>
+              <Undo2 />
+              生成内容に戻す
+            </button>
+          )}
           <button
+            disabled={blocked}
             onClick={() => navigator.clipboard.writeText(code).then(() => toast('コピーしました'), fail)}
           >
             <Copy />
             コピー
           </button>
           <button
+            disabled={blocked}
             onClick={() =>
               exportTextFile(file.filename, code).then((path) => {
                 if (path) toast(path)
@@ -376,12 +391,24 @@ function Code() {
           >
             ファイル保存
           </button>
-          <button className="primary" onClick={() => setTitle(file.filename)}>
+          <button className="primary" disabled={blocked} onClick={() => setTitle(file.filename)}>
             <Save />
             マイ作品として保存
           </button>
-        </fieldset>
+        </div>
       </section>
+      {reverting && (
+        <ConfirmDialog
+          title="編集内容を破棄しますか？"
+          description={file.filename + ' を生成直後の内容に戻します。'}
+          actionLabel="編集を破棄"
+          close={() => revert(false)}
+          confirm={() => {
+            app().setStudioDraft(key, null)
+            revert(false)
+          }}
+        />
+      )}
       {title !== undefined && (
         <Modal sheet title="マイ作品として保存" close={close}>
           <label className="field">
@@ -408,9 +435,9 @@ function Code() {
   )
 }
 export default function StudioView() {
-  const [i, set] = useState(app().deepLinkPayload?.presetParams.panel === 'code' ? 1 : 0)
+  const i = useAppStore((s) => s.studio.tab)
   return (
-    <Tabs names={['OSC テスター', 'コード＆連携ブリッジ']} index={i} change={set}>
+    <Tabs names={['OSC テスター', 'コード＆連携ブリッジ']} index={i} change={(tab) => app().setStudio({ tab: tab ? 1 : 0 })}>
       {i ? <Code /> : <Osc />}
     </Tabs>
   )

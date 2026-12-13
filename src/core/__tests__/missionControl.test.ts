@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+import { LESSONS } from '../../data/curriculum'
+import { INTERVIEW_DRILLS, QUIZZES } from '../../data/drills'
+import { GLOSSARY } from '../../data/glossary'
+import { SAMPLE_ARTIFACT } from '../../data/samplePortfolio'
+import { shouldRunHero } from '../../features/dashboard/heroMotion'
+import { buildCommands, COMMAND_GROUPS, filterCommands } from '../commands'
+import { dailyChallenge } from '../dailyChallenge'
+import { bestReduction, recentEvidence } from '../evidence'
+import { learningMatrix } from '../learningMatrix'
+import { buildStandalonePortfolioHtml, selectExportArtifacts } from '../portfolioBuilder'
+import { nextRank, rankOf } from '../readiness'
+
+const own = { ...SAMPLE_ARTIFACT, id: 'own', title: '自作の作品', isSample: false }
+
+describe('rank gap', () => {
+  it('reports points to the next rank at each threshold', () => {
+    expect([0, 39, 40, 64, 65, 79, 80, 89, 90, 100].map(rankOf)).toEqual(
+      ['D', 'D', 'C', 'C', 'B', 'B', 'A', 'A', 'S', 'S'],
+    )
+    expect(nextRank(0)).toEqual({ rank: 'C', points: 40 })
+    expect(nextRank(72)).toEqual({ rank: 'A', points: 8 })
+    expect(nextRank(89)).toEqual({ rank: 'S', points: 1 })
+    expect(nextRank(90)).toBeNull()
+  })
+})
+
+describe('command palette index', () => {
+  const commands = buildCommands({ native: false, oscListening: false })
+  const count = (group: string) => commands.filter((command) => command.group === group).length
+
+  it('covers every destination', () => {
+    expect(count(COMMAND_GROUPS.workspace)).toBe(6)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(4)
+    expect(count(COMMAND_GROUPS.scene)).toBe(4)
+    expect(count(COMMAND_GROUPS.lesson)).toBe(24)
+    expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
+    expect(GLOSSARY.length).toBe(60)
+    expect(count(COMMAND_GROUPS.generator)).toBe(8)
+    expect(new Set(commands.map((command) => command.id)).size).toBe(commands.length)
+  })
+
+  it('offers the OSC action only on desktop', () => {
+    const has = (list: typeof commands) => list.some((command) => command.id === 'action:toggle-osc')
+    expect(has(commands)).toBe(false)
+    expect(has(buildCommands({ native: true, oscListening: false }))).toBe(true)
+  })
+
+  it('matches all words, ignores width and case, and ranks label hits first', () => {
+    expect(filterCommands(commands, 'ＰＰＤ')[0].label).toContain('PPD')
+    expect(filterCommands(commands, 'stereo frustum')[0].id).toBe('scene:stereo')
+    expect(filterCommands(commands, '存在しない語')).toEqual([])
+    expect(filterCommands(commands, '   ')).toHaveLength(commands.length)
+  })
+})
+
+describe('learning matrix', () => {
+  it('has 60 cells with lesson, quiz and drill states and deep links', () => {
+    const rows = learningMatrix({
+      completedLessonIds: [LESSONS[0].id],
+      quizAnswers: { [QUIZZES[0].id]: (QUIZZES[0].correctIndex + 1) % 4 },
+      drillAnswers: { [INTERVIEW_DRILLS[0].id]: INTERVIEW_DRILLS[0].correctIndex },
+    })
+    const cells = rows.flatMap((row) => row.cells)
+    expect(rows).toHaveLength(6)
+    expect(cells).toHaveLength(60)
+    expect(cells.find((cell) => cell.id === LESSONS[0].id)?.state).toBe('done')
+    expect(cells.find((cell) => cell.id === QUIZZES[0].id)).toMatchObject({
+      state: 'wrong',
+      deepLink: { presetParams: { panel: 'quizzes', question: QUIZZES[0].id } },
+    })
+    expect(cells.find((cell) => cell.id === INTERVIEW_DRILLS[0].id)).toMatchObject({
+      state: 'done',
+      deepLink: { presetParams: { panel: 'drills' } },
+    })
+  })
+})
+
+describe('daily challenge', () => {
+  it('is stable within a local day and changes on the next day', () => {
+    const morning = dailyChallenge(new Date(2026, 11, 13, 0, 1))
+    expect(dailyChallenge(new Date(2026, 11, 13, 23, 59)).question.id).toBe(morning.question.id)
+    expect(morning.day).toBe('2026-12-13')
+    expect(dailyChallenge(new Date(2026, 11, 14)).question.id).not.toBe(morning.question.id)
+  })
+
+  it('cycles through every quiz and drill', () => {
+    const total = QUIZZES.length + INTERVIEW_DRILLS.length
+    const ids = Array.from({ length: total }, (_, i) => dailyChallenge(new Date(2027, 0, 1 + i)).question.id)
+    expect(new Set(ids).size).toBe(total)
+  })
+})
+
+describe('recent evidence', () => {
+  it('reports the largest cost reduction and ignores higher-is-better metrics', () => {
+    expect(bestReduction({ 'GPU ms': 14, 'Draw calls': 200 }, { 'GPU ms': 11.2, 'Draw calls': 100 })).toMatchObject({
+      metric: 'Draw calls',
+      percent: 50,
+    })
+    expect(bestReduction({ FPS: 90, PPD: 25 }, { FPS: 45, PPD: 20 })).toBeNull()
+    expect(bestReduction({ 'GPU ms': 0 }, { 'GPU ms': 0 })).toBeNull()
+  })
+
+  it('sorts by date and leaves the sample artifact out', () => {
+    const items = recentEvidence({
+      snapshots: [],
+      benchmarks: [
+        { id: 'b', title: 'b', category: 'gpu', headsetId: 'quest-3', createdAt: '2026-05-01T00:00:00Z', beforeMetrics: {}, afterMetrics: {}, notes: '' },
+      ],
+      artifacts: [SAMPLE_ARTIFACT, { ...own, createdAt: '2026-06-01T00:00:00Z' }],
+    })
+    expect(items.map((item) => item.id)).toEqual(['own', 'b'])
+  })
+})
+
+describe('export selection', () => {
+  it('excludes samples by default and honours an explicit choice', () => {
+    const all = [SAMPLE_ARTIFACT, own]
+    expect(selectExportArtifacts(all, {})).toEqual([own])
+    expect(selectExportArtifacts(all, { [SAMPLE_ARTIFACT.id]: true, own: false })).toEqual([SAMPLE_ARTIFACT])
+    const html = buildStandalonePortfolioHtml({
+      profile: { name: 'n', targetRole: '', focus: '', bio: '', githubUrl: '', xUrl: '', zennUrl: '', setupSteps: '', knownLimitations: '' },
+      artifacts: selectExportArtifacts(all, {}),
+    })
+    expect(html).toContain('自作の作品')
+    expect(html).not.toContain(SAMPLE_ARTIFACT.title)
+  })
+})
+
+describe('hero motion gate', () => {
+  const running = { paused: false, documentHidden: false, windowFocused: true, inViewport: true, reducedMotion: false }
+  it('stops for any single reason', () => {
+    expect(shouldRunHero(running)).toBe(true)
+    expect(shouldRunHero({ ...running, paused: true })).toBe(false)
+    expect(shouldRunHero({ ...running, documentHidden: true })).toBe(false)
+    expect(shouldRunHero({ ...running, windowFocused: false })).toBe(false)
+    expect(shouldRunHero({ ...running, inViewport: false })).toBe(false)
+    expect(shouldRunHero({ ...running, reducedMotion: true })).toBe(false)
+  })
+})

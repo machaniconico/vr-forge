@@ -46,6 +46,8 @@ export function artifact(title: string, extra: Partial<PortfolioArtifact> = {}):
 }
 export const useHub = create<{ draft: string | null }>()(() => ({ draft: null }))
 export const hub = (draft: string | null = '') => useHub.setState({ draft })
+export const usePalette = create<{ open: boolean }>()(() => ({ open: false }))
+export const palette = (open = true) => usePalette.setState({ open })
 export function useKey(fn: (event: KeyboardEvent) => void) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -107,25 +109,37 @@ export function Modal({
   title,
   close,
   sheet,
+  alert,
+  description,
   children,
 }: {
   title: string
   close: () => void
   sheet?: boolean
+  /** 確認が必須の割り込み。role="alertdialog" になる */
+  alert?: boolean
+  description?: string
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const descriptionId = useId()
   useLayoutEffect(() => {
     const el = ref.current!
+    const trigger = document.activeElement as HTMLElement | null
     el.showModal()
-    return () => el.close()
+    return () => {
+      el.close()
+      if (trigger?.isConnected) trigger.focus()
+    }
   }, [])
   return (
     <dialog
       ref={ref}
       className={sheet ? 'sheet' : ''}
+      role={alert ? 'alertdialog' : undefined}
       aria-modal="true"
       aria-label={title}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -147,6 +161,7 @@ export function Modal({
     >
       <div className="stack">
         <h2>{title}</h2>
+        {description && <p id={descriptionId}>{description}</p>}
         {children}
       </div>
     </dialog>

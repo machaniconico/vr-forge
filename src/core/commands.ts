@@ -1,0 +1,135 @@
+import { CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
+import { LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculum'
+import { GLOSSARY } from '../data/glossary'
+import { GENERATOR_IDS } from './generators'
+import { sceneNames } from './snapshots'
+
+export type CommandAction = 'open-ai' | 'toggle-osc' | 'capture' | 'new-artifact'
+export interface Command {
+  id: string
+  group: string
+  label: string
+  keywords: string
+  run:
+    | { type: 'tab'; tab: WorkspaceTab }
+    | { type: 'link'; link: DeepLink }
+    | { type: 'action'; action: CommandAction }
+}
+
+export const COMMAND_GROUPS = {
+  workspace: 'ワークスペース',
+  action: '操作',
+  calculator: '計算機',
+  scene: '3D シーン',
+  lesson: 'レッスン',
+  term: '用語',
+  generator: 'コード生成器',
+} as const
+
+const link = (targetTab: WorkspaceTab, presetParams: DeepLink['presetParams']) =>
+  ({ type: 'link', link: { targetTab, presetParams } }) as const
+
+export function buildCommands({ native, oscListening }: { native: boolean; oscListening: boolean }): Command[] {
+  const track = (id: string) => TRACKS.find((item) => item.id === id)?.shortTitle ?? ''
+  const action = (id: CommandAction, label: string, keywords: string): Command => ({
+    id: 'action:' + id,
+    group: COMMAND_GROUPS.action,
+    label,
+    keywords,
+    run: { type: 'action', action: id },
+  })
+  return [
+    ...WORKSPACES.map(
+      (item): Command => ({
+        id: 'workspace:' + item.id,
+        group: COMMAND_GROUPS.workspace,
+        label: item.name,
+        keywords: item.id + ' ' + item.group,
+        run: { type: 'tab', tab: item.id },
+      }),
+    ),
+    action('capture', '3D Lab で撮影する', 'capture screenshot png スクリーンショット'),
+    ...(native
+      ? [action('toggle-osc', oscListening ? 'OSC の待受を停止する' : 'OSC の待受を開始する', 'udp listen vrchat')]
+      : []),
+    ...(
+      [
+        ['html', '提出用 HTML の書き出しへ移動'],
+        ['github', 'GitHub バンドルの書き出しへ移動'],
+        ['markdown', 'STAR Markdown の書き出しへ移動'],
+      ] as const
+    ).map(
+      ([format, label]): Command => ({
+        id: 'export:' + format,
+        group: COMMAND_GROUPS.action,
+        label,
+        keywords: 'export 出力 提出 ' + format,
+        run: link('portfolio', { action: 'export', format }),
+      }),
+    ),
+    action('new-artifact', '新しい作品を追加する', 'portfolio artifact 作成'),
+    action('open-ai', 'AI Engine Hub を開く', 'llm ollama 添削 レビュー'),
+    ...CALCULATOR_PANELS.map(
+      (panel): Command => ({
+        id: 'calculator:' + panel.id,
+        group: COMMAND_GROUPS.calculator,
+        label: panel.name,
+        keywords: panel.id + ' calculator 計算',
+        run: link('calculators', { panel: panel.id }),
+      }),
+    ),
+    ...[...sceneNames].map(
+      ([sceneId, name]): Command => ({
+        id: 'scene:' + sceneId,
+        group: COMMAND_GROUPS.scene,
+        label: name,
+        keywords: sceneId + ' 3d lab シーン 実験',
+        run: link('lab', { sceneId }),
+      }),
+    ),
+    ...LESSONS.map(
+      (lesson): Command => ({
+        id: 'lesson:' + lesson.id,
+        group: COMMAND_GROUPS.lesson,
+        label: lesson.title,
+        keywords: track(lesson.trackId) + ' ' + lesson.objective,
+        run: link('academy', { lesson: lesson.id }),
+      }),
+    ),
+    ...GLOSSARY.map(
+      (entry): Command => ({
+        id: 'term:' + entry.term,
+        group: COMMAND_GROUPS.term,
+        label: entry.term,
+        keywords: (entry.aliases ?? '') + ' ' + track(entry.category),
+        run: link('academy', { panel: 'glossary', term: entry.term }),
+      }),
+    ),
+    ...GENERATOR_IDS.map(
+      (generatorId): Command => ({
+        id: 'generator:' + generatorId,
+        group: COMMAND_GROUPS.generator,
+        label: GENERATOR_LABELS[generatorId],
+        keywords: generatorId + ' code 生成',
+        run: link('studio', { panel: 'code', generatorId }),
+      }),
+    ),
+  ]
+}
+
+const fold = (text: string) => text.normalize('NFKC').toLowerCase()
+
+/** 空白区切りの全語を含むものを返す。名前が一致するものを先に並べる */
+export function filterCommands(commands: readonly Command[], query: string): Command[] {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  if (!words.length) return [...commands]
+  const inLabel: Command[] = []
+  const elsewhere: Command[] = []
+  for (const command of commands) {
+    const label = fold(command.label)
+    const all = label + ' ' + fold(command.group + ' ' + command.keywords)
+    if (!words.every((word) => all.includes(word))) continue
+    ;(words.every((word) => label.includes(word)) ? inLabel : elsewhere).push(command)
+  }
+  return [...inLabel, ...elsewhere]
+}

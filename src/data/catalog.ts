@@ -1,0 +1,34 @@
+import type { GeneratorId } from '../core/generators'
+import type { WorkspaceTab } from './curriculum'
+
+export type NavGroup = 'WORKSPACE' | 'ENGINEERING' | 'CAREER'
+
+/** 並び順がそのまま Ctrl+1..6 になる */
+export const WORKSPACES: readonly { id: WorkspaceTab; name: string; group: NavGroup }[] = [
+  { id: 'dashboard', name: 'Dashboard', group: 'WORKSPACE' },
+  { id: 'calculators', name: 'Calculators', group: 'ENGINEERING' },
+  { id: 'lab', name: '3D Lab', group: 'ENGINEERING' },
+  { id: 'studio', name: 'Tool Studio', group: 'ENGINEERING' },
+  { id: 'academy', name: 'Academy', group: 'CAREER' },
+  { id: 'portfolio', name: 'Portfolio Studio', group: 'CAREER' },
+]
+
+export const workspaceName = (id: WorkspaceTab) => WORKSPACES.find((w) => w.id === id)?.name ?? id
+
+export const CALCULATOR_PANELS = [
+  { id: 'optics', name: '光学 PPD / FOV' },
+  { id: 'frame-budget', name: 'フレームバジェット' },
+  { id: 'comfort', name: 'IPD / VR 酔い' },
+  { id: 'coordinates', name: '座標系' },
+] as const
+
+export const GENERATOR_LABELS: Readonly<Record<GeneratorId, string>> = {
+  'unity-xri': 'Unity XRI',
+  'unity-editor-bridge': 'Unity Editor Bridge',
+  'unity-udonsharp': 'UdonSharp',
+  'urp-vr-shader': 'URP VR Shader',
+  'openxr-cpp': 'OpenXR C++',
+  'blender-bridge': 'Blender Bridge Add-on',
+  'unreal-vr-bridge': 'Unreal VR Bridge',
+  'vrchat-osc': 'VRChat OSC',
+}

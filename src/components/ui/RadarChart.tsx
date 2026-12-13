@@ -7,7 +7,7 @@ export function RadarChart({ skills }: { skills: SkillScore[] }) {
   const shape = (r: number) => skills.map((_, i) => xy(i, r).join(',')).join(' ')
   return (
     <svg
-      viewBox="0 0 380 300"
+      viewBox="36 0 308 306"
       role="img"
       aria-label={skills.map((s) => s.label + ' ' + s.score).join('、')}
       className="mx-auto w-full max-w-[460px]"
@@ -26,10 +26,10 @@ export function RadarChart({ skills }: { skills: SkillScore[] }) {
         return (
           <g key={label}>
             <line x1={190} y1={150} x2={a} y2={b} stroke="var(--color-border)" />
-            <text x={x} y={y - 2} textAnchor="middle" fill="var(--color-muted-foreground)">
+            <text x={x} y={y - 2} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize="17">
               {label}
             </text>
-            <text className="num" x={x} y={y + 16} textAnchor="middle" fill="currentColor">
+            <text className="num" x={x} y={y + 18} textAnchor="middle" fill="currentColor" fontSize="17">
               {score}
             </text>
             <circle

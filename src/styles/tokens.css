@@ -1,16 +1,70 @@
+/*
+ * VR Forge デザインシステム v2「焼き入れ / Tempered」
+ * 正本は design-system/vr-forge/MASTER.md。値を変えたら両方を直す(pnpm verify:ui が照合する)。
+ */
 @theme static {
   --color-*: initial;
-  --color-background: #0B0F17;
-  --color-card: #111827;
-  --color-muted: #1A2233;
-  --color-border: #2B364A;
-  --color-border-strong: #64748B;
-  --color-foreground: #F8FAFC;
-  --color-muted-foreground: #94A3B8;
-  --color-accent: #22D3EE;
-  --color-warning: #F59E0B;
-  --color-success: #22C55E;
-  --color-destructive: #F87171;
+
+  /* サーフェス深度 4 層: S0 虚空 / S1 地 / S2 盤 / S3 浮き */
+  --color-surface-0: #07080A;
+  --color-surface-1: #0D0F12;
+  --color-surface-2: #15181D;
+  --color-surface-3: #1E2229;
+
+  /* 文字 */
+  --color-foreground: #F2F4F7;
+  --color-muted-foreground: #AEB5C0;
+  --color-text-tertiary: #8D96A5;
+
+  /* 線 */
+  --color-border: #262B33;
+  --color-border-strong: #768091;
+
+  /* 熱色(唯一のアクセント): 主操作、現在地、選択 */
+  --color-accent: #FF8A3D;
+  --color-accent-hover: #FFA15F;
+  --color-accent-pressed: #F07A2E;
+  --color-on-accent: #1A0E05;
+
+  /* 状態色。必ずアイコンと文言を併記する */
+  --color-success: #3DD68C;
+  --color-warning: #F5C518;
+  --color-destructive: #FF6F91;
+
+  /* 焼き色 5 段(準備度ゲージ専用) */
+  --color-temper-d: #768091;
+  --color-temper-c: #D2601F;
+  --color-temper-b: #FF8A3D;
+  --color-temper-a: #FFC078;
+  --color-temper-s: #FFF1DC;
+
+  /* 旧名の別名(Phase 2 の終わりに削除する) */
+  --color-background: var(--color-surface-1);
+  --color-card: var(--color-surface-2);
+  --color-muted: var(--color-surface-3);
+
+  /* 光と影 */
+  --color-specular: rgb(242 244 247 / 0.06);
+  --color-scrim: rgb(7 8 10 / 0.72);
+  --color-glow: rgb(255 138 61 / 0.12);
+  --shadow-panel: inset 0 1px 0 var(--color-specular), 0 14px 28px -20px rgb(0 0 0 / 0.9);
+  --shadow-float: inset 0 1px 0 var(--color-specular), 0 28px 64px -20px rgb(0 0 0 / 0.85);
+
+  /* 角丸は 3 値に固定 */
+  --radius-chip: 4px;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+
+  /* 書体 */
   --font-sans: 'IBM Plex Sans JP', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'IBM Plex Sans JP', monospace;
+
+  /* モーション */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
+  --dur-scene: 600ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }

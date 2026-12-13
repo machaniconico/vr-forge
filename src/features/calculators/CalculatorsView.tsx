@@ -4,6 +4,7 @@ import { Save, Download } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, app, headset, toast, fail, digits } from '@/components/ui/common'
 import { HEADSETS } from '@/core/headsets'
+import { CALCULATOR_PANELS } from '@/data/catalog'
 import * as optics from '@/core/optics'
 import * as spatial from '@/core/spatialMath'
 import {
@@ -18,8 +19,8 @@ import {
 } from '@/core/comfort'
 import { exportTextFile } from '@/lib/tauriBridge'
 import type { PresetValue } from '@/data/curriculum'
-const names = ['光学 PPD / FOV', 'フレームバジェット', 'IPD / VR 酔い', '座標系']
-const ids = ['optics', 'frame-budget', 'comfort', 'coordinates']
+const names = CALCULATOR_PANELS.map((panel) => panel.name)
+const ids: string[] = CALCULATOR_PANELS.map((panel) => panel.id)
 const auditKeys = [
   'cpuMs',
   'gpuMs',
@@ -245,6 +246,7 @@ export default function CalculatorsView() {
   const id = useAppStore((s) => s.selectedHeadsetId),
     preset = app().deepLinkPayload?.presetParams ?? {}
   const [index, setIndex] = useState(Math.max(0, ids.indexOf(String(preset.panel))))
+  useEffect(() => app().remember({ calculatorsPanel: ids[index] }), [index])
   return (
     <Tabs names={names} index={index} change={setIndex}>
       <Calculator key={id + index} index={index} preset={preset} />

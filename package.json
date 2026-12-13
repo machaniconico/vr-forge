@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:bundle": "node scripts/verify-bundle.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -72,7 +72,7 @@ export function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className={`fixed right-4 ${activeTab === 'portfolio' ? 'bottom-4' : 'top-12'} z-50 stack max-w-[500px] max-h-[60vh] overflow-auto p-1`}
+      className={`fixed right-4 ${activeTab === 'portfolio' ? 'bottom-10' : 'top-12'} z-50 stack max-w-[500px] max-h-[60vh] overflow-auto p-1`}
     >
       {queue.filter((t) => activeTab !== 'dashboard' || !t.persistence).map((t) => (
         <Notice key={t.id} t={t} />

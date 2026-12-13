@@ -20,7 +20,23 @@ export interface SkillScore {
   correctDrills: number
 }
 export interface SubmissionCheck { id: string; label: string; complete: boolean; deepLink: DeepLink }
-const rankOf = (score: number) => score >= 90 ? 'S' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 40 ? 'C' : 'D'
+/** Rank の下限点。焼き色ゲージの 5 段もこの境界を使う */
+export const RANKS = [
+  { rank: 'D', min: 0 },
+  { rank: 'C', min: 40 },
+  { rank: 'B', min: 65 },
+  { rank: 'A', min: 80 },
+  { rank: 'S', min: 90 },
+] as const
+export type Rank = typeof RANKS[number]['rank']
+
+export const rankOf = (score: number): Rank => RANKS.reduce<Rank>((found, step) => (score >= step.min ? step.rank : found), 'D')
+
+/** 次の Rank と必要点。S 到達後は null */
+export function nextRank(score: number): { rank: Rank; points: number } | null {
+  const step = RANKS.find((item) => item.min > score)
+  return step ? { rank: step.rank, points: step.min - score } : null
+}
 
 export function calculateReadiness(input: ReadinessInput) {
   const completed = new Set(input.completedLessonIds)
