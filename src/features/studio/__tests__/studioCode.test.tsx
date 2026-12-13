@@ -37,3 +37,13 @@ describe('generated code editor', () => {
     expect(buttonTag(html, 'コピー')).not.toContain('disabled')
   })
 })
+
+it('uses class-only syntax highlighting and renders generator verification instructions', () => {
+  const html = render({ [key]: '// comment\n/* first line\nprivate class Ignored {}\n*/\npublic class Test {}' })
+  expect(html).toContain('class="syntax-comment">// comment')
+  expect(html).toContain('class="syntax-comment">/* first line\nprivate class Ignored {}\n*/</span>')
+  expect(html).toContain('class="syntax-keyword">public')
+  expect(html).toContain('導入手順')
+  expect(html).toContain('検証手順')
+  expect(html).not.toMatch(/style="/)
+})

@@ -1,3 +1,6 @@
+import tokenCss from '../styles/tokens.css?raw'
+import { benchmarkSourceLabels } from './benchmarks'
+import { frameTimePairs, orderedShots } from './portfolioEvidence'
 import { normalizePortfolio } from './workspaceData'
 import { escapeHtml, markdownCode, markdownText, normalizeDashes } from './content'
 import { TRACKS, type PresetValue, type TrackId } from '../data/curriculum'
@@ -50,6 +53,8 @@ export interface Snapshot {
   includeOverlay: boolean
   alt: string
 }
+export type BenchmarkSource = 'simulation' | 'webgl' | 'engine-audit' | 'native'
+
 export interface Benchmark {
   id: string
   title: string
@@ -59,9 +64,15 @@ export interface Benchmark {
   beforeMetrics: Record<string, number>
   afterMetrics: Record<string, number>
   notes: string
+  source?: BenchmarkSource
+  inputs?: Record<string, PresetValue>
 }
 
+export const portfolioThemes = { graphics: 'グラフィックス', client: 'クライアント', techart: 'テクニカルアート' } as const
+export type PortfolioTheme = keyof typeof portfolioThemes
+
 export interface PortfolioInput {
+  theme?: PortfolioTheme
   profile: PortfolioProfile
   artifacts: readonly PortfolioArtifact[]
   skills?: readonly { trackId: TrackId; score: number }[]
@@ -137,21 +148,71 @@ const star = (artifact: PortfolioArtifact) => [
   ['数値結果', artifact.starResult], ['学び', artifact.starLearning],
 ] as const
 
-function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput) {
+
+function frameTimeHtml(before: Benchmark['beforeMetrics'], after: Benchmark['afterMetrics']) {
+  const rows = frameTimePairs(before, after)
+  if (!rows.length) return ''
+  const max = Math.max(1, ...rows.flatMap((row) => [row.before, row.after]))
+  return `<figure class="frame-comparison"><figcaption>フレームタイム比較（ms）</figcaption>${rows.map(({ label, before, after }) => `
+    <div><strong>${h(label)}</strong>
+    <svg viewBox="0 0 400 63" role="img" aria-label="Before ${before} ms、After ${after} ms">
+      <text x="0" y="20">Before ${before}</text><rect class="bar-before" x="112" y="8" width="${before / max * 285}" height="15"/>
+      <text x="0" y="48">After ${after}</text><rect class="bar-after" x="112" y="36" width="${after / max * 285}" height="15"/>
+    </svg></div>`).join('')}</figure>`
+}
+const compareSteps = Array.from({ length: 21 }, (_, i) => i * 5)
+const compareRules = compareSteps.map((value, index) =>
+  `.image-compare:has(.step-${index}:checked) .compare-after{clip-path:inset(0 ${100 - value}% 0 0)}` +
+  `.image-compare:has(.step-${index}:checked) .compare-line{left:${value}%}`).join('')
+
+const compareScript = `document.querySelectorAll('.image-compare').forEach(function (figure) {
+  const slider = figure.querySelector('input[type="range"]');
+  const reveal = figure.querySelector('.compare-after');
+  const divider = figure.querySelector('.compare-line');
+  const output = figure.querySelector('output');
+  function update() {
+    const value = slider.valueAsNumber;
+    reveal.style.clipPath = 'inset(0 ' + (100 - value) + '% 0 0)';
+    divider.style.left = value + '%';
+    output.value = value + '%';
+  }
+  slider.addEventListener('input', update);
+  figure.querySelector('.compare-control').hidden = true;
+  slider.closest('label').hidden = false;
+  update();
+});`
+
+function imageCompare(before: Snapshot, after: Snapshot, index: number) {
+  return `<figure class="image-compare">
+    <figcaption>Before / After 画像比較</figcaption>
+    <div class="compare-images">
+      <img class="compare-before" src="data:image/png;base64,${pngData(before)}" alt="Before: ${h(before.alt)}">
+      <img class="compare-after" src="data:image/png;base64,${pngData(after)}" alt="After: ${h(after.alt)}">
+      <span class="compare-line" aria-hidden="true"></span>
+    </div>
+    <div class="compare-control" role="group" aria-label="After 画像の表示割合。矢印キーで調整">
+      ${compareSteps.map((value, step) => `<label title="After ${value}%"><input type="radio" class="step-${step}" name="compare-${index}" aria-label="After ${value}%"${value === 50 ? ' checked' : ''}><span aria-hidden="true"></span></label>`).join('')}
+    </div>
+    <div class="compare-labels" aria-hidden="true"><span>Before</span><span>After</span></div>
+    <label class="compare-slider" for="compare-range-${index}" hidden>After の表示範囲 <output>50%</output><input id="compare-range-${index}" type="range" min="0" max="100" value="50"></label>
+  </figure>`
+}
+const sourceLabel = (benchmark: Benchmark) => benchmark.source ? benchmarkSourceLabels[benchmark.source] : '計測元未記録'
+
+function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput, index: number) {
   const demo = safeUrl(artifact.demoVideoUrl)
-  const assets = input.snapshots?.filter((snapshot) => artifact.snapshotIds.includes(snapshot.id)).flatMap((snapshot) => {
-    const base64 = pngData(snapshot)
-    if (!base64) return []
-    return [`<figure><img src="data:image/png;base64,${base64}" alt="${h(snapshot.alt)}"><figcaption>${h(snapshot.sceneId)} / ${h(snapshot.headsetId)} / ${h(snapshot.capturedAt)}</figcaption></figure>`]
-  }) ?? []
+  const shots = orderedShots(artifact, input.snapshots ?? []).filter((snapshot) => pngData(snapshot))
+  const comparison = shots.length >= 2 ? imageCompare(shots[0], shots[1], index) : ''
+  const assets = shots.map((snapshot) =>
+    `<figure><img loading="lazy" src="data:image/png;base64,${pngData(snapshot)}" alt="${h(snapshot.alt)}"><figcaption>${h(snapshot.sceneId)} / ${h(snapshot.headsetId)} / ${h(snapshot.capturedAt)}</figcaption></figure>`)
   const reports = input.benchmarks?.filter((result) => artifact.benchmarkIds.includes(result.id)).map((result) =>
-    `<h4>${h(result.title)}</h4><p>${h(result.headsetId)} / ${h(result.createdAt)}</p>${metricsHtml(result.beforeMetrics, result.afterMetrics)}<p>${h(result.notes)}</p>`) ?? []
+    `<h4>${h(result.title)}</h4><p>${h(result.headsetId)} / ${h(result.createdAt)} / ${sourceLabel(result)}</p>${frameTimeHtml(result.beforeMetrics, result.afterMetrics)}${metricsHtml(result.beforeMetrics, result.afterMetrics)}<p>${h(result.notes)}</p>`) ?? []
   return `<article><h3>${h(artifact.title)}${artifact.isSample ? ' <small>サンプル</small>' : ''}</h3>
 <p>${h(artifact.category)} / ${h(artifact.targetHeadset)}</p><p>${h(artifact.summary)}</p>
-<dl><dt>設計意図</dt><dd>${h(artifact.designIntent)}</dd><dt>自作範囲</dt><dd>${h(artifact.selfMadeScope)}</dd>
+<dl class="case-context"><dt>設計意図</dt><dd>${h(artifact.designIntent)}</dd><dt>自作範囲</dt><dd>${h(artifact.selfMadeScope)}</dd>
 <dt>外部アセット</dt><dd>${h(artifact.externalAssets)}</dd>
-${star(artifact).map(([label, text]) => `<dt>${label}</dt><dd>${h(text)}</dd>`).join('')}</dl>
-${metricsHtml(artifact.beforeMetrics, artifact.afterMetrics)}${reports.join('')}${assets.join('')}
+</dl><dl class="case-star">${star(artifact).map(([label, text]) => `<dt>${label}</dt><dd>${h(text)}</dd>`).join('')}</dl>
+<div class="case-evidence">${frameTimeHtml(artifact.beforeMetrics, artifact.afterMetrics)}${metricsHtml(artifact.beforeMetrics, artifact.afterMetrics)}${reports.join('')}${comparison}${assets.join('')}</div>
 ${demo ? `<p><a href="${h(demo)}">デモ動画</a></p>` : ''}
 ${artifact.code ? `<h4>コード <small>${h(artifact.language)}</small></h4><pre><code>${h(artifact.code)}</code></pre>` : ''}</article>`
 }
@@ -162,29 +223,55 @@ export function buildStandalonePortfolioHtml(input: PortfolioInput): string {
 
 function renderHtml(input: PortfolioInput) {
   const { profile } = input
+  const theme = input.theme && Object.hasOwn(portfolioThemes, input.theme) ? input.theme : 'client'
+  const enhancedCompare = input.artifacts.some((artifact) => orderedShots(artifact, input.snapshots ?? []).filter(pngData).length >= 2)
+  const scriptPolicy = enhancedCompare ? " script-src 'sha256-GyITWHiSmuPmmSSJ+eVeGGEWIYwmbT8oaOcX3uaycmA=';" : ''
+  const palette = [...tokenCss.matchAll(/--portfolio-[\w-]+:[^;]+;/g)].map(([declaration]) => declaration).join('')
   const links = [['GitHub', profile.githubUrl], ['X', profile.xUrl], ['Zenn', profile.zennUrl]].flatMap(([label, text]) => {
     const url = safeUrl(text)
     return url ? [`<a href="${h(url)}">${label}</a>`] : []
   })
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';${scriptPolicy}">
 <title>${h(profile.name || 'VR Forge')} | XR ポートフォリオ</title>
 <style>
-body{margin:0 auto;padding:1.5rem;max-width:900px;color:#15263a;background:#fff;font:16px/1.65 system-ui,sans-serif}
+:root{${palette}}
+body{margin:0 auto;padding:1.5rem;max-width:900px;color:var(--portfolio-ink);background:var(--portfolio-paper);font:16px/1.65 system-ui,sans-serif;--role:var(--portfolio-client)}
+body.graphics{--role:var(--portfolio-graphics)}body.techart{--role:var(--portfolio-techart)}
+header{border-top:5px solid var(--role);padding-top:.65rem}
 h1,h2,h3,h4{line-height:1.3} p,dd{white-space:pre-wrap;overflow-wrap:anywhere}
-article{border-top:1px solid #b7c4cf;padding:1rem 0} article h3 small{font-size:.7em}
-dt{font-weight:600} dd{margin:0 0 .55rem} a{color:#075985;margin-right:1rem}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums} th,td{padding:.4rem;text-align:left;border:1px solid #b7c4cf}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf3f7;padding:.75rem}
-figure{margin:1rem 0} img{max-width:100%;height:auto}
-svg{max-width:360px;width:100%;font:13px system-ui,sans-serif} .grid{stroke:#8295a8;fill:none} .skill{stroke:#075985;fill:#38bdf8;fill-opacity:.3}
-@media print{@page{margin:15mm}body{margin:0;padding:0;max-width:none;font-size:10pt;color:#000}h1,h2,h3,h4,dt{break-after:avoid}tr,figure,svg{break-inside:avoid}img{max-height:110mm}pre{padding:.4rem;border:1px solid #8295a8}thead{display:table-header-group}}
-</style></head><body>
+article{border-top:1px solid var(--portfolio-rule);padding:1rem 0} article h3 small{font-size:.7em}
+dt{font-weight:600} dd{margin:0 0 .55rem} a{color:var(--role);margin-right:1rem}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums} th,td{padding:.4rem;text-align:left;border:1px solid var(--portfolio-rule)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--portfolio-panel);padding:.75rem}
+figure{margin:1rem 0} img{max-width:100%;height:auto} figcaption{font-weight:600}
+svg{max-width:400px;width:100%;font:13px system-ui,sans-serif;display:block} .grid{stroke:var(--portfolio-rule);fill:none} .skill{stroke:var(--role);fill:var(--role);fill-opacity:.24}
+.bar-before{fill:var(--portfolio-before)} .bar-after{fill:var(--role)}
+.compare-images{position:relative;display:grid;background:var(--portfolio-panel);aspect-ratio:16/9;overflow:hidden}
+.compare-images img{grid-area:1/1;width:100%;height:100%;min-height:0;object-fit:contain;background:var(--portfolio-panel)}
+.compare-after{clip-path:inset(0 50% 0 0)}.compare-line{position:absolute;inset:0 auto 0 50%;width:2px;background:var(--role)}
+.compare-control{display:grid;grid-template-columns:repeat(21,minmax(0,1fr));min-height:44px}
+.compare-control label{display:grid;place-items:center;position:relative;cursor:pointer}
+.compare-control input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.compare-control span{width:100%;height:4px;background:var(--portfolio-before)}
+.compare-control input:checked+span{height:16px;max-width:10px;border-radius:4px;background:var(--role)}
+.compare-control input:focus-visible+span{outline:2px solid var(--role);outline-offset:4px}
+.compare-labels{display:flex;justify-content:space-between;font-size:.875rem}
+.compare-slider{display:grid;grid-template-columns:1fr auto;align-items:center}
+.compare-slider input{grid-column:1/-1;width:100%;min-height:44px;accent-color:var(--role)}
+.compare-slider[hidden],.compare-control[hidden]{display:none}
+${compareRules}
+@media(min-width:680px){.graphics .frame-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem}.graphics .frame-comparison figcaption{grid-column:1/-1}.techart .case-context{display:grid;grid-template-columns:9rem 1fr;gap:.35rem}.techart article>figure{max-width:760px}}
+@media print{@page{margin:15mm}body{margin:0;padding:0;max-width:none;font-size:10pt}h1,h2,h3,h4,dt{break-after:avoid}tr,figure,svg{break-inside:avoid}img{max-height:110mm}pre{padding:.4rem;border:1px solid var(--portfolio-rule)}thead{display:table-header-group}.image-compare{display:none}}
+</style></head><body class="${theme}">
 <header><h1>${h(profile.name || 'XR ポートフォリオ')}</h1><p>${h(profile.targetRole)}${profile.focus ? ` / ${h(profile.focus)}` : ''}</p>
 <p>${h(profile.bio)}</p>${links.length ? `<nav aria-label="プロフィールリンク">${links.join('')}</nav>` : ''}</header>
 <main><section><h2>スキルマトリクス</h2>${radar(input)}</section>
-<section><h2>作品</h2>${input.artifacts.map((artifact) => artifactHtml(artifact, input)).join('')}</section></main></body></html>`
+<section><h2>作品</h2>${input.artifacts.map((artifact, index) => artifactHtml(artifact, input, index)).join('')}</section>
+${profile.setupSteps ? `<section><h2>起動手順</h2><p>${h(profile.setupSteps)}</p></section>` : ''}
+${profile.knownLimitations ? `<section><h2>既知の制約</h2><p>${h(profile.knownLimitations)}</p></section>` : ''}
+</main>${enhancedCompare ? `<script>${compareScript}</script>` : ''}</body></html>`
 }
 
 function artifactSummary(artifact: PortfolioArtifact) {
@@ -204,7 +291,7 @@ function renderInterview(input: PortfolioInput) {
     artifactSummary(artifact), ...star(artifact).map(([label, text]) => `### ${label}\n\n${md(text)}`),
     `### 検証データ\n\n${metricsMd(artifact.beforeMetrics, artifact.afterMetrics)}`,
     ...input.benchmarks?.filter((item) => artifact.benchmarkIds.includes(item.id)).map((item) =>
-      `#### ${md(item.title)}\n\n${md(item.headsetId)} / ${md(item.createdAt)}\n\n${md(item.notes)}\n\n${metricsMd(item.beforeMetrics, item.afterMetrics)}`) ?? [],
+      `#### ${md(item.title)}\n\n${md(item.headsetId)} / ${md(item.createdAt)} / ${sourceLabel(item)}\n\n${md(item.notes)}\n\n${metricsMd(item.beforeMetrics, item.afterMetrics)}`) ?? [],
     ...(artifact.code ? [`### 実装抜粋\n\n${markdownCode(artifact.code, artifact.language)}`] : []),
   ].join('\n\n'))
   return normalizeDashes([`# ${md(input.profile.name || 'XR 技術ポートフォリオ')} 技術面接・記事下書き`,
@@ -236,7 +323,7 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
   })
   const reports = (input.benchmarks ?? []).map((result) => {
     const path = `reports/${uniqueStem(result.id, 'benchmark', usedReports)}.md`
-    const report = `# ${md(result.title)}\n\n${md(result.headsetId)} / ${md(result.createdAt)}\n\n${md(result.notes)}\n\n${metricsMd(result.beforeMetrics, result.afterMetrics)}\n`
+    const report = `# ${md(result.title)}\n\n${md(result.headsetId)} / ${md(result.createdAt)} / ${sourceLabel(result)}\n\n${md(result.notes)}\n\n${metricsMd(result.beforeMetrics, result.afterMetrics)}\n`
     return { id: result.id, file: textFile(path, report) }
   })
   const artifacts: BundleFile[] = []

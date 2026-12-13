@@ -675,3 +675,89 @@ iframe:focus {
     padding-inline: 8px;
   }
 }
+
+.lab-stage { background: var(--color-surface-0); }
+.lab-hud { background: color-mix(in srgb, var(--color-surface-0) 88%, transparent); }
+.lab-hud:empty { display: none; }
+.lab-flash {
+  opacity: 0;
+  border-radius: var(--radius-control);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.lab-flash[data-flash="true"] { opacity: 1; transition: none; }
+.lab-diagnostics { padding-top: .75rem; border-top: 1px solid var(--color-border); }
+.measure-tag {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-chip);
+  font-size: 12px;
+  padding: .06rem .28rem;
+  white-space: nowrap;
+}
+.lab-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.lab-stats dt { font-family: var(--font-sans); color: var(--color-muted-foreground); }
+.lab-stats dd { font-size: 15px; }
+.instrument-wave, .fov-chart { width: 100%; display: block; max-height: 250px; }
+.instrument-wave text, .fov-chart text { fill: var(--color-muted-foreground); font-size: 13px; }
+.chart-section { border-top: 1px solid var(--color-border); padding: .75rem 0; }
+.chart-section figcaption { font-weight: 600; margin-bottom: .4rem; }
+.chart-axis { fill: none; stroke: var(--color-border-strong); }
+.chart-target { stroke: var(--color-warning); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.chart-trace { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linejoin: round; }
+.chart-bar { fill: var(--color-accent); }
+.chart-budget { fill: var(--color-border-strong); }
+.chart-over { fill: var(--color-warning); }
+.fov-left { fill: var(--color-border-strong); fill-opacity: .32; stroke: var(--color-border-strong); }
+.fov-right { fill: var(--color-accent); fill-opacity: .22; stroke: var(--color-accent); stroke-dasharray: 5 3; }
+.fov-overlap { fill: var(--color-success); fill-opacity: .44; stroke: var(--color-success); }
+.headset-chart svg { width: 100%; height: 6px; display: block; }
+.headset-chart .headset-current th { color: var(--color-accent); }
+.osc-monitor { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); gap: .75rem; margin: 0 1rem; }
+.osc-tree { list-style: none; padding-left: .65rem; border-left: 1px solid var(--color-border-strong); overflow-wrap: anywhere; }
+.osc-tree button { min-height: 32px; max-width: 100%; white-space: normal; text-align: left; }
+.osc-tree button[aria-pressed="true"] { color: var(--color-accent); }
+.studio-code { grid-template-columns: minmax(175px, 260px) minmax(0, 1fr); }
+.code-highlight {
+  background: var(--color-surface-0);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-chip);
+  padding: .65rem;
+  overflow: auto;
+  flex: 1;
+  min-height: 8rem;
+  line-height: 1.7;
+  white-space: pre;
+  tab-size: 4;
+}
+.syntax-comment { color: var(--color-text-tertiary); }
+.syntax-string { color: var(--color-success); }
+.syntax-keyword, .syntax-section { color: var(--color-accent); }
+.syntax-number, .syntax-property { color: var(--color-warning); }
+.generator-guide-body { max-height: 15rem; overflow: auto; padding: .5rem; }
+.generator-guide-body ol, .portfolio-preflight ul { list-style: decimal; margin-left: 1.5rem; }
+.portfolio-preflight { flex: none; padding: .25rem .75rem .5rem; }
+.portfolio-preflight ul { max-height: 12rem; overflow: auto; }
+.portfolio-preflight button { margin: .2rem .2rem .2rem 0; }
+.portfolio-image-compare { width: 100%; background: var(--color-surface-0); max-height: 25rem; }
+.compare-backdrop { fill: var(--color-surface-0); }
+
+@media (max-width: 1000px) {
+  .lab-layout, .portfolio-layout { overflow: auto; flex-direction: column; }
+  .lab-controls, .portfolio-layout > aside { width: auto; }
+  .lab-stage { min-height: 420px; }
+}
+@media (max-width: 760px) {
+  .split, .studio-code, .osc-monitor { grid-template-columns: minmax(0, 1fr); overflow: auto; }
+  .split > .scroll, .lab-controls { max-height: 28rem; }
+  .lab-stage { min-height: 340px; }
+}
+.lab-eye-labels {
+  position: absolute;
+  inset: auto 0 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  pointer-events: none;
+  text-align: center;
+}
+.lab-eye-labels > span { color: var(--color-foreground); text-shadow: 0 1px var(--color-surface-0); }
+@media (prefers-reduced-motion: reduce) { .lab-flash { transition: none; } }

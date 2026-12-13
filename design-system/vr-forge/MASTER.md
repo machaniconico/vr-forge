@@ -42,7 +42,7 @@
 | `--color-temper-a` | `#FFC078` | 焼き色 A 淡黄 |
 | `--color-temper-s` | `#FFF1DC` | 焼き色 S 白熱 |
 
-旧名の `--color-background` / `--color-card` / `--color-muted` は S1 / S2 / S3 の別名です。Phase 2 の終わりに削除します。
+サーフェスの参照には `--color-surface-0` から `--color-surface-3` を使います。
 
 規則:
 

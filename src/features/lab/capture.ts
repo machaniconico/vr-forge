@@ -1,5 +1,5 @@
-import type { WebGLRenderer, PerspectiveCamera } from 'three'
-import type { LabSceneController, InstrumentReadout } from './scenes/types'
+import { Vector2, type WebGLRenderer, type PerspectiveCamera } from 'three'
+import { renderLabScene, type LabSceneController, type InstrumentReadout } from './scenes/types'
 export const corners = ['title', 'stack', 'axes', 'time'] as const
 export function group(rows: InstrumentReadout[], corner: string) {
   return rows.filter((r) =>
@@ -17,19 +17,22 @@ export async function capture(
   const source = renderer.domElement,
     w = source.clientWidth,
     h = source.clientHeight
-  const scale = Math.min(factor, 3840 / Math.max(w, h))
+  if (!w || !h) throw Error('撮影範囲を表示してください')
+  const size = renderer.getSize(new Vector2())
+  const dpr = renderer.getPixelRatio()
+  const scale = Math.min(factor * dpr, 3840 / Math.max(w, h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
   const ctx = canvas.getContext('2d')
   if (!ctx || renderer.getContext().isContextLost()) throw Error('描画コンテキストを利用できません')
   try {
-    renderer.setSize(canvas.width, canvas.height, false)
-    renderer.render(controller.scene, camera)
+    renderer.setDrawingBufferSize(canvas.width, canvas.height, 1)
+    renderLabScene(renderer, camera, controller)
     ctx.drawImage(source, 0, 0)
   } finally {
-    renderer.setSize(w, h, false)
-    renderer.render(controller.scene, camera)
+    renderer.setDrawingBufferSize(size.x, size.y, dpr)
+    renderLabScene(renderer, camera, controller)
   }
   if (include) {
     const styles = getComputedStyle(document.documentElement)

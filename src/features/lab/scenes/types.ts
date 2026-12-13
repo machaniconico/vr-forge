@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { infiniteGrid } from '@/graphics/materials'
 import type { PresetValue } from '@/data/curriculum'
 import type { HeadsetProfile } from '@/core/headsets'
 import { colors as c } from '../sceneColors'
@@ -20,8 +21,15 @@ export interface LabSceneController {
   eye: T.Vector3
   target: T.Vector3
   readings: InstrumentReadout[]
-  frame?: (dt: number, keys: Set<string>, camera: T.PerspectiveCamera) => void
-  interval?: number
+  updateParams?: (next: Params, prev: Params) => boolean | void
+  frame?: (dt: number, keys: ReadonlySet<string>, frameMs: number | undefined) => void
+  continuous?: () => boolean
+  view?: string
+  render?: (renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) => void
+  disparity?: readonly { x: number; y: number }[]
+  matrix?: readonly (readonly number[])[]
+  modes?: { mode: 'simulation'; budgetMs: number; gpuMs: number; estimatedDraws: number } | { mode: 'webgl'; budgetMs: number }
+  dispose?: () => void
 }
 export interface LabScene {
   id: string
@@ -39,14 +47,15 @@ export function read(
   return { id, label, value: String(value), unit, level: warning ? 'warning' : 'normal' }
 }
 export const V = T.Vector3
-export function stage(y: number, size = 16) {
+export function stage(y: number) {
   const scene = new T.Scene()
   scene.background = new T.Color(c.space)
-  const grid = new T.GridHelper(size, 40, c.major, c.grid)
-  grid.position.y = y
+  const grid = infiniteGrid(y)
   const key = new T.DirectionalLight(c.white, 2.5)
   key.position.set(4, 6, 3)
-  scene.add(grid, key, new T.HemisphereLight(c.white, c.deep, 1.7))
+  const rim = new T.DirectionalLight(c.left, 1.8)
+  rim.position.set(-4, 3, -5)
+  scene.add(grid, key, rim, new T.HemisphereLight(c.white, c.deep, 1.25))
   return scene
 }
 export function line(scene: T.Object3D, points: T.Vector3[], color: string) {
@@ -76,18 +85,29 @@ export function label(scene: T.Object3D, text: string, at: T.Vector3, color = c.
   sprite.scale.set(8 * scale, scale, 1)
   sprite.renderOrder = 100
   scene.add(sprite)
+  return sprite
 }
-export function dispose(scene: T.Scene) {
+export function dispose(scene: T.Object3D) {
+  const geometries = new Set<T.BufferGeometry>()
+  const materials = new Set<T.Material>()
   scene.traverse((o) => {
     if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Sprite) {
       if (o instanceof T.InstancedMesh) o.dispose()
-      if (!(o instanceof T.Sprite)) o.geometry.dispose()
+      if (!(o instanceof T.Sprite)) geometries.add(o.geometry)
       for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
-        mat.map?.dispose()
-        mat.dispose()
+        materials.add(mat)
       }
     }
   })
+  geometries.forEach((geometry) => geometry.dispose())
+  materials.forEach((material) => {
+    if ('map' in material && material.map instanceof T.Texture) material.map.dispose()
+    material.dispose()
+  })
+}
+
+export function demoMotionAllowed() {
+  return !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
 export function axesOf(camera: T.Camera) {
@@ -96,4 +116,9 @@ export function axesOf(camera: T.Camera) {
     const direction = new V().setComponent(i, 1).applyQuaternion(view)
     return { color: c[key], name: key.toUpperCase(), x: direction.x * 18, y: -direction.y * 18 }
   })
+}
+
+export function renderLabScene(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, controller: LabSceneController) {
+  if (controller.render) controller.render(renderer, camera)
+  else renderer.render(controller.scene, camera)
 }

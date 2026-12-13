@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { initialWorkspaceTab, pushWorkspaceTab } from './workspaceRoute'
 import { HEADSETS, type HeadsetId, type HeadsetProfile } from '../core/headsets'
 import type { Benchmark, PortfolioArtifact, PortfolioProfile, Snapshot } from '../core/portfolioBuilder'
 import type { DeepLink, WorkspaceTab } from '../data/curriculum'
@@ -174,14 +175,20 @@ export const useAppStore = create<AppState>((set, get) => {
   }
 
   return {
-    ...defaultWorkspace, activeTab: 'dashboard', deepLinkPayload: null,
+    ...defaultWorkspace, activeTab: initialWorkspaceTab(), deepLinkPayload: null,
     oscLogs: [], oscListening: false, toastQueue: [], persistenceStatus: 'idle', persistenceError: null,
     studio: defaultStudio, exportSelection: {}, recent: {}, dailyAnswer: null, heroPaused: false, navSeq: 0, unsaved: false,
-    setActiveTab: (activeTab) => set({ activeTab, deepLinkPayload: null }),
-    openDeepLink: (deepLinkPayload) => set((state) => ({
-      activeTab: deepLinkPayload.targetTab, deepLinkPayload,
-      navSeq: state.navSeq + 1, studio: studioFromLink(state.studio, deepLinkPayload),
-    })),
+    setActiveTab: (activeTab) => {
+      pushWorkspaceTab(activeTab)
+      set({ activeTab, deepLinkPayload: null })
+    },
+    openDeepLink: (deepLinkPayload) => {
+      pushWorkspaceTab(deepLinkPayload.targetTab)
+      set((state) => ({
+        activeTab: deepLinkPayload.targetTab, deepLinkPayload,
+        navSeq: state.navSeq + 1, studio: studioFromLink(state.studio, deepLinkPayload),
+      }))
+    },
     clearDeepLink: () => set({ deepLinkPayload: null }),
     selectHeadset: (selectedHeadsetId) => edit(() => ({ selectedHeadsetId })),
     setCustomHeadset: (customHeadset) => edit(() => ({ customHeadset: customHeadset ? { ...customHeadset, id: 'custom' } : null })),

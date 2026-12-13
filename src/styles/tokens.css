@@ -38,11 +38,6 @@
   --color-temper-a: #FFC078;
   --color-temper-s: #FFF1DC;
 
-  /* 旧名の別名(Phase 2 の終わりに削除する) */
-  --color-background: var(--color-surface-1);
-  --color-card: var(--color-surface-2);
-  --color-muted: var(--color-surface-3);
-
   /* 光と影 */
   --color-specular: rgb(242 244 247 / 0.06);
   --color-scrim: rgb(7 8 10 / 0.72);
@@ -67,4 +62,16 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 単体出力で使う印刷用の配色。HTML 生成器もここから読み込む。 */
+:root {
+  --portfolio-paper: rgb(255 255 255);
+  --portfolio-ink: rgb(21 38 58);
+  --portfolio-rule: rgb(130 149 168);
+  --portfolio-panel: rgb(237 243 247);
+  --portfolio-graphics: rgb(150 55 8);
+  --portfolio-client: rgb(7 89 133);
+  --portfolio-techart: rgb(111 46 136);
+  --portfolio-before: rgb(75 93 112);
 }

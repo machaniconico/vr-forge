@@ -9,7 +9,7 @@ export function Skeleton() {
     <div
       role="status"
       aria-label="読み込み中"
-      className={'min-h-24 rounded-[6px] ' + (show ? 'bg-muted' : '')}
+      className={'min-h-24 rounded-[6px] ' + (show ? 'bg-surface-3' : '')}
     />
   )
 }

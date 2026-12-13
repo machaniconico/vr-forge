@@ -4,7 +4,7 @@ import { errorMessage } from '@/core/display'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { Camera, PanelRight, RotateCcw, Settings2, TriangleAlert, Images, X } from 'lucide-react'
+import { Camera, PanelRight, RotateCcw, Settings2, TriangleAlert, Images, Save, X } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { app, artifact, fail, headset, Tabs, useKey, toast } from '@/components/ui/common'
 import { InlineError } from '@/components/ui/InlineError'
@@ -19,12 +19,18 @@ import {
   axesOf,
   read,
   dispose,
+  renderLabScene,
   type InstrumentReadout,
   type Params,
   type LabScene,
   type LabSceneController,
 } from './scenes/types'
 import { capture, corners, group } from './capture'
+import { openRenderer, createGpuTimer } from '@/graphics/RendererHost'
+import { summarizeWebGL } from '@/core/profiler'
+import { colors as sceneColors } from './sceneColors'
+import { QualityManager, type RenderQuality } from '@/graphics/QualityManager'
+import { Waveform } from '@/components/instruments/Waveform'
 
 const scenes = [stereo, coordinates, locomotion, gpu]
 function Overlay({ rows }: { rows: InstrumentReadout[] }) {
@@ -34,11 +40,10 @@ function Overlay({ rows }: { rows: InstrumentReadout[] }) {
         <div
           key={corner}
           className={
-            'absolute border rounded-[4px] px-[10px] py-[6px] ' +
+            'lab-hud absolute border rounded-[4px] px-[10px] py-[6px] ' +
             (i % 2 ? 'right-[12px] ' : 'left-[12px] ') +
             (i > 1 ? 'bottom-[12px]' : 'top-[12px]')
           }
-          style={{ background: 'color-mix(in srgb, var(--color-surface-0) 88%, transparent)' }}
         >
           {group(rows, corner).map((r, j) => (
             <div key={r.id} className={r.axes ? 'spread' : 'spread h-[22px]'}>
@@ -158,6 +163,38 @@ type Runtime = {
   controls: OrbitControls
   current: LabSceneController
   keys: Set<string>
+  invalidate: () => void
+  refresh: () => void
+  applyView: () => void
+  interruptSampling: () => void
+  measured?: WebGLReading
+  measuredDpr?: number
+}
+const WINDOW_SIZE = 180
+type WebGLReading = ReturnType<typeof summarizeWebGL>
+const noKeys = new Set<string>()
+const formatMs = (ms?: number) => ms === undefined ? '取得待ち' : ms.toFixed(2) + ' ms'
+
+function ProfilerPanel({ mode, measured }: { mode: NonNullable<LabSceneController['modes']>; measured?: WebGLReading }) {
+  if (mode.mode === 'simulation') return <section className="lab-diagnostics">
+    <h3><span className="measure-tag text-warning">推定</span> GPU Simulator</h3>
+    <p>上面投影で半透明層の重なりを表示します。</p>
+    <div className="row" aria-label="ヒートマップ凡例">
+      {[[sceneColors.cold, '0 層'], [sceneColors.right, '6 層'], [sceneColors.heat, '12 層']].map(([color, label]) =>
+        <span key={label} className="row"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><rect width="12" height="12" fill={color} /></svg>{label}</span>)}
+    </div>
+  </section>
+  return <section className="lab-diagnostics stack">
+    <h3><span className="measure-tag text-success">実測</span> WebGL Profiler</h3>
+    <p>この端末の描画統計とブラウザのフレーム間隔。比較目標 {mode.budgetMs.toFixed(2)} ms。</p>
+    <dl className="lab-stats num">
+      {[['描画呼び出し', measured?.calls], ['三角形', measured?.triangles], ['GPU タイマー', measured?.gpuMs === undefined ? '取得待ち / 非対応' : formatMs(measured.gpuMs)],
+        ['P50', formatMs(measured?.p50)], ['P95', formatMs(measured?.p95)], ['P99', formatMs(measured?.p99)]].map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{value ?? '取得待ち'}</dd></div>)}
+    </dl>
+    <Waveform label={'直近 ' + (measured?.samples.length ?? 0) + ' フレーム'} unit="ms" target={mode.budgetMs}
+      points={measured?.samples.map((y, x) => ({ x, y })) ?? []} />
+  </section>
 }
 function Experiment({ spec }: { spec: LabScene }) {
   const h = headset(),
@@ -185,7 +222,16 @@ function Experiment({ spec }: { spec: LabScene }) {
   })
   const canvas = useRef<HTMLCanvasElement>(null),
     rt = useRef<Runtime | null>(null),
-    timing = useRef(read('time', 'frame', '-- ms / --', 'FPS'))
+    fallback = useRef<LabSceneController | null>(null),
+    desired = useRef(params),
+    pausedRef = useRef(false),
+    qualityRef = useRef<RenderQuality>('自動')
+  desired.current = params
+  const [paused, setPaused] = useState(false)
+  const [quality, setQuality] = useState<RenderQuality>('自動')
+  const [reduced, setReduced] = useState(false)
+  const [diagnostics, setDiagnostics] = useState<{ matrix?: LabSceneController['matrix']; mode?: LabSceneController['modes']; measured?: WebGLReading; disparity?: LabSceneController['disparity'] }>({})
+  const [initialized, setInitialized] = useState(0)
   const [version, restart] = useState(0),
     [loading, load] = useState(true),
     [error, setError] = useState(''),
@@ -196,6 +242,7 @@ function Experiment({ spec }: { spec: LabScene }) {
     [include, burn] = useState(true),
     [shot, show] = useState<Snapshot>(),
     [busy, setBusy] = useState(false),
+    [savingMeasurement, setSavingMeasurement] = useState(false),
     [flash, light] = useState(false),
     [popover, pop] = useState('')
   const snapshots = useAppStore((s) => s.snapshots).filter((shot) => shot.sceneId !== 'external')
@@ -204,11 +251,17 @@ function Experiment({ spec }: { spec: LabScene }) {
     restart((x) => x + 1)
   }, [])
   function instruments(controller: LabSceneController) {
+    const stats = rt.current?.measured
     return [
       read('title', spec.name, h.name),
       ...controller.readings,
-      { ...read('axes', 'X Y Z', 'OpenXR RH Y-up'), axes: axesOf(rt.current!.camera) },
-      timing.current,
+      ...(stats ? [
+        read('calls', '描画呼び出し数', stats.calls),
+        read('triangles', '三角形数', stats.triangles),
+        read('time', 'フレーム間隔 P95', stats.p95?.toFixed(2) ?? '取得待ち', 'ms'),
+      ] : []),
+      ...(rt.current ? [{ ...read('axes', 'X Y Z', 'OpenXR RH Y-up'), axes: axesOf(rt.current.camera) }] : []),
+
     ]
   }
   function failure(e: unknown) {
@@ -216,92 +269,254 @@ function Experiment({ spec }: { spec: LabScene }) {
   }
   useEffect(() => {
     const el = canvas.current!
-    let renderer: T.WebGLRenderer | undefined,
-      controls: OrbitControls | undefined,
-      frame = 0
-    const lost = (e: Event) => {
-      e.preventDefault()
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => rt.current?.invalidate())
+    let host: ReturnType<typeof openRenderer> | undefined
+    let controls: OrbitControls | undefined
+    let timer: ReturnType<typeof createGpuTimer>
+    let frame = 0, dirty = true, stopped = false, last = 0, published = -Infinity
+    let width = 0, height = 0, ratio = 0, gpuMs: number | undefined
+    const qualityManager = new QualityManager()
+    const intervals: number[] = []
+    const cancel = () => {
       cancelAnimationFrame(frame)
-      setError('WebGL コンテキストを失いました。')
+      frame = 0
+      last = 0
     }
-    el.addEventListener('webglcontextlost', lost)
-    setError('')
-    load(true)
-    frame = requestAnimationFrame(() => {
+    const interruptSampling = () => {
+      last = 0
+      timer?.reset()
+    }
+    const resetSampling = () => {
+      interruptSampling()
+      intervals.length = 0
+      gpuMs = undefined
+      published = -Infinity
+    }
+    const invalidate = () => {
+      dirty = true
+      if (!frame && !document.hidden && !stopped) frame = requestAnimationFrame(tick)
+    }
+    const publishFallback = () => {
+      const controller = rt.current?.current ?? fallback.current
+      if (!controller) return
+      display([read('title', spec.name, h.name), ...controller.readings])
+      setDiagnostics({ matrix: controller.matrix, mode: controller.modes, disparity: controller.disparity })
+    }
+    function tick(now: number) {
+      frame = 0
+      if (stopped || document.hidden) return
       try {
-        renderer = new T.WebGLRenderer({ canvas: el, antialias: true, preserveDrawingBuffer: true })
-        const camera = new T.PerspectiveCamera(48, 1, 0.01, 150)
-        controls = new OrbitControls(camera, el)
-        controls.enablePan = false
-        controls.minDistance = 0.5
-        controls.maxDistance = 45
-        const current = spec.create(params, h)
-        camera.position.copy(current.eye)
-        controls.target.copy(current.target)
-        controls.update()
-        controls.saveState()
-        const runtime: Runtime = { renderer, camera, controls, current, keys: new Set() }
-        rt.current = runtime
-        let last = 0,
-          start = 0,
-          count = 0,
-          width = 0,
-          height = 0
-        function tick(now: number) {
-          const { current, renderer, keys } = runtime
-          frame = requestAnimationFrame(tick)
-          if (now - last < (current.interval ?? 0) - 0.5) return
-          const w = el.clientWidth,
-            h = el.clientHeight
-          if (!w || !h) return
-          if (w !== width || h !== height) {
-            width = w
-            height = h
-            renderer.setSize(w, h, false)
-            camera.aspect = w / h
-            camera.updateProjectionMatrix()
+        if (!host) {
+          host = openRenderer(el)
+          const camera = new T.PerspectiveCamera(48, 1, 0.01, 150)
+          const orbit = controls = new OrbitControls(camera, el)
+          orbit.enablePan = false
+          orbit.minDistance = 0.15
+          orbit.maxDistance = 80
+          const current = spec.create(desired.current, h)
+          current.scene.environment = host.environment
+          current.scene.environmentIntensity = 0.45
+          const runtime: Runtime = {
+            renderer: host.renderer, camera, controls: orbit, current, keys: new Set(), invalidate,
+            refresh() {
+              runtime.measured = undefined
+              resetSampling()
+              invalidate()
+            },
+            interruptSampling,
+            applyView() {
+              const c = runtime.current
+              camera.position.copy(c.eye)
+              const eyeView = c.view?.startsWith('Left Eye') || c.view?.startsWith('Right Eye') || c.view?.startsWith('左右眼比較')
+              orbit.target.copy(eyeView ? c.eye.clone().add(new T.Vector3(0, 0, -1)) : c.target)
+              orbit.enabled = !eyeView
+              camera.fov = eyeView ? Number(desired.current.vertical) : 48
+              camera.updateProjectionMatrix()
+              orbit.update()
+              orbit.saveState()
+            },
           }
-          const dt = last ? Math.min(0.15, (now - last) / 1000) : 0
-          current.frame?.(dt, keys, camera)
-          renderer.render(current.scene, camera)
-          if (!last) {
-            load(false)
-            start = now
-            display(instruments(current))
-          } else count++
-          last = now
-          if (now - start >= 100) {
-            const ms = (now - start) / count
-            timing.current = read('time', 'frame', ms.toFixed(1) + ' ms / ' + Math.round(1000 / ms), 'FPS')
-            display(instruments(current))
-            count = 0
-            start = now
-          }
+          rt.current = runtime
+          previous.current = desired.current
+          runtime.applyView()
+          orbit.addEventListener('change', invalidate)
+          timer = spec === gpu ? createGpuTimer(host.renderer) : undefined
+          setInitialized((v) => v + 1)
         }
-        frame = requestAnimationFrame(tick)
+        const runtime = rt.current!
+        const { current, renderer, camera, keys } = runtime
+        const running = !motion.matches && !pausedRef.current
+        const continuous = running && (!!current.continuous?.() || keys.size > 0)
+        const profiling = current.modes?.mode === 'webgl'
+        const w = el.clientWidth, viewportHeight = el.clientHeight
+        if (!w || !viewportHeight) { last = 0; return }
+        const ms = last && continuous ? now - last : undefined
+        if (ms !== undefined && !profiling && qualityRef.current === '自動') qualityManager.observe(ms)
+        const nextRatio = qualityManager.ratio(window.devicePixelRatio, qualityRef.current, profiling)
+        if (w !== width || viewportHeight !== height || nextRatio !== ratio) {
+          width = w
+          height = viewportHeight
+          ratio = nextRatio
+          renderer.setPixelRatio(ratio)
+          renderer.setSize(w, viewportHeight, false)
+          camera.aspect = w / viewportHeight
+          camera.updateProjectionMatrix()
+        }
+        const dt = continuous ? ms === undefined ? 1 / 60 : Math.min(0.15, ms / 1000) : 0
+        current.frame?.(dt, running ? keys : noKeys, ms)
+        if (profiling && running) {
+          const sample = timer?.poll()
+          if (sample !== undefined) gpuMs = sample ?? undefined
+          timer?.begin(now)
+        }
+        try { renderLabScene(renderer, camera, current) } finally { timer?.end() }
+        if (profiling && ms !== undefined) {
+          intervals.push(ms)
+          if (intervals.length > WINDOW_SIZE) intervals.shift()
+        }
+        if (dirty || now - published >= 200) {
+          runtime.measured = profiling ? summarizeWebGL(renderer.info.render, intervals, gpuMs) : undefined
+          runtime.measuredDpr = ratio
+          display(instruments(current))
+          setDiagnostics({ matrix: current.matrix, mode: current.modes, disparity: current.disparity, measured: runtime.measured })
+          published = now
+          load(false)
+        }
+        dirty = false
+        last = continuous ? now : 0
+        if (continuous && !frame) frame = requestAnimationFrame(tick)
       } catch (e) {
-        setError(errorMessage(e, 'WebGL を初期化できませんでした'))
+        stopped = true
+        cancel()
+        setError(errorMessage(e, 'WebGL を描画できませんでした'))
+        if (!rt.current) {
+          try {
+            fallback.current = spec.create(desired.current, h)
+            previous.current = desired.current
+          } catch { /* 2D コンテキストも利用できない場合は再初期化を案内する。 */ }
+        }
+        publishFallback()
         load(false)
       }
-    })
+    }
+    const visibility = () => {
+      if (document.hidden) {
+        cancel()
+        rt.current?.keys.clear()
+        timer?.reset()
+      } else invalidate()
+    }
+    const preferences = () => {
+      setReduced(motion.matches)
+      cancel()
+      invalidate()
+    }
+    const lost = (e: Event) => {
+      e.preventDefault()
+      stopped = true
+      cancel()
+      setError('WebGL コンテキストを失いました。')
+      publishFallback()
+      load(false)
+    }
+    setError('')
+    load(true)
+    setDiagnostics({})
+    motion.addEventListener('change', preferences)
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('resize', invalidate)
+    el.addEventListener('webglcontextlost', lost)
+    resize?.observe(el)
+    preferences()
     return () => {
+      stopped = true
+      cancel()
+      resize?.disconnect()
+      motion.removeEventListener('change', preferences)
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('resize', invalidate)
       el.removeEventListener('webglcontextlost', lost)
-      cancelAnimationFrame(frame)
+      timer?.reset()
       controls?.dispose()
-      if (rt.current) dispose(rt.current.current.scene)
+      if (rt.current) {
+        rt.current.current.dispose?.()
+        dispose(rt.current.current.scene)
+      }
+      if (fallback.current) {
+        fallback.current.dispose?.()
+        dispose(fallback.current.scene)
+        fallback.current = null
+      }
       rt.current = null
-      if (renderer && !renderer.getContext().isContextLost()) renderer.forceContextLoss()
-      renderer?.dispose()
+      host?.dispose()
     }
   }, [version])
   const previous = useRef(params)
   useEffect(() => {
     const runtime = rt.current
-    if (!runtime || previous.current === params) return
+    if (previous.current === params) return
+    if (error && (fallback.current || runtime)) {
+      const controller = fallback.current ?? runtime!.current
+      controller.updateParams?.(params, previous.current)
+      previous.current = params
+      display([read('title', spec.name, h.name), ...controller.readings])
+      setDiagnostics({ matrix: controller.matrix, mode: controller.modes, disparity: controller.disparity })
+      return
+    }
+    if (!runtime) return
+    const old = runtime.current
+    const priorView = old.view
+    if (!old.updateParams || old.updateParams(params, previous.current) === false) {
+      const next = spec.create(params, h)
+      next.scene.environment = old.scene.environment
+      next.scene.environmentIntensity = old.scene.environmentIntensity
+      runtime.current = next
+      old.dispose?.()
+      dispose(old.scene)
+    }
     previous.current = params
-    dispose(runtime.current.scene)
-    runtime.current = spec.create(params, h)
-  }, [params])
+    if (runtime.current !== old || priorView !== old.view) runtime.applyView()
+    runtime.refresh()
+  }, [params, initialized, error])
+  async function saveMeasurement() {
+    const runtime = rt.current
+    const mode = (runtime?.current ?? fallback.current)?.modes
+    if (!mode || savingMeasurement || (mode.mode === 'webgl' && error)) return
+    const measured = runtime?.measured
+    const simulated = mode.mode === 'simulation'
+    if (!simulated && (!measured || measured.samples.length < 2)) return
+    const rounded = (n: number) => Number(n.toFixed(3))
+    const renderSize = runtime?.renderer.getDrawingBufferSize(new T.Vector2())
+    const afterMetrics = simulated
+      ? { 'GPU 時間 ms': rounded(mode.gpuMs), '想定描画呼び出し数': mode.estimatedDraws, '予算 ms': rounded(mode.budgetMs) }
+      : {
+        '描画呼び出し数': measured!.calls, '三角形数': measured!.triangles,
+        'フレーム間隔 P50 ms': rounded(measured!.p50!), 'フレーム間隔 P95 ms': rounded(measured!.p95!),
+        'フレーム間隔 P99 ms': rounded(measured!.p99!),
+        ...(measured!.gpuMs === undefined ? {} : { 'GPU 時間 ms': rounded(measured!.gpuMs) }),
+        'サンプル数': measured!.samples.length,
+      }
+    setSavingMeasurement(true)
+    app().saveBenchmark({
+      id: crypto.randomUUID(), title: (simulated ? 'GPU Simulator' : 'WebGL Profiler') + ' / ' + h.name,
+      headsetId: h.id, category: 'frame-budget', createdAt: new Date().toISOString(), beforeMetrics: {},
+      afterMetrics: Object.fromEntries(Object.entries(afterMetrics).filter((entry): entry is [string, number] => typeof entry[1] === 'number')),
+      source: simulated ? 'simulation' : 'webgl',
+      inputs: simulated
+        ? { ...params, architecture: h.gpuArchitecture }
+        : { objects: params.objects, density: params.density, overdraw: params.overdraw, hz: params.hz,
+          auto: params.auto, quality, width: renderSize?.x ?? 0, height: renderSize?.y ?? 0, dpr: runtime?.measuredDpr ?? 1 },
+      notes: simulated ? 'ヘッドセットの GPU アーキテクチャに基づく推定。'
+        : 'この端末で取得した描画統計とブラウザのフレーム間隔。',
+    })
+    try {
+      await app().savePersistence()
+      if (!app().persistenceError) toast('ベンチマークを保存しました', true)
+    } finally {
+      setSavingMeasurement(false)
+    }
+  }
   async function snap() {
     const runtime = rt.current
     if (!runtime || busy || loading || error) return
@@ -321,8 +536,8 @@ function Experiment({ spec }: { spec: LabScene }) {
       }
       app().saveSnapshot(snapshot)
       show(snapshot)
-      light(true)
-      requestAnimationFrame(() => requestAnimationFrame(() => light(false)))
+      if (!reduced) light(true)
+      if (!reduced) window.setTimeout(() => light(false), 100)
     } catch (e) {
       if (!runtime.renderer.getContext().isContextLost()) failure(e)
     } finally {
@@ -362,10 +577,12 @@ function Experiment({ spec }: { spec: LabScene }) {
       { camera, controls } = r
     if (['w', 'a', 's', 'd'].includes(key)) {
       r.keys.add(key)
+      r.invalidate()
       return
     }
     if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) return
     e.preventDefault()
+    if (!controls.enabled) return
     const orbit = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target))
     if (key === 'arrowleft') orbit.theta -= 0.1
     if (key === 'arrowright') orbit.theta += 0.1
@@ -378,8 +595,8 @@ function Experiment({ spec }: { spec: LabScene }) {
   }
   return (
     <div className="column flex-1 gap-2">
-      <div className="flex flex-1 min-h-0 gap-2">
-        <div className="relative flex-1 min-w-[640px] min-h-[400px] panel">
+      <div className="lab-layout flex flex-1 min-h-0 gap-2">
+        <div className="lab-stage relative flex-1 min-w-0 min-h-[400px] panel">
           <canvas
             key={version}
             className="absolute w-full h-full rounded-[6px]"
@@ -387,15 +604,18 @@ function Experiment({ spec }: { spec: LabScene }) {
             tabIndex={0}
             aria-label={spec.name + ' 矢印で回転、+ と - でズーム、R でリセット、H で計器切替、WASD で移動'}
             onKeyDown={keydown}
-            onKeyUp={(e) => rt.current?.keys.delete(e.key.toLowerCase())}
-            onBlur={() => rt.current?.keys.clear()}
+            onKeyUp={(e) => { rt.current?.keys.delete(e.key.toLowerCase()); rt.current?.invalidate() }}
+            onBlur={() => { rt.current?.keys.clear(); rt.current?.invalidate() }}
           />
           {error ? (
-            <div className="absolute inset-0 grid place-items-center p-6 bg-background">
+            <div className="lab-fallback absolute inset-0 grid content-center gap-3 p-6 bg-surface-0 overflow-auto">
               <InlineError message={error} retry={reset} label="再初期化" />
+              {rows.length > 0 && <dl className="lab-stats num">
+                {rows.filter((row) => !row.axes).map((row) => <div key={row.id}><dt>{row.label}</dt><dd>{row.value} {row.unit}</dd></div>)}
+              </dl>}
             </div>
           ) : loading ? (
-            <div className="absolute inset-0 grid place-content-center bg-background">
+            <div className="absolute inset-0 grid place-content-center bg-surface-1">
               {spec.name}
               <progress />
             </div>
@@ -403,16 +623,17 @@ function Experiment({ spec }: { spec: LabScene }) {
             visible && <Overlay rows={rows} />
           )}
           <div
-            className="absolute inset-0 pointer-events-none rounded-[6px] border-2 border-foreground"
-            style={{ opacity: flash ? 1 : 0, transition: flash ? 'none' : 'opacity 120ms ease-out' }}
+            className="lab-flash absolute inset-0 pointer-events-none border-2 border-foreground"
+            data-flash={flash}
           />
+          {params.view === '左右眼比較' && !loading && !error && <div className="lab-eye-labels" aria-label="左眼と右眼の比較"><span>左眼</span><span>右眼</span></div>}
           {shot && <Card key={shot.id} shot={shot} close={() => show(undefined)} />}
         </div>
         {panel && (
-          <aside className="panel scroll pad !flex-none w-[300px]">
+          <aside className="lab-controls panel scroll pad !flex-none w-[300px]">
             <div className="stack">
               <h2>パラメータ</h2>
-              {schema.map(([k, label, d, min, max, step, unit]) => (
+              {schema.filter(([k]) => !(params.mode === 'WebGL Profiler' && ['scale', 'asw'].includes(k))).map(([k, label, d, min, max, step, unit]) => (
                 <label key={k} className={typeof d === 'number' ? 'field' : 'spread'}>
                   {typeof d === 'number' ? (
                     <>
@@ -455,16 +676,48 @@ function Experiment({ spec }: { spec: LabScene }) {
                   )}
                 </label>
               ))}
+              <label className="spread">描画品質
+                <select value={quality} onChange={(e) => {
+                  const next = e.target.value as RenderQuality
+                  qualityRef.current = next
+                  setQuality(next)
+                  rt.current?.refresh()
+                }}>
+                  {['自動', '低', '中', '高'].map((item) => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+              {diagnostics.mode && <>
+                <ProfilerPanel mode={diagnostics.mode} measured={diagnostics.measured} />
+                <button disabled={savingMeasurement || (!!error && diagnostics.mode.mode === 'webgl') || (diagnostics.mode.mode === 'webgl' && (diagnostics.measured?.samples.length ?? 0) < 2)}
+                  onClick={() => void saveMeasurement()}><Save />{savingMeasurement ? '保存中' : 'ベンチマークに保存'}</button>
+              </>}
+              {diagnostics.disparity && <section className="lab-diagnostics stack">
+                <h3>両眼視差マップ</h3>
+                <Waveform label="近クリップ → 遠クリップ" unit="deg" points={diagnostics.disparity} />
+              </section>}
+              {diagnostics.matrix && <section className="lab-diagnostics stack">
+                <h3>変換後のポーズ行列</h3>
+                <p><span className="text-success">実線 SLERP</span> / <span className="text-accent">破線 Euler</span></p>
+                <table className="num" aria-label="4 × 4 ポーズ行列"><tbody>
+                  {diagnostics.matrix.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j}>{Number(v.toFixed(3))}</td>)}</tr>)}
+                </tbody></table>
+              </section>}
               {spec === locomotion && <kbd>W / S　前後移動　 A / D　旋回</kbd>}
             </div>
           </aside>
         )}
       </div>
-      <div className="relative row h-[44px] shrink-0">
+      <div className="relative row flex-wrap min-h-[44px] shrink-0">
         <button title="視点リセット (R)" onClick={() => rt.current?.controls.reset()}>
           <RotateCcw />
           <kbd className="border border-border-strong rounded-[4px] px-1">R</kbd> 視点
         </button>
+        <button aria-pressed={paused || reduced} disabled={reduced} onClick={() => {
+          pausedRef.current = !paused
+          setPaused(!paused)
+          rt.current?.interruptSampling()
+          rt.current?.invalidate()
+        }}>{reduced ? 'モーション軽減中' : paused ? '再開' : '一時停止'}</button>
         <button aria-pressed={visible} onClick={() => toggle(!visible)}>
           <kbd className="border border-border-strong rounded-[4px] px-1">H</kbd> 計器
         </button>

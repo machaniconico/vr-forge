@@ -125,3 +125,17 @@ export function calculateIpd(userIpdMm: number, renderedIpdMm: number, distanceM
   if ([userIpdMm, renderedIpdMm, distanceM].some((value) => !Number.isFinite(value) || value <= 0)) throw new RangeError('IPD と距離は正の有限値を指定してください')
   return { scale: userIpdMm / renderedIpdMm, convergenceDegrees: 2 * Math.atan2(renderedIpdMm / 2000, distanceM) / rad }
 }
+
+/** Row-major homogeneous pose matrix, mapping a local column vector to its parent space. */
+export function poseMatrix(pose: Pose) {
+  const rotation = normalizeQuaternion(pose.rotation)
+  const x = rotateVector({ x: 1, y: 0, z: 0 }, rotation)
+  const y = rotateVector({ x: 0, y: 1, z: 0 }, rotation)
+  const z = rotateVector({ x: 0, y: 0, z: 1 }, rotation)
+  return [
+    [x.x, y.x, z.x, pose.position.x],
+    [x.y, y.y, z.y, pose.position.y],
+    [x.z, y.z, z.z, pose.position.z],
+    [0, 0, 0, 1],
+  ]
+}

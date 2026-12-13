@@ -75,3 +75,14 @@ export function estimateRenderCost(input: RenderCostInput) {
   const gpuMs = input.baseGpuMs + msaaExtraMs - ffrSavingsMs
   return { frameMs, appRenderHz, appBudgetMs, msaaExtraMs, ffrSavingsMs, reprojectionMs, gpuMs, fitsBudget: gpuMs <= appBudgetMs }
 }
+
+/** Horizontal angular intervals for symmetric monocular fields, in a shared angular reference. */
+export function binocularField(horizontal: number, axisSeparation: number) {
+  const half = positive(horizontal, '水平 FOV') / 2
+  if (!Number.isFinite(axisSeparation) || axisSeparation < 0) throw new RangeError('眼軸の開きが範囲外です')
+  const shift = axisSeparation / 2
+  const left: [number, number] = [-half - shift, half - shift]
+  const right: [number, number] = [-half + shift, half + shift]
+  const overlap: [number, number] | null = right[0] < left[1] ? [right[0], left[1]] : null
+  return { left, right, overlap, overlapDegrees: overlap ? overlap[1] - overlap[0] : 0 }
+}

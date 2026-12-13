@@ -86,6 +86,10 @@ function normalizeBenchmark(a: Record<string, unknown>): Benchmark {
     headsetId: str(a.headsetId),
     createdAt: str(a.createdAt),
     notes: str(a.notes),
+    ...(a.source === 'simulation' || a.source === 'webgl' || a.source === 'engine-audit' || a.source === 'native'
+      ? { source: a.source } : {}),
+    ...(a.inputs && typeof a.inputs === 'object' && !Array.isArray(a.inputs)
+      ? { inputs: dictionary(a.inputs, (v): v is PresetValue => typeof v === 'string' || typeof v === 'boolean' || finite(v)) } : {}),
     ...metrics(a),
   }
 }

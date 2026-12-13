@@ -1,7 +1,7 @@
 import { importScreenshot, sceneNames, snapshotTitle } from '@/core/snapshots'
 import { errorMessage, formatTimestamp } from '@/core/display'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Bot, Plus, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bot, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/store/useAppStore'
 import { artifact, hub, app, digits } from '@/components/ui/common'
@@ -11,11 +11,16 @@ import {
   buildStandalonePortfolioHtml,
   isExportIncluded,
   selectExportArtifacts,
+  portfolioThemes,
+  type PortfolioTheme,
   type PortfolioArtifact,
   type PortfolioInput,
 } from '@/core/portfolioBuilder'
 import { calculateReadiness } from '@/core/readiness'
 import { exportPortfolio } from './exportPortfolio'
+import { orderedShots, preflightArtifact } from '@/core/portfolioEvidence'
+import { benchmarkSourceLabels } from '@/core/benchmarks'
+import { CompareImages, FrameTimeEvidence } from './CaseEvidence'
 const profileFields = {
   name: '氏名 / ハンドル',
   targetRole: '志望職種',
@@ -157,6 +162,11 @@ function Editor({ item }: { item: PortfolioArtifact }) {
     saveArtifact = useAppStore((s) => s.saveArtifact)
   const [removeImage, setRemoveImage] = useState<string>()
   const fileInput = useRef<HTMLInputElement>(null)
+  const [before, after] = orderedShots(item, snapshots).filter((shot) => shot.pngBase64)
+  function swapImages() {
+    const snapshotIds = item.snapshotIds.map((id) => id === before.id ? after.id : id === after.id ? before.id : id)
+    saveArtifact({ ...item, snapshotIds })
+  }
   async function addImage(file: File) {
     try {
       const shot = await importScreenshot(file)
@@ -231,6 +241,9 @@ function Editor({ item }: { item: PortfolioArtifact }) {
       <details>
         <summary>Before / After</summary>
         <Metrics item={item} />
+        <FrameTimeEvidence before={item.beforeMetrics} after={item.afterMetrics} />
+        {benchmarks.filter((benchmark) => item.benchmarkIds.includes(benchmark.id)).map((benchmark) =>
+          <FrameTimeEvidence key={benchmark.id} before={benchmark.beforeMetrics} after={benchmark.afterMetrics} />)}
       </details>
       <details open>
         <summary>添付資料</summary>
@@ -258,6 +271,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
               }}
             />
           )}
+          {before && after && <CompareImages before={before} after={after} swap={swapImages} />}
           {snapshots.map((a) => (
             <div key={a.id} className="border rounded-[8px] stack p-3">
               <label>
@@ -288,7 +302,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
             <label key={a.id}>
               {attach('benchmarkIds', a.id)}
               <span>
-                {digits(a.title)} <small className="num">{formatTimestamp(a.createdAt)}</small>
+                {digits(a.title)} / {a.source ? benchmarkSourceLabels[a.source] : '計測元未記録'} <small className="num">{formatTimestamp(a.createdAt)}</small>
               </span>
             </label>
           ))}
@@ -334,6 +348,7 @@ export default function PortfolioView() {
   }, [])
   const [id, select] = useState(String(p?.artifactId ?? s.artifacts.find((a) => !a.isSample)?.id ?? '')),
     [preview, show] = useState(false),
+    [theme, setTheme] = useState<PortfolioTheme>('client'),
     [profile, expand] = useState(p?.panel === 'profile' || !s.artifacts.length),
     [invalid, setInvalid] = useState(false),
     [deleting, confirm] = useState(false),
@@ -352,12 +367,15 @@ export default function PortfolioView() {
     const artifacts = selectExportArtifacts(s.artifacts, s.exportSelection)
     return {
       profile: s.profile,
+      theme,
       artifacts,
       skills: calculateReadiness(s).skills,
       snapshots: s.snapshots.filter((a) => artifacts.some((x) => x.snapshotIds?.includes(a.id))),
       benchmarks: s.benchmarks.filter((a) => artifacts.some((x) => x.benchmarkIds?.includes(a.id))),
     }
-  }, [s.artifacts, s.exportSelection, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers])
+  }, [s.artifacts, s.exportSelection, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers, theme])
+  const preflight = input.artifacts.flatMap((artifact) => preflightArtifact(artifact, input.benchmarks)
+    .map((warning) => ({ id: artifact.id, title: artifact.title, warning })))
   async function output(i: number) {
     setError('')
     if (!s.profile.name.trim()) {
@@ -391,13 +409,16 @@ export default function PortfolioView() {
   const [meta, setMeta] = useState(0)
   return (
     <>
-      <div className="spread">
+      <div className="spread flex-wrap">
         <span role="status" className={included ? 'text-muted-foreground' : 'text-warning'}>
           {included
             ? digits(`提出対象 ${included} / ${s.artifacts.length} 件`)
             : '出力する作品を 1 件以上選んでください'}
         </span>
-        <div className="actions">
+        <div className="actions flex-wrap">
+          <label className="row">出力テーマ<select value={theme} onChange={(e) => setTheme(e.target.value as PortfolioTheme)}>
+            {Object.entries(portfolioThemes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
           <div className="compact row" role="group" aria-label="表示切替">
             <button aria-pressed={!preview} onClick={() => show(false)}>
               編集
@@ -420,7 +441,15 @@ export default function PortfolioView() {
         </div>
       </div>
       {error && <InlineError message={error} retry={() => output(retry)} />}
-      <div className="flex gap-3 flex-1 min-h-0">
+      <details className="panel portfolio-preflight">
+        <summary><span className="row">提出前プリフライト {preflight.length > 0 && <><TriangleAlert className="text-warning" /> {preflight.length} 件の警告</>}</span></summary>
+        {!included ? <p>提出対象の作品を選択してください。</p> : preflight.length > 0
+          ? <ul>{preflight.map(({ id, title, warning }) => <li key={id + warning}>
+            <button onClick={() => { select(id); show(false) }}>{title}</button> {warning}
+          </li>)}</ul>
+          : <p className="text-success">選択した全作品が点検項目を満たしています。</p>}
+      </details>
+      <div className="portfolio-layout flex gap-3 flex-1 min-h-0">
         <aside className="panel column w-[260px] shrink-0">
           <div className="spread p-3">
             <h2>マイ作品</h2>

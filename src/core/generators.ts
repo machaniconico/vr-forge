@@ -529,3 +529,43 @@ export function generateCode(id: GeneratorId, options: GeneratorOptions = {}): G
     case 'vrchat-osc': return oscFiles(options)
   }
 }
+
+interface GeneratorGuide {
+  setupSteps: readonly string[]
+  verificationSteps: readonly string[]
+}
+
+export const generatorGuides = {
+  'unity-xri': {
+    setupSteps: ['入力システムと XR Interaction Toolkit 3.x を設定し、XR Origin をシーンに追加します。', '選択した C# ファイルを Assets に置き、対象オブジェクトまたはカメラに追加して Inspector の参照を割り当てます。'],
+    verificationSteps: ['Play Mode または実機で、つかむ・離す、物理ハンドの追従、移動時のビネットを対象スクリプトごとに確認します。'],
+  },
+  'unity-editor-bridge': {
+    setupSteps: ['VRForgeEditorBridge.cs を Assets/Editor に置いてコンパイルします。'],
+    verificationSteps: ['対象シーンを開き、Tools > VR Forge > Export Editor Audit で出力した JSON を Calculators で開きます。'],
+  },
+  'unity-udonsharp': {
+    setupSteps: ['VRChat Worlds SDK のプロジェクトにスクリプトを追加し、UdonSharp Behaviour と同期対象を設定します。'],
+    verificationSteps: ['Build & Test で 2 クライアントを開き、所有権の移動後もトグル状態が同期することを確認します。'],
+  },
+  'urp-vr-shader': {
+    setupSteps: ['URP プロジェクトに ForgeStereo.shader を追加し、VR Forge/Stereo Unlit のマテリアルを割り当てます。'],
+    verificationSteps: ['XR のシングルパス描画で左右眼に表示されることと、Shader Console にエラーがないことを確認します。'],
+  },
+  'openxr-cpp': {
+    setupSteps: ['OpenXR SDK のヘッダーと Loader を既存の C++ プロジェクトに追加します。', '実装先のグラフィックス API の拡張とバインディングを使い、action-map.json のパスをアクション登録に反映します。'],
+    verificationSteps: ['有効な OpenXR ランタイムでセッション状態遷移とフレームループを確認します。描画する場合は swapchain とコンポジション層を実装します。'],
+  },
+  'blender-bridge': {
+    setupSteps: ['Blender のプリファレンスで Python ファイルをアドオンとしてインストールして有効にします。'],
+    verificationSteps: ['File > Export > VR Forge Audit (.json) で出力し、Calculators で指標を確認します。'],
+  },
+  'unreal-vr-bridge': {
+    setupSteps: ['Python Editor Script Plugin を有効にします。', '対象機種の INI の値を既存 Config/DefaultEngine.ini に統合し、プロジェクトを再起動します。'],
+    verificationSteps: ['UE エディタで監査スクリプトを実行し、Saved/vr_forge_ue_audit.json を Calculators で開きます。'],
+  },
+  'vrchat-osc': {
+    setupSteps: ['VRChat で OSC を有効にし、アバターのパラメータ名と受信ポートを生成設定に合わせます。', 'avatar-osc.json の仮 ID を対象の ID に更新し、必要な設定を既存のアバター設定へ統合します。'],
+    verificationSteps: ['Python または Node.js 版の送信例を実行し、VRChat 側で対象パラメータが反応することを確認します。'],
+  },
+} satisfies Record<GeneratorId, GeneratorGuide>

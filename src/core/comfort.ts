@@ -70,6 +70,14 @@ export interface EngineAudit {
   warnings: string[]
 }
 
+export const auditMetricLabels = {
+  drawCalls: '描画呼び出し数', skinnedMeshes: 'スキンメッシュ数', triangles: '三角形数',
+  polygons: 'ポリゴン数', materials: 'マテリアル数', msaaSamples: 'MSAA サンプル数',
+  transparentMaterials: '透過マテリアル数', gpuMs: 'GPU 時間', cpuMs: 'CPU 時間',
+  singlePass: 'シングルパス', instancedStereo: 'インスタンス化ステレオ',
+  mobileMultiView: 'モバイルマルチビュー', forwardShading: 'フォワード描画',
+} satisfies Record<keyof AuditMetrics, string>
+
 const counters = ['drawCalls', 'skinnedMeshes', 'triangles', 'polygons', 'materials', 'msaaSamples', 'transparentMaterials'] as const
 const timings = ['gpuMs', 'cpuMs'] as const
 const toggles = ['singlePass', 'instancedStereo', 'mobileMultiView', 'forwardShading'] as const
@@ -90,13 +98,13 @@ export function parseEngineAuditJson(text: string): EngineAudit {
     const value = raw.metrics[field]
     if (value === undefined || value === null) continue
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 ||
-      (field !== 'cpuMs' && field !== 'gpuMs' && !Number.isSafeInteger(value))) throw new TypeError(`${field} が無効です`)
+      (field !== 'cpuMs' && field !== 'gpuMs' && !Number.isSafeInteger(value))) throw new TypeError(`${auditMetricLabels[field]} が無効です`)
     metrics[field] = value
   }
   for (const field of toggles) {
     const value = raw.metrics[field]
     if (value === undefined || value === null) continue
-    if (typeof value !== 'boolean') throw new TypeError(`${field} が無効です`)
+    if (typeof value !== 'boolean') throw new TypeError(`${auditMetricLabels[field]} が無効です`)
     metrics[field] = value
   }
   return { schemaVersion: 1, engine: raw.engine, metrics, warnings: raw.warnings.map(normalizeDashes) }
@@ -123,12 +131,12 @@ export function auditOptimization(target: AuditTarget, metrics: AuditMetrics, hz
     const value = metrics[field]
     const limit = budgets[target][field]
     if (value !== undefined && value > limit) findings.push({
-      id: field, title: `${field} が目安を超過 (${value} / ${limit})`,
+      id: field, title: `${auditMetricLabels[field]} が目安を超過 (${value} / ${limit})`,
       recommendation: metricGuidance[field], severity: value >= limit * 1.5 ? 'high' : 'medium',
     })
   }
   for (const field of ['cpuMs', 'gpuMs'] as const) {
-    if ((metrics[field] ?? 0) > budgetMs) findings.push({ id: field, title: `${field} がフレーム予算超過`,
+    if ((metrics[field] ?? 0) > budgetMs) findings.push({ id: field, title: `${auditMetricLabels[field]} がフレーム予算超過`,
       recommendation: '実機でフレームタイムの分布とボトルネックを記録する', severity: 'high' })
   }
   const stereoValues = [metrics.singlePass, metrics.instancedStereo, metrics.mobileMultiView]
@@ -148,7 +156,7 @@ export function auditOptimization(target: AuditTarget, metrics: AuditMetrics, hz
 export function buildAuditMarkdown(result: ReturnType<typeof auditOptimization>, audit?: EngineAudit) {
   const rows = [...counters, ...timings, ...toggles].flatMap((name) => {
     const value = result.metrics[name]
-    return value === undefined ? [] : [`| ${name} | ${value} |`]
+    return value === undefined ? [] : [`| ${auditMetricLabels[name]} | ${typeof value === 'boolean' ? (value ? '有効' : '無効') : value} |`]
   })
   const findings = result.findings.map((item) => `- [${item.severity}] ${markdownText(item.title)}。 ${markdownText(item.recommendation)}`)
   return [

@@ -3,13 +3,14 @@ import { useState, useEffect, useRef } from 'react'
 import { Save, Download } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, app, headset, toast, fail, digits } from '@/components/ui/common'
-import { HEADSETS } from '@/core/headsets'
+import { OpticsCharts, FrameCharts, SavedBenchmarks } from './CalculatorCharts'
 import { CALCULATOR_PANELS } from '@/data/catalog'
 import * as optics from '@/core/optics'
 import * as spatial from '@/core/spatialMath'
 import {
   calculateComfortScore,
   auditOptimization,
+  auditMetricLabels,
   buildAuditMarkdown,
   parseEngineAuditJson,
   type AuditTarget,
@@ -21,6 +22,12 @@ import { exportTextFile } from '@/lib/tauriBridge'
 import type { PresetValue } from '@/data/curriculum'
 const names = CALCULATOR_PANELS.map((panel) => panel.name)
 const ids: string[] = CALCULATOR_PANELS.map((panel) => panel.id)
+const choiceLabels: Readonly<Record<string, string>> = {
+  off: '無効', low: '弱', medium: '中', high: '強', quest: 'Quest', pcvr: 'PC VR', vrchat: 'VRChat',
+  smooth: '連続', teleport: 'テレポート', 'room-scale': 'ルームスケール', snap: 'スナップ',
+  physical: '実際の身体の向き', openxr: 'OpenXR', unity: 'Unity', unreal: 'Unreal', blender: 'Blender',
+  Euler: 'オイラー角', Quaternion: 'クォータニオン',
+}
 const auditKeys = [
   'cpuMs',
   'gpuMs',
@@ -29,14 +36,15 @@ const auditKeys = [
   'materials',
   'skinnedMeshes',
   'transparentMaterials',
-]
+] as const
+const isAuditKey = (key: string): key is (typeof auditKeys)[number] => auditKeys.some((auditKey) => key === auditKey)
 const systems = ['openxr', 'unity', 'unreal', 'blender'] as const
 type Values = Record<string, PresetValue>
 type Field =
   | [string, string, number, number, number, number?]
   | [string, string, boolean]
   | [string, string, readonly string[]]
-function fields(index: number, v: Values): Field[] {
+export function calculatorFields(index: number, v: Values): Field[] {
   const h = headset()
   const hz: Field = ['hz', '目標 Hz', h.refreshRates.includes(90) ? 90 : (h.refreshRates[0] ?? 90), 1, 500]
   const times: Field[] = [
@@ -50,11 +58,12 @@ function fields(index: number, v: Values): Field[] {
         ['height', '片眼高さ px', h.height, 1, 32768],
         ['fovHorizontal', '水平 FOV deg', h.fovHorizontal, 1, 180, 0.1],
         ['fovVertical', '垂直 FOV deg', h.fovVertical, 1, 180, 0.1],
+        ['axisSeparation', '左右眼軸の開き deg', 14, 0, 90, 0.1],
         ['renderScale', 'レンダースケール', 1, 0.1, 4, 0.05],
         hz,
         ...times,
-        ['trackingMs', 'Tracking ms', 1, 0, 1000, 0.1],
-        ['compositorMs', 'Compositor ms', 1, 0, 1000, 0.1],
+        ['compositorMs', 'コンポジター時間 ms', 1, 0, 1000, 0.1],
+        ['trackingMs', 'トラッキング時間 ms', 1, 0, 1000, 0.1],
         ['queuedFrames', '待機フレーム', 0, 0, 10],
         ['transportMs', '転送 ms', 0, 0, 1000, 0.1],
         ['pixelResponseMs', '応答 ms', 1, 0, 1000, 0.1],
@@ -63,6 +72,7 @@ function fields(index: number, v: Values): Field[] {
       return [
         hz,
         ...times,
+        ['compositorMs', 'コンポジター時間 ms', 1, 0, 1000, 0.1],
         [
           'target',
           '監査対象',
@@ -77,7 +87,7 @@ function fields(index: number, v: Values): Field[] {
           skinnedMeshes: 2,
           materials: 6,
           transparentMaterials: 2,
-        }).map(([k, n]): Field => [k, k, n, 0, 1e9]),
+        }).flatMap(([k, n]): Field[] => isAuditKey(k) ? [[k, auditMetricLabels[k], n, 0, 1e9]] : []),
       ]
     case 2:
       return [
@@ -105,7 +115,7 @@ function fields(index: number, v: Values): Field[] {
           ? ['qx', 'qy', 'qz', 'qw'].map((k, i): Field => [k, k, i === 3 ? 1 : 0, -100, 100, 0.01])
           : ['yaw', 'pitch', 'roll'].map((k, i): Field => [
               k,
-              k + ' deg',
+              ['ヨー deg', 'ピッチ deg', 'ロール deg'][i],
               i ? 0 : 30,
               i === 1 ? -90 : -360,
               i === 1 ? 90 : 360,
@@ -178,9 +188,11 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
       value: r.gpuMs,
       unit: 'ms',
       limit: r.appBudgetMs,
-      pass: r.fitsBudget,
+      pass: Math.max(cpuMs, r.gpuMs) + n.compositorMs <= r.appBudgetMs,
       metrics: {
-        'GPU ms': r.gpuMs,
+        'GPU 時間 ms': r.gpuMs,
+        'CPU 時間 ms': cpuMs,
+        'コンポジター時間 ms': n.compositorMs,
         '予算 ms': b.frameMs,
         'CPU 配分 ms': b.cpuMs,
         'GPU 配分 ms': b.gpuMs,
@@ -190,7 +202,7 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
         'FFR 削減 ms': r.ffrSavingsMs,
         '再投影 ms': r.reprojectionMs,
       },
-      before: { 'GPU ms': gpuMs },
+      before: { 'GPU 時間 ms': gpuMs },
       findings: result.findings,
       report: buildAuditMarkdown(result, audit),
     }
@@ -216,9 +228,9 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
   const e = spatial.quaternionToEuler(q),
     axis = spatial.quaternionToAxisAngle(q)
   const metrics: Record<string, number> = {
-    'Yaw deg': e.yaw,
-    'Pitch deg': e.pitch,
-    'Roll deg': e.roll,
+    'ヨー deg': e.yaw,
+    'ピッチ deg': e.pitch,
+    'ロール deg': e.roll,
     '回転角 deg': axis.angle,
   }
   for (const system of systems) {
@@ -233,13 +245,13 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
     for (const [k, m] of Object.entries(pose.rotation)) metrics[system + ' q' + k] = m
   }
   return {
-    label: 'Pitch',
+    label: 'ピッチ角',
     value: e.pitch,
     limit: 85,
     unit: 'deg',
     pass: !e.gimbalLock,
     metrics,
-    detail: 'Axis xyz = ' + Object.values(axis.axis).map(round).join(' / '),
+    detail: '回転軸 XYZ = ' + Object.values(axis.axis).map(round).join(' / '),
   }
 }
 export default function CalculatorsView() {
@@ -260,7 +272,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
     [saved, setSaved] = useState(''),
     timer = useRef<number>(0)
   const h = headset(),
-    schema = fields(index, raw),
+    schema = calculatorFields(index, raw),
     values: Values = {},
     errors: Record<string, string> = {}
   for (const [k, label, d, min, max, step] of schema) {
@@ -290,8 +302,8 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
     set({ ...raw, [k]: value })
     setSaved('')
   }
-  async function save() {
-    if (!result) return
+  async function save(imported = false) {
+    if (!result || (imported && !audit)) return
     setSaved('保存中')
     app().saveBenchmark({
       id: crypto.randomUUID(),
@@ -299,15 +311,16 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
       title: names[index] + ' / ' + h.name,
       headsetId: h.id,
       category: ids[index],
-      beforeMetrics: result.before ?? {},
-      afterMetrics: Object.fromEntries(
-        Object.entries({ ...result.metrics, [result.label]: result.value }).map(([k, v]) => [k, round(v)]),
-      ),
-      notes:
-        (result.report ? result.report + '\n推定条件　' : '') +
-        Object.entries(values)
-          .map(([k, v]) => k + '=' + v)
-          .join(', '),
+      source: imported ? 'engine-audit' : 'simulation',
+      inputs: imported ? { engine: audit!.engine, target: values.target, hz } : { ...values, architecture: h.gpuArchitecture },
+      beforeMetrics: imported ? {} : result.before ?? {},
+      afterMetrics: imported
+        ? Object.fromEntries(Object.entries(audit!.metrics).flatMap(([key, v]) =>
+          typeof v === 'number' ? [[auditMetricLabels[key as keyof typeof auditMetricLabels] + (key === 'gpuMs' || key === 'cpuMs' ? ' ms' : ''), v]] : []))
+        : Object.fromEntries(Object.entries({ ...result.metrics, [result.label]: result.value }).map(([k, v]) => [k, round(v)])),
+      notes: imported
+        ? buildAuditMarkdown(auditOptimization(values.target as AuditTarget, audit!.metrics, hz), audit)
+        : '推定条件　' + schema.map(([k, label]) => label + '=' + (choiceLabels[String(values[k])] ?? values[k])).join('、'),
     })
     await app().savePersistence()
     if (app().persistenceError) {
@@ -339,7 +352,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
                       setAudit(a)
                       setError('')
                       set((old) => ({
-                        ...Object.fromEntries(Object.entries(old).filter(([k]) => !auditKeys.includes(k))),
+                        ...Object.fromEntries(Object.entries(old).filter(([k]) => !isAuditKey(k))),
                         ...a.metrics,
                       }))
                       setSaved('')
@@ -361,7 +374,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
               <label className="spread">
                 <span className="num">
                   {label}
-                  {audit && auditKeys.includes(k) && !Object.hasOwn(raw, k) ? ' (仮定)' : ''}
+                  {audit && isAuditKey(k) && !Object.hasOwn(raw, k) ? ' (仮定)' : ''}
                 </span>
                 {typeof d === 'boolean' ? (
                   <input
@@ -376,7 +389,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
                     onChange={(e) => change(k, e.target.value)}
                   >
                     {d.map((o) => (
-                      <option key={o}>{o}</option>
+                      <option key={o} value={o}>{choiceLabels[o] ?? o}</option>
                     ))}
                   </select>
                 ) : (
@@ -443,17 +456,18 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
             {result && (
               <>
                 <div className="row">
-                  <div className="flex-1 bg-border h-2">
+                  {index !== 1 && <div className="flex-1 bg-border h-2">
                     <div
                       className={'h-full ' + (result.pass ? 'bg-success' : 'bg-warning')}
                       style={{ width: Math.min(100, Math.abs(result.value / result.limit) * 100) + '%' }}
                     />
-                  </div>
+                  </div>}
                   <small className="num">
-                    目安 {index === 3 ? '±' : ''}
+                    {index === 1 ? '目標予算 ' : '目安 '}{index === 3 ? '±' : ''}
                     {round(result.limit)} {result.unit}
                   </small>
                 </div>
+                {index === 1 && <FrameCharts cpu={Number(values.cpuMs)} gpu={result.value} compositor={Number(values.compositorMs)} budget={result.limit} />}
                 {result.detail && <div className="num">{result.detail}</div>}
                 {result.report && (
                   <button
@@ -489,44 +503,14 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
                 </table>
               </>
             )}
-            {index === 0 && (
-              <>
-                <h3>ヘッドセット比較</h3>
-                <table className="num">
-                  <thead>
-                    <tr>
-                      {['機種', '片眼 px', 'FOV H/V', 'PPD'].map((l) => (
-                        <th scope="col" key={l}>
-                          {l}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {HEADSETS.filter((d) => d.width).map((d) => (
-                      <tr key={d.id}>
-                        <td>{d.name}</td>
-                        <td>
-                          {d.width} × {d.height}
-                        </td>
-                        <td>
-                          {d.fovHorizontal} / {d.fovVertical}
-                        </td>
-                        <td>
-                          {optics
-                            .calculatePpd(d.width, d.height, d.fovHorizontal, d.fovVertical)
-                            .average.toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
+            {index === 0 && result && <OpticsCharts horizontal={fovHorizontal} separation={Number(values.axisSeparation)}
+              selected={{ ...h, width, height, fovHorizontal, fovVertical }} />}
+            <SavedBenchmarks category={ids[index]} />
           </div>
         </div>
         <div className="footer actions">
-          <button className="primary" onClick={save} disabled={!result || !!saved}>
+          {audit && <button onClick={() => void save(true)} disabled={!result || !!saved}>監査値を保存</button>}
+          <button className="primary" onClick={() => void save()} disabled={!result || !!saved}>
             <Save />
             {saved || 'ベンチマークとして保存'}
           </button>

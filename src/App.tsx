@@ -1,11 +1,12 @@
 import { errorMessage } from './core/display'
-import { Component, lazy, Suspense, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { AppShell } from './components/layout/AppShell'
 import { AiDrawer } from './components/ai/AiDrawer'
 import { ToastViewport } from './components/ui/ToastViewport'
 import { Skeleton } from './components/ui/Skeleton'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { useAppStore } from './store/useAppStore'
+import { listenWorkspaceHistory } from './store/workspaceRoute'
 import Dashboard from './features/dashboard/DashboardView'
 const views = {
   dashboard: Dashboard,
@@ -38,7 +39,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }> {
   render() {
     if (!this.state.cause) return this.props.children
     return (
-      <main className="grid min-h-screen place-items-center bg-background">
+      <main className="grid min-h-screen place-items-center bg-surface-1">
         <section className="panel stack p-6" role="alert">
           <h1>ワークスペースを表示できません</h1>
           <p className="text-destructive">{this.state.cause}</p>
@@ -74,6 +75,9 @@ export default function App() {
 }
 
 function Workspace() {
+  useEffect(() => listenWorkspaceHistory((activeTab) => {
+    if (useAppStore.getState().activeTab !== activeTab) useAppStore.setState({ activeTab, deepLinkPayload: null })
+  }), [])
   const View = views[useAppStore((s) => s.activeTab)]
   return (
     <>

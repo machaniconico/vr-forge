@@ -46,13 +46,6 @@ console.log(
   'on-accent',
   ...['accent', 'accent-hover', 'accent-pressed'].map((surface) => check('on-accent', surface, 4.5)),
 )
-for (const [legacy, surface] of [
-  ['background', 'surface-1'],
-  ['card', 'surface-2'],
-  ['muted', 'surface-3'],
-]) {
-  assert.equal(color(legacy), color(surface), `--color-${legacy} は ${surface} の別名`)
-}
 
 // master-token-sync: MASTER.md の表と tokens.css の実値が一致する
 const master = read('design-system/vr-forge/MASTER.md')
@@ -87,10 +80,11 @@ for (const [name, pattern, ...args] of [
     '--glob',
     '!**/__tests__/**',
   ],
+  ['no-legacy-surface', String.raw`--color-(background|card|muted)([^\w-]|$)|\b(bg|text|border)-(background|card|muted)([^\w-]|$)`, 'src', '--glob', '!*.bak.*'],
   ['no-transition-all', String.raw`transition(-property)?:\s*['"]?all\b|\btransition-all\b`, 'src'],
   ['no-scale-0', String.raw`scale(3d|X|Y)?\(\s*0\s*[,)]|\bscale-0\b`, 'src'],
 ]) {
-  const result = spawnSync('rg', ['-n', pattern, ...args], { stdio: 'inherit', cwd: root })
+  const result = spawnSync('rg', ['-n', '-e', pattern, ...args], { stdio: 'inherit', cwd: root })
   assert.equal(result.status, 1, name)
   console.log('0 matches', name)
 }

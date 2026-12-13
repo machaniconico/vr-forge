@@ -24,7 +24,7 @@ describe('comfort diagnosis', () => {
     expect(pcvr.findings).toEqual([])
     expect(vrchat.findings.some(({ id }) => id === 'skinnedMeshes')).toBe(true)
     expect(vrchat.findings.some(({ id }) => id === 'msaa')).toBe(false)
-    expect(buildAuditMarkdown(quest)).toContain('| gpuMs | 16 |')
+    expect(buildAuditMarkdown(quest)).toContain('| GPU 時間 | 16 |')
   })
 })
 

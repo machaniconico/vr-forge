@@ -1,5 +1,5 @@
 import { errorMessage } from '@/core/display'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { TriangleAlert, Bot, Save, Copy, Undo2 } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
@@ -7,8 +7,11 @@ import { Tabs, Modal, app, artifact, hub, toast, fail } from '@/components/ui/co
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { GENERATOR_LABELS } from '@/data/catalog'
 import { LISTEN_PORT_ERROR, LISTEN_PORT_MAX, LISTEN_PORT_MIN, parseListenPort } from '@/core/oscPort'
-import { generateCode, GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '@/core/generators'
+import { generateCode, generatorGuides, GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '@/core/generators'
 import { oscSend, oscStartListener, oscStopListener, exportTextFile, type OscArg } from '@/lib/tauriBridge'
+import { CodeHighlight } from './CodeHighlight'
+import { OscMonitor, sampleOsc } from './OscMonitor'
+
 const presets = [
   ['Avatar', '/avatar/parameters/ForgeToggle', '[true]'],
   ['Chatbox', '/chatbox/input', '["VR Forge",true,false]'],
@@ -41,7 +44,27 @@ function Osc() {
     [error, setError] = useState('')
   const [paused, pause] = useState<typeof oscLogs | null>(null)
   const [filter, setFilter] = useState('')
-  const logs = (paused ?? oscLogs).filter((log) => log.address.includes(filter.trim()))
+  const [replay, setReplay] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [sampleCount, setSampleCount] = useState(0)
+  const elapsed = useRef(0)
+  useEffect(() => {
+    if (!replay || !playing) return
+    const start = performance.now() - elapsed.current
+    const tick = () => {
+      elapsed.current = performance.now() - start
+      const count = sampleOsc.filter((sample) => sample.at <= elapsed.current).length
+      setSampleCount(count)
+      if (count === sampleOsc.length) setPlaying(false)
+    }
+    tick()
+    const timer = window.setInterval(tick, 45)
+    return () => window.clearInterval(timer)
+  }, [replay, playing])
+  const sampleLogs: typeof oscLogs = sampleOsc.slice(0, sampleCount).map(({ at, address, args }, i) => ({
+    id: 'sample-' + i, address, args, source: '同梱サンプル', direction: 'receive', timestamp_ms: at,
+  }))
+  const logs = (replay ? sampleLogs : (paused ?? oscLogs)).filter((log) => log.address.includes(filter.trim()))
   async function toggle() {
     busy(true)
     setError('')
@@ -167,19 +190,37 @@ function Osc() {
         </div>
       </form>
       <div className="panel column">
-        <div className="spread p-4">
-          <h2>OSC ログ</h2>
-          <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
+        <div className="row flex-wrap p-4">
+          <label className="row">ログの入力元
+            <select value={replay ? 'recording' : 'live'} onChange={(e) => {
+              setPlaying(false)
+              setReplay(e.target.value === 'recording')
+            }}>
+              <option value="live">ライブ OSC</option>
+              <option value="recording">記録データ再生</option>
+            </select>
+          </label>
+          {replay && <>
+            <button type="button" onClick={() => {
+              if (!playing && sampleCount === sampleOsc.length) { elapsed.current = 0; setSampleCount(0) }
+              setPlaying(!playing)
+            }}>{playing ? '再生を一時停止' : sampleCount ? '再生する' : '再生開始'}</button>
+            <button type="button" onClick={() => { setPlaying(false); elapsed.current = 0; setSampleCount(0) }}>先頭に戻す</button>
+          </>}
+        </div>
+        <div className="spread px-4 pb-3">
+          <h2>{replay ? '記録データ再生' : 'OSC ログ'}</h2>
+          {!replay && <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
             {paused ? 'ログ再開 (Resume)' : 'ログ一時停止 (Pause)'}
-          </button>
-          <button
+          </button>}
+          {!replay && <button
             onClick={() => {
               app().clearOscLogs()
               if (paused) pause([])
             }}
           >
             クリア
-          </button>
+          </button>}
         </div>
         <div className="px-4 pb-3">
           <label>
@@ -193,6 +234,7 @@ function Osc() {
           </label>
         </div>
         <div className="scroll">
+          <OscMonitor key={replay ? 'recording' : 'live'} logs={logs} />
           <table className="num table-fixed">
             <thead>
               <tr>
@@ -209,8 +251,8 @@ function Osc() {
                 .reverse()
                 .map((l) => (
                   <tr key={l.id} className={l.error ? 'text-destructive' : ''}>
-                    <td>{new Date(l.timestamp_ms).toLocaleTimeString()}</td>
-                    <td>{l.direction}</td>
+                    <td>{replay ? (l.timestamp_ms / 1000).toFixed(3) + ' s' : new Date(l.timestamp_ms).toLocaleTimeString()}</td>
+                    <td>{replay ? '再生' : l.direction === 'receive' ? '受信' : '送信'}</td>
                     <td>{l.address}</td>
                     <td>
                       {l.error ? (
@@ -230,6 +272,7 @@ function Osc() {
             <div className="p-5 text-muted-foreground num">
               {filter.trim()
                 ? '一致するログはありません'
+                : replay ? '再生を開始すると同梱サンプルが表示されます。'
                 : paused
                   ? '一時停止中'
                   : oscListening
@@ -258,7 +301,8 @@ function Code() {
   const [title, setTitle] = useState<string>(),
     [problem, setProblem] = useState(''),
     [idea, setIdea] = useState(''),
-    [reverting, revert] = useState(false)
+    [reverting, revert] = useState(false),
+    [preview, setPreview] = useState(true)
   const valid =
     id !== 'vrchat-osc' ||
     (/^[a-zA-Z0-9_]{1,64}$/.test(parameter) && Number.isInteger(+port) && +port > 0 && +port <= 65535)
@@ -291,7 +335,7 @@ function Code() {
     toast('作品を保存しました', work.id)
   }
   return (
-    <div className="split" style={{ gridTemplateColumns: '260px 1fr' }}>
+    <div className="split studio-code">
       <aside className="panel scroll p-2">
         {GENERATOR_IDS.map((g) => (
           <button
@@ -353,19 +397,32 @@ function Code() {
             AI レビュー
           </button>
         </div>
-        <textarea
+        <div className="row" role="group" aria-label="コード表示">
+          <button aria-pressed={preview} onClick={() => setPreview(true)}>プレビュー</button>
+          <button aria-pressed={!preview} onClick={() => setPreview(false)} disabled={!valid}>編集</button>
+        </div>
+        {preview ? <CodeHighlight language={file.language} code={valid ? code : ''} /> : <textarea
           key={key}
           aria-label="コードエディタ"
           spellCheck={false}
           wrap="off"
-          className="num flex-1 !resize-none !bg-background !leading-[1.7]"
+          className="num flex-1 !resize-none !bg-surface-1 !leading-[1.7]"
           disabled={!valid}
           value={valid ? code : ''}
           onChange={(e) => app().setStudioDraft(key, e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') e.currentTarget.blur()
           }}
-        />
+        />}
+        <details className="generator-guide">
+          <summary>導入と検証の手順</summary>
+          <div className="generator-guide-body">
+            <h3>導入手順</h3>
+            <ol>{generatorGuides[id].setupSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+            <h3>検証手順</h3>
+            <ol>{generatorGuides[id].verificationSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+          </div>
+        </details>
         <div className="actions">
           {/* コードを全削除した状態からでも戻せるよう、空コードでは無効にしない */}
           {edited && (
