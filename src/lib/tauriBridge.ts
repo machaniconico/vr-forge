@@ -178,6 +178,20 @@ export async function exportPngFile(defaultName: string, content: string): Promi
     : download(defaultName, new Blob([Uint8Array.from(atob(pngBase64), (char) => char.charCodeAt(0))], { type: 'image/png' }))
 }
 
+export async function exportVideoFile(defaultName: string, blob: Blob): Promise<string | null> {
+  if (blob.type !== 'video/webm' || !blob.size || blob.size > 64 * 1024 ** 2) {
+    throw new Error('64 MiB 以下の WebM 動画を選んでください。')
+  }
+  if (!inTauri()) return download(defaultName, blob)
+  const videoBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error)
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1])
+    reader.readAsDataURL(blob)
+  })
+  return invoke('save_video_file', { defaultName, videoBase64 })
+}
+
 export function zipBundle(files: readonly BundleFile[]) {
   const payload: Record<string, Uint8Array> = Object.create(null)
   for (const file of files) {

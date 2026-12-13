@@ -112,6 +112,7 @@ export function SavedBenchmarks({ category }: { category: string }) {
         <option value="">比較対象の Before 値</option>
         {records.filter((r) => r.id !== record.id).map((r) => <option key={r.id} value={r.id}>{r.title} / {new Date(r.createdAt).toLocaleString('ja-JP')} / {r.source ? benchmarkSourceLabels[r.source] : '計測元未記録'}</option>)}
       </select></label>
+      {record.source === 'model-audit' && <p className="text-muted-foreground">{record.notes}</p>}
       {baseline && baseline.source !== record.source && <p className="text-warning">比較する記録の計測元が異なります。</p>}
       <table className="num"><thead><tr>{['指標', '基準', '比較対象', '差分'].map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
         <tbody>{metricDeltas(normalize(baseline?.afterMetrics ?? record.beforeMetrics), normalize(record.afterMetrics)).map((r) =>

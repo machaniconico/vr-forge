@@ -1,3 +1,4 @@
+import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
 import { importScreenshot, sceneNames, snapshotTitle } from '@/core/snapshots'
 import { errorMessage, formatTimestamp } from '@/core/display'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -298,7 +299,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
                   画像を削除
                 </button>
               )}
-              {sceneNames.has(a.sceneId) && (
+              {sceneNames.has(a.sceneId) && (a.sceneId !== MODEL_AUDIT_CATEGORY || a.params.sampleAvatar === true) && (
                 <button
                   onClick={() =>
                     app().openDeepLink({
@@ -317,6 +318,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
               {attach('benchmarkIds', a.id)}
               <span>
                 {digits(a.title)} / {a.source ? benchmarkSourceLabels[a.source] : '計測元未記録'} <small className="num">{formatTimestamp(a.createdAt)}</small>
+                {a.source === 'model-audit' && item.benchmarkIds.includes(a.id) && <small className="block">{a.notes}</small>}
               </span>
             </label>
           ))}

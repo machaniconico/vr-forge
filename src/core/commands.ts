@@ -1,4 +1,4 @@
-import { CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
+import { BENCHMARK_PANELS, CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
 import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculumIndex'
 import { GLOSSARY } from '../data/glossary'
 import { GENERATOR_IDS } from './generators'
@@ -69,7 +69,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
     ),
     action('new-artifact', '新しい作品を追加する', 'portfolio artifact 作成'),
     action('open-ai', 'AI Engine Hub を開く', 'llm ollama 添削 レビュー'),
-    ...CALCULATOR_PANELS.map(
+    ...[...CALCULATOR_PANELS, ...BENCHMARK_PANELS].map(
       (panel): Command => ({
         id: 'calculator:' + panel.id,
         group: COMMAND_GROUPS.calculator,

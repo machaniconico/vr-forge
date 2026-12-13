@@ -22,6 +22,13 @@ export const CALCULATOR_PANELS = [
   { id: 'coordinates', name: '座標系' },
 ] as const
 
+export const MODEL_AUDIT_CATEGORY = 'model-audit'
+export const PROFILER_CATEGORY = 'profiler-log'
+export const BENCHMARK_PANELS = [
+  { id: PROFILER_CATEGORY, name: 'プロファイラ CSV 比較' },
+  { id: MODEL_AUDIT_CATEGORY, name: 'GLB / VRM 監査記録' },
+] as const
+
 export const GENERATOR_LABELS: Readonly<Record<GeneratorId, string>> = {
   'unity-xri': 'Unity XRI',
   'unity-editor-bridge': 'Unity Editor Bridge',

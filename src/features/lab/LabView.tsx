@@ -4,11 +4,11 @@ import { errorMessage } from '@/core/display'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { Camera, PanelRight, RotateCcw, Settings2, TriangleAlert, Images, Save, X } from 'lucide-react'
+import { Camera, PanelRight, RotateCcw, Settings2, TriangleAlert, Images, Save, X, Video, Square, Download } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { app, artifact, fail, headset, Tabs, useKey, toast } from '@/components/ui/common'
 import { InlineError } from '@/components/ui/InlineError'
-import { exportPngFile } from '@/lib/tauriBridge'
+import { exportPngFile, exportVideoFile } from '@/lib/tauriBridge'
 import { CAPTURE_EVENT } from '@/components/ui/CommandPalette'
 import type { Snapshot } from '@/core/portfolioBuilder'
 import { stereo } from './scenes/StereoFrustumScene'
@@ -32,7 +32,19 @@ import { colors as sceneColors } from './sceneColors'
 import { QualityManager, type RenderQuality } from '@/graphics/QualityManager'
 import { Waveform } from '@/components/instruments/Waveform'
 
-const scenes = [stereo, coordinates, locomotion, gpu]
+import { ModelAuditMode } from './ModelAuditMode'
+import { modelAuditScene, modelReadings, type AuditedModel } from './modelAuditScene'
+import { isVideoCaptureSupported, recordCanvasLoop } from './videoCapture'
+import { labFrameTiming } from './frameTiming'
+
+const scenes = [stereo, coordinates, locomotion, gpu, modelAuditScene]
+
+function installModel(controller: LabSceneController, model: AuditedModel) {
+  const preview = controller.scene.getObjectByName('audit-preview')!
+  preview.clear()
+  preview.add(model.preview)
+  controller.readings = modelReadings(model)
+}
 function Overlay({ rows }: { rows: InstrumentReadout[] }) {
   return (
     <div className="absolute inset-0 pointer-events-none num text-[12px]">
@@ -199,6 +211,7 @@ function ProfilerPanel({ mode, measured }: { mode: NonNullable<LabSceneControlle
 function Experiment({ spec }: { spec: LabScene }) {
   const h = headset(),
     schema = spec.controls(h)
+  const auditing = spec === modelAuditScene
   const [params, update] = useState<Params>(() => {
     const preset = app().deepLinkPayload?.presetParams
     return Object.fromEntries(
@@ -226,6 +239,29 @@ function Experiment({ spec }: { spec: LabScene }) {
     desired = useRef(params),
     pausedRef = useRef(false),
     qualityRef = useRef<RenderQuality>('自動')
+  const model = useRef<AuditedModel>(undefined)
+  const [modelReady, setModelReady] = useState(false)
+  const [modelLoading, setModelLoading] = useState(false)
+  const recording = useRef<{ abort: AbortController; stop: AbortController }>(undefined)
+  const [duration, setDuration] = useState<3 | 5>(3)
+  const [progress, setProgress] = useState<number>()
+  const [stopping, setStopping] = useState(false)
+  const [video, setVideo] = useState<Awaited<ReturnType<typeof recordCanvasLoop>>>()
+  const [videoUrl, setVideoUrl] = useState('')
+  const [videoError, setVideoError] = useState('')
+  const [videoSaving, setVideoSaving] = useState(false)
+  const [videoSupported] = useState(isVideoCaptureSupported)
+  useEffect(() => () => {
+    const session = recording.current
+    recording.current = undefined
+    session?.abort.abort()
+  }, [])
+  useEffect(() => {
+    if (!video) return
+    const url = URL.createObjectURL(video.blob)
+    setVideoUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [video])
   desired.current = params
   const [paused, setPaused] = useState(false)
   const [quality, setQuality] = useState<RenderQuality>('自動')
@@ -274,17 +310,18 @@ function Experiment({ spec }: { spec: LabScene }) {
     let host: ReturnType<typeof openRenderer> | undefined
     let controls: OrbitControls | undefined
     let timer: ReturnType<typeof createGpuTimer>
-    let frame = 0, dirty = true, stopped = false, last = 0, published = -Infinity
+    let frame = 0, dirty = true, stopped = false, published = -Infinity
+    let last: number | undefined
     let width = 0, height = 0, ratio = 0, gpuMs: number | undefined
     const qualityManager = new QualityManager()
     const intervals: number[] = []
     const cancel = () => {
       cancelAnimationFrame(frame)
       frame = 0
-      last = 0
+      last = undefined
     }
     const interruptSampling = () => {
-      last = 0
+      last = undefined
       timer?.reset()
     }
     const resetSampling = () => {
@@ -315,6 +352,7 @@ function Experiment({ spec }: { spec: LabScene }) {
           orbit.minDistance = 0.15
           orbit.maxDistance = 80
           const current = spec.create(desired.current, h)
+          if (model.current) installModel(current, model.current)
           current.scene.environment = host.environment
           current.scene.environmentIntensity = 0.45
           const runtime: Runtime = {
@@ -328,6 +366,14 @@ function Experiment({ spec }: { spec: LabScene }) {
             applyView() {
               const c = runtime.current
               camera.position.copy(c.eye)
+              if (auditing && model.current) {
+                const halfVertical = T.MathUtils.degToRad(camera.fov / 2)
+                const halfHorizontal = Math.atan(Math.tan(halfVertical) * camera.aspect)
+                const distance = 1.12 / Math.sin(Math.min(halfVertical, halfHorizontal))
+                camera.position.setLength(distance)
+                camera.far = Math.max(150, distance * 4)
+                orbit.maxDistance = Math.max(80, distance * 2)
+              }
               const eyeView = c.view?.startsWith('Left Eye') || c.view?.startsWith('Right Eye') || c.view?.startsWith('左右眼比較')
               orbit.target.copy(eyeView ? c.eye.clone().add(new T.Vector3(0, 0, -1)) : c.target)
               orbit.enabled = !eyeView
@@ -350,8 +396,9 @@ function Experiment({ spec }: { spec: LabScene }) {
         const continuous = running && (!!current.continuous?.() || keys.size > 0)
         const profiling = current.modes?.mode === 'webgl'
         const w = el.clientWidth, viewportHeight = el.clientHeight
-        if (!w || !viewportHeight) { last = 0; return }
-        const ms = last && continuous ? now - last : undefined
+        if (!w || !viewportHeight) { last = undefined; return }
+        const timing = labFrameTiming(now, last, continuous, !!recording.current)
+        const { ms, dt } = timing
         if (ms !== undefined && !profiling && qualityRef.current === '自動') qualityManager.observe(ms)
         const nextRatio = qualityManager.ratio(window.devicePixelRatio, qualityRef.current, profiling)
         if (w !== width || viewportHeight !== height || nextRatio !== ratio) {
@@ -360,10 +407,11 @@ function Experiment({ spec }: { spec: LabScene }) {
           ratio = nextRatio
           renderer.setPixelRatio(ratio)
           renderer.setSize(w, viewportHeight, false)
+          const previousAspect = camera.aspect
           camera.aspect = w / viewportHeight
           camera.updateProjectionMatrix()
+          if (auditing && model.current && w / viewportHeight !== previousAspect) runtime.applyView()
         }
-        const dt = continuous ? ms === undefined ? 1 / 60 : Math.min(0.15, ms / 1000) : 0
         current.frame?.(dt, running ? keys : noKeys, ms)
         if (profiling && running) {
           const sample = timer?.poll()
@@ -384,8 +432,8 @@ function Experiment({ spec }: { spec: LabScene }) {
           load(false)
         }
         dirty = false
-        last = continuous ? now : 0
-        if (continuous && !frame) frame = requestAnimationFrame(tick)
+        last = timing.last
+        if (timing.keepRendering && !frame) frame = requestAnimationFrame(tick)
       } catch (e) {
         stopped = true
         cancel()
@@ -393,15 +441,18 @@ function Experiment({ spec }: { spec: LabScene }) {
         if (!rt.current) {
           try {
             fallback.current = spec.create(desired.current, h)
+            if (model.current) installModel(fallback.current, model.current)
             previous.current = desired.current
           } catch { /* 2D コンテキストも利用できない場合は再初期化を案内する。 */ }
         }
         publishFallback()
+        recording.current?.abort.abort(new Error('描画エラーのため録画を停止しました。'))
         load(false)
       }
     }
     const visibility = () => {
       if (document.hidden) {
+        recording.current?.abort.abort(new Error('ビューが非表示になったため録画を停止しました。'))
         cancel()
         rt.current?.keys.clear()
         timer?.reset()
@@ -417,6 +468,7 @@ function Experiment({ spec }: { spec: LabScene }) {
       stopped = true
       cancel()
       setError('WebGL コンテキストを失いました。')
+      recording.current?.abort.abort(new Error('WebGL コンテキストを失ったため録画を停止しました。'))
       publishFallback()
       load(false)
     }
@@ -517,9 +569,57 @@ function Experiment({ spec }: { spec: LabScene }) {
       setSavingMeasurement(false)
     }
   }
+  function selectModel(next: AuditedModel) {
+    model.current = next
+    setModelReady(true)
+    const runtime = rt.current
+    const controller = runtime?.current ?? fallback.current
+    if (!controller) return
+    installModel(controller, next)
+    runtime?.applyView()
+    runtime?.invalidate()
+    if (error) display(instruments(controller))
+  }
+  async function recordVideo() {
+    const runtime = rt.current
+    const element = canvas.current
+    if (!element || !runtime || recording.current || !captureReady) return
+    const session = { abort: new AbortController(), stop: new AbortController() }
+    recording.current = session
+    setProgress(0)
+    setStopping(false)
+    setVideoError('')
+    try {
+      runtime.invalidate()
+      const result = await recordCanvasLoop(element, {
+        durationSec: duration, fps: 30, signal: session.abort.signal, stopSignal: session.stop.signal, onProgress: setProgress,
+      })
+      if (recording.current === session) setVideo(result)
+    } catch (cause) {
+      if (recording.current === session) setVideoError(errorMessage(cause, 'WebM の録画に失敗しました。'))
+    } finally {
+      if (recording.current === session) {
+        recording.current = undefined
+        setProgress(undefined)
+        setStopping(false)
+      }
+    }
+  }
+  async function saveVideo() {
+    if (!video || videoSaving) return
+    setVideoSaving(true)
+    setVideoError('')
+    try {
+      const path = await exportVideoFile('vr-forge-' + spec.id + '.webm', video.blob)
+      if (path) toast(path)
+    } catch (cause) {
+      setVideoError(errorMessage(cause, 'WebM を保存できませんでした。'))
+    } finally { setVideoSaving(false) }
+  }
+  const captureReady = !busy && !loading && !error && (!auditing || (modelReady && !modelLoading))
   async function snap() {
     const runtime = rt.current
-    if (!runtime || busy || loading || error) return
+    if (!runtime || !captureReady || recording.current) return
     setBusy(true)
     pop('')
     try {
@@ -528,7 +628,7 @@ function Experiment({ spec }: { spec: LabScene }) {
       const snapshot: Snapshot = {
         ...data,
         id: crypto.randomUUID(),
-        params,
+        params: auditing ? { ...params, sampleAvatar: model.current?.sample === true } : params,
         sceneId: spec.id,
         headsetId: h.id,
         capturedAt: new Date().toISOString(),
@@ -620,7 +720,7 @@ function Experiment({ spec }: { spec: LabScene }) {
               <progress />
             </div>
           ) : (
-            visible && <Overlay rows={rows} />
+            visible && (!auditing || modelReady) && <Overlay rows={rows} />
           )}
           <div
             className="lab-flash absolute inset-0 pointer-events-none border-2 border-foreground"
@@ -629,10 +729,11 @@ function Experiment({ spec }: { spec: LabScene }) {
           {params.view === '左右眼比較' && !loading && !error && <div className="lab-eye-labels" aria-label="左眼と右眼の比較"><span>左眼</span><span>右眼</span></div>}
           {shot && <Card key={shot.id} shot={shot} close={() => show(undefined)} />}
         </div>
-        {panel && (
-          <aside className="lab-controls panel scroll pad !flex-none w-[300px]">
+        {(panel || auditing) && (
+          <aside className={'lab-controls panel scroll pad !flex-none ' + (auditing ? 'w-[420px]' : 'w-[300px]')}>
             <div className="stack">
-              <h2>パラメータ</h2>
+              {auditing ? <ModelAuditMode onModel={selectModel} onLoading={setModelLoading} recording={progress !== undefined}
+                initialSample={app().deepLinkPayload?.presetParams.sampleAvatar === true} /> : <h2>パラメータ</h2>}
               {schema.filter(([k]) => !(params.mode === 'WebGL Profiler' && ['scale', 'asw'].includes(k))).map(([k, label, d, min, max, step, unit]) => (
                 <label key={k} className={typeof d === 'number' ? 'field' : 'spread'}>
                   {typeof d === 'number' ? (
@@ -721,10 +822,10 @@ function Experiment({ spec }: { spec: LabScene }) {
         <button aria-pressed={visible} onClick={() => toggle(!visible)}>
           <kbd className="border border-border-strong rounded-[4px] px-1">H</kbd> 計器
         </button>
-        <button aria-expanded={panel} onClick={() => expand(!panel)}>
+        {!auditing && <button aria-expanded={panel} onClick={() => expand(!panel)}>
           <PanelRight />
           パラメータ
-        </button>
+        </button>}
         <button
           className="ml-auto"
           aria-expanded={popover === 'tray'}
@@ -747,10 +848,27 @@ function Experiment({ spec }: { spec: LabScene }) {
           <Settings2 />
           <span className="num">{factor}x</span>
         </button>
-        <button className="primary" title="Ctrl+Shift+S" disabled={busy || loading || !!error} onClick={snap}>
+        <button className="primary" title="Ctrl+Shift+S" disabled={!captureReady || progress !== undefined} onClick={snap}>
           <Camera />
           {busy ? '撮影中' : '撮影'}
         </button>
+        <label className="row text-sm">録画時間
+          <select aria-label="WebM の録画時間" disabled={!videoSupported || progress !== undefined} value={duration}
+            onChange={event => setDuration(Number(event.target.value) === 5 ? 5 : 3)}>
+            <option value="3">3 秒</option><option value="5">5 秒</option>
+          </select>
+        </label>
+        {progress === undefined ? <button type="button" onClick={() => void recordVideo()}
+          disabled={!videoSupported || !captureReady} aria-describedby={!videoSupported ? 'lab-video-support' : undefined}>
+          <Video />動画録画（WebM）
+        </button> : <div className="row flex-wrap">
+          <progress aria-label="録画の進捗" className="w-16" max={1} value={progress} />
+          <span role="status" className="num">{stopping || progress === 1 ? '処理中' : '残り ' + Math.ceil(duration * (1 - progress)) + ' 秒'}</span>
+          <button type="button" disabled={stopping || progress === 1} onClick={() => {
+            setStopping(true)
+            recording.current?.stop.abort()
+          }}><Square />停止</button>
+        </div>}
         {popover && (
           <div className="panel absolute right-0 bottom-full pad stack max-h-[360px] overflow-auto">
             {popover === 'options' ? (
@@ -790,6 +908,20 @@ function Experiment({ spec }: { spec: LabScene }) {
           </div>
         )}
       </div>
+      {!videoSupported && <p id="lab-video-support" className="text-sm text-muted-foreground">
+        この環境では Canvas Capture または WebM MediaRecorder を利用できません。
+      </p>}
+      {videoError && <p role="alert" className="row text-destructive"><TriangleAlert />{videoError}</p>}
+      {video && videoUrl && <section className="panel pad row flex-wrap shrink-0" aria-label="WebM 録画結果">
+        <video className="w-64 max-w-full max-h-36 rounded-control bg-surface-0" aria-label="WebM プレビュー"
+          src={videoUrl} controls loop muted playsInline />
+        <div className="stack">
+          <p className="num">{(video.sizeBytes / 1024).toLocaleString('ja-JP', { maximumFractionDigits: 1 })} KiB</p>
+          <button type="button" disabled={videoSaving} onClick={() => void saveVideo()}>
+            <Download />{videoSaving ? '保存中' : 'WebM を保存'}
+          </button>
+        </div>
+      </section>}
     </div>
   )
 }

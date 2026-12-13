@@ -444,6 +444,142 @@ pub(crate) async fn export_png_file(
     export_file(app, default_name, content).await
 }
 
+const MAX_WEBM_BYTES: usize = 64 * 1024 * 1024;
+
+fn decode_webm(encoded: &str) -> io::Result<Vec<u8>> {
+    if encoded.len() > MAX_WEBM_BYTES.div_ceil(3) * 4 {
+        return Err(invalid("WebM 動画は 64 MiB 以下にしてください。"));
+    }
+    let bytes = STANDARD
+        .decode(encoded)
+        .map_err(|_| invalid("WebM の Base64 データが無効です。"))?;
+    if bytes.len() > MAX_WEBM_BYTES {
+        return Err(invalid("WebM 動画は 64 MiB 以下にしてください。"));
+    }
+    let Some(header) = bytes.strip_prefix(b"\x1A\x45\xDF\xA3") else {
+        return Err(invalid("WebM データが無効です。"));
+    };
+    let (mut fields, mut rest) =
+        ebml_payload(header).ok_or_else(|| invalid("WebM ヘッダーが無効です。"))?;
+    let mut is_webm = false;
+    while let Some(&id) = fields.first() {
+        let id_width = id.leading_zeros() as usize + 1;
+        let Some((value, next)) = fields.get(id_width..).and_then(ebml_payload) else {
+            return Err(invalid("WebM ヘッダーが無効です。"));
+        };
+        if &fields[..id_width] == b"\x42\x82" {
+            is_webm = value == b"webm";
+        }
+        fields = next;
+    }
+    if !is_webm {
+        return Err(invalid("WebM の DocType が無効です。"));
+    }
+    while let [0xEC | 0xBF, size_and_payload @ ..] = rest {
+        let (_, next) = ebml_payload(size_and_payload)
+            .ok_or_else(|| invalid("WebM セグメント前の Void または CRC-32 が無効です。"))?;
+        rest = next;
+    }
+    let segment_size = rest.strip_prefix(b"\x18\x53\x80\x67").and_then(ebml_size);
+    if segment_size.is_none() {
+        return Err(invalid("WebM セグメントが無効です。"));
+    }
+    Ok(bytes)
+}
+
+fn ebml_payload(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (size, width) = ebml_size(bytes)?;
+    let size = usize::try_from(size?).ok()?;
+    bytes[width..].split_at_checked(size)
+}
+
+fn ebml_size(bytes: &[u8]) -> Option<(Option<u64>, usize)> {
+    let first = *bytes.first()?;
+    let width = first.leading_zeros() as usize + 1;
+    if width > 8 {
+        return None;
+    }
+    let marker = 0x80 >> (width - 1);
+    let value = bytes
+        .get(1..width)?
+        .iter()
+        .fold(u64::from(first ^ marker), |size, &byte| {
+            (size << 8) | u64::from(byte)
+        });
+    // All value bits set denotes an unknown size.
+    Some(((value != (1u64 << (width * 7)) - 1).then_some(value), width))
+}
+
+fn webm_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|part| part.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("webm"))
+}
+
+fn write_video(path: &Path, content: &[u8]) -> io::Result<()> {
+    use std::path::Component;
+    if !path.is_absolute()
+        || !webm_extension(path)
+        || path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+    {
+        return Err(invalid("保存先に .webm ファイルを指定してください。"));
+    }
+    let mut destination = PathBuf::new();
+    for part in path
+        .parent()
+        .ok_or_else(|| invalid("保存先が無効です。"))?
+        .components()
+    {
+        destination.push(part);
+        if matches!(part, Component::Normal(_)) {
+            directory(&destination, false)?;
+        }
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() || is_link(&meta) => return Err(invalid("保存先が無効です。")),
+        Ok(_) => (),
+        Err(err) if err.kind() == ErrorKind::NotFound => (),
+        Err(err) => return Err(err),
+    }
+    write_atomically(path, content)
+}
+
+#[tauri::command]
+pub(crate) async fn save_video_file(
+    app: AppHandle,
+    default_name: String,
+    video_base64: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let suggested = Path::new(&default_name);
+        if default_name.contains(['/', '\\', ':', '\0']) || !webm_extension(suggested) {
+            return Err("保存ファイル名に .webm を指定してください。".into());
+        }
+        let content = decode_webm(&video_base64).map_err(|err| err.to_string())?;
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(default_name)
+            .add_filter("WebM", &["webm"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|err| err.to_string())?;
+        let path = if path.extension().is_none() {
+            path.with_extension("webm")
+        } else {
+            path
+        };
+        write_video(&path, &content).map_err(|err| err.to_string())?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
 pub(crate) fn sanitize_relative_path(path: &str) -> Result<PathBuf, String> {
     let invalid = || format!("Invalid relative bundle path: {path:?}");
     // Interpret Windows and Unix separators consistently on every host.
@@ -544,6 +680,93 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::tempdir;
+
+    const TEST_WEBM: &[u8] = b"\x1A\x45\xDF\xA3\x87\x42\x82\x84webm\x18\x53\x80\x67\xff";
+
+    #[test]
+    fn decodes_ebml_sizes_of_all_widths_and_distinguishes_unknown_sizes() {
+        for width in 1..=8 {
+            let marker = 0x80 >> (width - 1);
+            let mut vint = vec![0xff; width];
+            vint[0] = marker | (marker - 1);
+            assert_eq!(ebml_size(&vint), Some((None, width)));
+            vint[width - 1] -= 1;
+            assert_eq!(
+                ebml_size(&vint),
+                Some((Some((1u64 << (width * 7)) - 2), width))
+            );
+            assert_eq!(ebml_size(&vint[..width - 1]), None);
+        }
+        assert_eq!(ebml_size(&[0; 9]), None);
+        assert_eq!(
+            ebml_size(&[0x01, 0, 0, 0, 0, 0, 0, 0x07]),
+            Some((Some(7), 8))
+        );
+    }
+
+    #[test]
+    fn accepts_eight_byte_webm_sizes() {
+        let webm = b"\x1A\x45\xDF\xA3\x01\0\0\0\0\0\0\x0e\x42\x82\x01\0\0\0\0\0\0\x04webm\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff";
+        assert_eq!(decode_webm(&STANDARD.encode(webm)).unwrap(), webm);
+    }
+
+    #[test]
+    fn skips_void_and_crc_before_the_webm_segment() {
+        let (header, segment) = TEST_WEBM.split_at(12);
+        let void = b"\xec\x84\x18\x53\x80\x67";
+        let crc = b"\xbf\x84\x12\x34\x56\x78";
+        for padding in [
+            void.to_vec(),
+            crc.to_vec(),
+            [void.as_slice(), crc, void].concat(),
+        ] {
+            let webm = [header, &padding, segment].concat();
+            assert_eq!(decode_webm(&STANDARD.encode(&webm)).unwrap(), webm);
+        }
+        for tail in [
+            b"\xec\xff\x18\x53\x80\x67\xff".as_slice(), // Unknown-sized Void
+            b"\xbf\x84\x12",                            // Truncated CRC-32
+            b"\xec\x01\xff\xff\xff\xff\xff\xff\xfe",    // Huge known size
+            void, // Segment ID bytes are only inside the Void payload
+        ] {
+            let webm = [header, tail].concat();
+            assert!(decode_webm(&STANDARD.encode(webm)).is_err());
+        }
+    }
+
+    #[test]
+    fn validates_and_writes_webm_to_an_absolute_video_path() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("recording.webm");
+        let content = decode_webm(&STANDARD.encode(TEST_WEBM)).unwrap();
+        write_video(&path, &content).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), TEST_WEBM);
+        assert!(write_video(Path::new("recording.webm"), &content).is_err());
+        assert!(write_video(&path.with_extension("mp4"), &content).is_err());
+        assert!(write_video(
+            &directory.path().join("..").join("recording.webm"),
+            &content
+        )
+        .is_err());
+        assert!(decode_webm("not base64!").is_err());
+        assert!(decode_webm(&STANDARD.encode(&TEST_WEBM[..12])).is_err());
+        assert!(decode_webm(
+            &STANDARD.encode(b"\x1A\x45\xDF\xA3\x87\x42\x82\x84mp4!\x18\x53\x80\x67\xff")
+        )
+        .is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_webm_destinations() {
+        let directory = tempdir().unwrap();
+        let target = directory.path().join("original.webm");
+        let link = directory.path().join("recording.webm");
+        fs::write(&target, b"original").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(write_video(&link, TEST_WEBM).is_err());
+        assert_eq!(fs::read(target).unwrap(), b"original");
+    }
 
     #[test]
     fn accepts_normal_relative_paths() {

@@ -44,6 +44,7 @@ pub fn run() {
             storage::save_workspace_data,
             storage::export_text_file,
             storage::export_png_file,
+            storage::save_video_file,
             storage::export_portfolio_bundle,
         ])
         .build(tauri::generate_context!())

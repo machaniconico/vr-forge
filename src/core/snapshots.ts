@@ -1,3 +1,4 @@
+import { MODEL_AUDIT_CATEGORY } from '../data/catalog'
 import { formatTimestamp } from './display'
 import type { Snapshot } from './portfolioBuilder'
 
@@ -6,6 +7,7 @@ export const sceneNames = new Map([
   ['coordinates', 'Coord / Quaternion'],
   ['locomotion', 'Locomotion'],
   ['gpu', 'GPU Profiler'],
+  [MODEL_AUDIT_CATEGORY, 'GLB / VRM 監査'],
 ])
 
 export const snapshotTitle = (shot: Snapshot) =>

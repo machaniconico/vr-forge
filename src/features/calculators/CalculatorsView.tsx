@@ -1,3 +1,4 @@
+import ProfilerLogCompare from './ProfilerLogCompare'
 import { HeadsetDetails } from './HeadsetDetails'
 import { LocalProjectAudit } from './LocalProjectAudit'
 import { errorMessage } from '@/core/display'
@@ -6,7 +7,7 @@ import { Save, Download } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, app, headset, toast, fail, digits } from '@/components/ui/common'
 import { OpticsCharts, FrameCharts, SavedBenchmarks } from './CalculatorCharts'
-import { CALCULATOR_PANELS } from '@/data/catalog'
+import { BENCHMARK_PANELS, CALCULATOR_PANELS, MODEL_AUDIT_CATEGORY, PROFILER_CATEGORY } from '@/data/catalog'
 import * as optics from '@/core/optics'
 import * as spatial from '@/core/spatialMath'
 import {
@@ -22,8 +23,9 @@ import {
 } from '@/core/comfort'
 import { exportTextFile, getPlatformCapabilities } from '@/lib/tauriBridge'
 import type { PresetValue } from '@/data/curriculum'
-const names = CALCULATOR_PANELS.map((panel) => panel.name)
-const ids: string[] = CALCULATOR_PANELS.map((panel) => panel.id)
+const panels = [...CALCULATOR_PANELS, ...BENCHMARK_PANELS]
+const names = panels.map(panel => panel.name)
+const ids: string[] = panels.map(panel => panel.id)
 const choiceLabels: Readonly<Record<string, string>> = {
   off: '無効', low: '弱', medium: '中', high: '強', quest: 'Quest', pcvr: 'PC VR', vrchat: 'VRChat',
   smooth: '連続', teleport: 'テレポート', 'room-scale': 'ルームスケール', snap: 'スナップ',
@@ -263,7 +265,9 @@ export default function CalculatorsView() {
   useEffect(() => app().remember({ calculatorsPanel: ids[index] }), [index])
   return (
     <Tabs names={names} index={index} change={setIndex}>
-      <Calculator key={id + index} index={index} preset={preset} />
+      {ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
+        <section className="panel scroll pad"><SavedBenchmarks category={MODEL_AUDIT_CATEGORY} /></section> :
+        <Calculator key={id + index} index={index} preset={preset} />}
     </Tabs>
   )
 }

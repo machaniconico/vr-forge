@@ -41,6 +41,7 @@ export async function capture(
     ctx.font = '500 12px "JetBrains Mono","IBM Plex Sans JP"'
     for (const corner of corners) {
       const items = group(rows, corner)
+      if (!items.length) continue
       const width =
         Math.ceil(
           Math.max(...items.map((r) => ctx.measureText([r.label, r.value, r.unit].join(' ')).width)),

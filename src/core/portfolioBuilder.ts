@@ -56,7 +56,7 @@ export interface Snapshot {
   includeOverlay: boolean
   alt: string
 }
-export type BenchmarkSource = 'simulation' | 'webgl' | 'engine-audit' | 'native'
+export type BenchmarkSource = 'simulation' | 'webgl' | 'engine-audit' | 'native' | 'model-audit' | 'profiler-log'
 
 export interface Benchmark {
   id: string

@@ -1,0 +1,208 @@
+import { useMemo, useRef, useState } from 'react'
+import { Check, Save, TriangleAlert } from 'lucide-react'
+import { FileDrop } from '@/components/ui/FileDrop'
+import { app, fail, toast } from '@/components/ui/common'
+import { errorMessage } from '@/core/display'
+import {
+  MAX_PROFILER_BYTES, compareProfilerLogs, parseProfilerLog, profilerSamples, type ProfilerLog, type summarizeFrameTimes,
+} from '@/core/profilerLogParser'
+import { SavedBenchmarks } from './CalculatorCharts'
+
+import { PROFILER_CATEGORY } from '@/data/catalog'
+type Side = 'before' | 'after'
+type Summary = ReturnType<typeof summarizeFrameTimes>
+const metricNames = { frame: 'フレーム時間', gpu: 'GPU 時間', cpu: 'CPU 時間', fps: 'FPS から換算' }
+const sides = { before: 'Before', after: 'After' }
+const fixed = (value: number) => value.toFixed(2)
+const signed = (value: number) => (value > 0 ? '+' : '') + fixed(value)
+
+function LogInput({ side, log, onLoad }: { side: Side; log?: ProfilerLog; onLoad: (log: ProfilerLog) => void }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  async function load(file?: File) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      if (file && !/\.(csv|tsv|txt|json)$/i.test(file.name)) throw new Error('CSV、TSV、TXT、JSON を選んでください。')
+      if (file && file.size > MAX_PROFILER_BYTES) throw new Error('ログは 32 MiB 以下にしてください。')
+      onLoad(file ? parseProfilerLog(await file.text(), file.name) :
+        parseProfilerLog(profilerSamples[side], 'Quest 3 模擬 OVR Metrics ' + sides[side] + '.csv'))
+    } catch (error) {
+      setError(errorMessage(error, 'ログを読み込めませんでした。'))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  return <section className="stack min-w-0">
+    <FileDrop label={sides[side]} hint="CSV / TSV / JSON をドロップ" accept=".csv,.tsv,.txt,.json" onFile={load} disabled={busy}>
+      <button type="button" className="min-h-11" aria-label={sides[side] + ' のサンプル読込'}
+        disabled={busy} onClick={() => void load()}>サンプル読込</button>
+    </FileDrop>
+    {busy && <p role="status">読み込み中</p>}
+    {error && <p role="alert" className="text-destructive row"><TriangleAlert />{error}</p>}
+    {log && <p className="wrap-anywhere text-sm text-muted-foreground">
+      {log.filename} · {metricNames[log.metric]} · {log.samplesMs.length.toLocaleString()} 件
+      {log.skippedRows > 0 && ' · 無効行 ' + log.skippedRows.toLocaleString() + ' 件'}
+    </p>}
+  </section>
+}
+
+function samplePoints(samples: readonly number[]) {
+  const step = Math.ceil(samples.length / 360)
+  const points: { index: number; ms: number }[] = []
+  for (let start = 0; start < samples.length; start += step) {
+    let min = start, max = start
+    for (let i = start + 1; i < Math.min(start + step, samples.length); i++) {
+      if (samples[i] < samples[min]) min = i
+      if (samples[i] > samples[max]) max = i
+    }
+    for (const index of min === max ? [min] : [Math.min(min, max), Math.max(min, max)]) {
+      points.push({ index, ms: samples[index] })
+    }
+  }
+  const last = samples.length - 1
+  if (points.at(-1)?.index !== last) points.push({ index: last, ms: samples[last] })
+  return points
+}
+
+function Timeline({ before, after, budget, max, hz }: {
+  before: ProfilerLog; after: ProfilerLog; budget: number; max: number; hz: number
+}) {
+  const [cursor, setCursor] = useState(0)
+  const series = useMemo(() => [samplePoints(before.samplesMs), samplePoints(after.samplesMs)], [before, after])
+  const length = Math.max(before.samplesMs.length, after.samplesMs.length)
+  const index = Math.min(cursor, length - 1)
+  const x = (index: number) => 48 + index / Math.max(1, length - 1) * 572
+  const y = (ms: number) => 204 - ms / (max * 1.14) * 188
+  const readings = [before.samplesMs[index], after.samplesMs[index]]
+  return <figure className="stack min-w-0">
+    <figcaption className="spread flex-wrap gap-2">
+      <h3>{before.metric === 'gpu' || before.metric === 'cpu' ? metricNames[before.metric] : 'フレームタイム'}推移</h3>
+      <span className="num text-sm text-muted-foreground">{hz} Hz · 予算 {fixed(budget)} ms</span>
+    </figcaption>
+    <p className="text-sm"><span>Before（破線）</span> / <span className="text-accent">After（実線）</span> / <span className="text-warning">● スパイク（予算の 1.25 倍超）</span></p>
+    <svg viewBox="0 0 640 236" className="w-full bg-surface-0 rounded-control" role="img"
+      aria-label="Before と After の計測値を記録順で重ねたグラフ"
+      onPointerMove={event => {
+        const bounds = event.currentTarget.getBoundingClientRect()
+        const localX = (event.clientX - bounds.left) / bounds.width * 640
+        setCursor(Math.max(0, Math.min(length - 1, Math.round((localX - 48) / 572 * (length - 1)))))
+      }}>
+      <path d="M48 16V204H620" stroke="var(--color-border-strong)" fill="none" />
+      <line x1="48" x2="620" y1={y(budget)} y2={y(budget)} stroke="var(--color-warning)" strokeDasharray="3 4" />
+      <g fill="var(--color-muted-foreground)" fontSize="13">
+        <text x="8" y="20">ms</text>
+        <text x="8" y={y(budget) + 4}>{fixed(budget)}</text>
+        <text x="44" y="225">1</text>
+        <text x="620" y="225" textAnchor="end">{length} サンプル</text>
+      </g>
+      {series.map((points, side) => <g key={side}>
+        <polyline points={points.map(point => x(point.index) + ',' + y(point.ms)).join(' ')} fill="none"
+          stroke={side ? 'var(--color-accent)' : 'var(--color-foreground)'} strokeDasharray={side ? undefined : '5 3'} strokeWidth="1.7" />
+        {points.filter(point => point.ms > budget * 1.25).map(point =>
+          <circle key={point.index} cx={x(point.index)} cy={y(point.ms)} r="2.3" fill="var(--color-warning)" />)}
+      </g>)}
+      <line x1={x(index)} x2={x(index)} y1="16" y2="204" stroke="var(--color-border-strong)" />
+    </svg>
+    <label className="field text-sm">
+      <span className="num">サンプル {index + 1} · Before {readings[0] === undefined ? 'データなし' : fixed(readings[0]) + ' ms'} · After {readings[1] === undefined ? 'データなし' : fixed(readings[1]) + ' ms'}</span>
+      <input type="range" min="0" max={length - 1} value={index} disabled={length === 1}
+        aria-label="確認するサンプル" onChange={event => setCursor(Number(event.target.value))} />
+    </label>
+  </figure>
+}
+
+const benchmarkMetrics = (stats: Summary) => ({
+  'フレーム間隔 平均 ms': stats.meanMs, 'フレーム間隔 P50 ms': stats.p50Ms,
+  'フレーム間隔 P95 ms': stats.p95Ms, 'フレーム間隔 P99 ms': stats.p99Ms, 'フレーム間隔 最大 ms': stats.maxMs,
+  '予算超過率 %': stats.missRatePct, 'スパイク数': stats.spikeCount, 'サンプル数': stats.count,
+})
+
+export default function ProfilerLogCompare() {
+  const [before, setBefore] = useState<ProfilerLog>()
+  const [after, setAfter] = useState<ProfilerLog>()
+  const [hz, setHz] = useState(90)
+  const [saving, setSaving] = useState(false)
+  const comparison = useMemo(() => before && after ? compareProfilerLogs(before, after, hz) : undefined, [before, after, hz])
+  async function save() {
+    if (!comparison?.comparable || !before || !after || saving) return
+    setSaving(true)
+    const metric = metricNames[before.metric]
+    const metrics = (summary: Summary) => {
+      const values = benchmarkMetrics(summary)
+      return before.metric === 'gpu' || before.metric === 'cpu'
+        ? Object.fromEntries(Object.entries(values).map(([label, value]) => [label.replace('フレーム間隔', metric), value]))
+        : values
+    }
+    const simulated = [before, after].some(log => log.filename.startsWith('Quest 3 模擬 OVR Metrics '))
+    try {
+      app().saveBenchmark({
+        id: crypto.randomUUID(), createdAt: new Date().toISOString(),
+        title: 'プロファイラ比較 / ' + after.filename,
+        category: PROFILER_CATEGORY, headsetId: app().selectedHeadsetId,
+        source: simulated ? 'simulation' : 'profiler-log',
+        inputs: { hz, before: before.filename, after: after.filename, beforeMetric: before.metric, afterMetric: after.metric },
+        beforeMetrics: metrics(comparison.before), afterMetrics: metrics(comparison.after),
+        notes: 'P95 が目標予算以内で合格。Before ' + (comparison.beforePass ? '合格' : '超過') +
+          ' → After ' + (comparison.afterPass ? '合格' : '超過') + '。' + (simulated ? '模擬ログを含みます。' : ''),
+      })
+      await app().savePersistence()
+      if (!app().persistenceError) toast('ベンチマークを保存しました', true)
+    } catch (error) { fail(error) } finally { setSaving(false) }
+  }
+  return <section className="panel scroll pad flex-1 min-h-0">
+    <div className="stack">
+      <div className="spread flex-wrap gap-2">
+        <h2>プロファイラ CSV 比較</h2>
+        <label className="row">目標リフレッシュレート
+          <select value={hz} onChange={event => setHz(Number(event.target.value))}>
+            <option value="90">90 Hz</option><option value="120">120 Hz</option>
+          </select>
+        </label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <LogInput side="before" log={before} onLoad={setBefore} />
+        <LogInput side="after" log={after} onLoad={setAfter} />
+      </div>
+      {comparison && before && after ? <>
+        {comparison.comparable ? <>
+          <Timeline before={before} after={after} budget={comparison.before.budgetMs}
+            hz={hz} max={Math.max(comparison.before.maxMs, comparison.after.maxMs, comparison.before.budgetMs)} />
+          <div className="row flex-wrap text-sm" aria-label="P95 の予算判定">
+            {(['before', 'after'] as const).map(side => {
+              const pass = side === 'before' ? comparison.beforePass : comparison.afterPass
+              const Icon = pass ? Check : TriangleAlert
+              return <span key={side} className={'row ' + (pass ? 'text-success' : 'text-warning')}>
+                <Icon aria-hidden="true" />{sides[side]} P95 {pass ? '合格' : '予算超過'}
+              </span>
+            })}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="num">
+              <thead><tr>{['指標', 'Before', 'After', '削減量'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>
+                {(['meanMs', 'p50Ms', 'p95Ms', 'p99Ms', 'maxMs'] as const).map((key, i) => <tr key={key}>
+                  <th scope="row">{['平均', 'P50', 'P95', 'P99', '最大'][i]} ms</th>
+                  <td>{fixed(comparison.before[key])}</td><td>{fixed(comparison.after[key])}</td>
+                  <td>{signed(comparison.reductions[key].ms)} ms ({signed(comparison.reductions[key].pct)}%)</td>
+                </tr>)}
+                <tr><th scope="row">予算超過率</th><td>{fixed(comparison.before.missRatePct)}%</td>
+                  <td>{fixed(comparison.after.missRatePct)}%</td><td>{signed(comparison.missRateReductionPctPoints)} pt</td></tr>
+                <tr><th scope="row">スパイク数</th><td>{comparison.before.spikeCount}</td><td>{comparison.after.spikeCount}</td>
+                  <td>{comparison.before.spikeCount - comparison.after.spikeCount}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <button type="button" className="primary self-start" disabled={saving} onClick={() => void save()}>
+            <Save />{saving ? '保存中' : 'Before/After をベンチマーク保存'}
+          </button>
+        </> : <p role="alert" className="row text-warning"><TriangleAlert />同じ種類の計測値を持つログを選んでください。</p>}
+      </> : <p className="text-muted-foreground">Before と After の両方を読み込むと比較できます。</p>}
+      <div className="min-w-0 overflow-x-auto"><SavedBenchmarks category={PROFILER_CATEGORY} /></div>
+    </div>
+  </section>
+}
