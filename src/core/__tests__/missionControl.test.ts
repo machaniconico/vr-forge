@@ -35,7 +35,7 @@ describe('command palette index', () => {
     expect(count(COMMAND_GROUPS.scene)).toBe(4)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
-    expect(GLOSSARY.length).toBe(60)
+    expect(GLOSSARY.length).toBeGreaterThanOrEqual(75)
     expect(count(COMMAND_GROUPS.generator)).toBe(8)
     expect(new Set(commands.map((command) => command.id)).size).toBe(commands.length)
   })

@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { initialWorkspaceTab, pushWorkspaceTab } from './workspaceRoute'
-import { HEADSETS, type HeadsetId, type HeadsetProfile } from '../core/headsets'
+import { CUSTOM_HEADSET, HEADSETS, type HeadsetId, type HeadsetProfile } from '../core/headsets'
 import type { Benchmark, PortfolioArtifact, PortfolioProfile, Snapshot } from '../core/portfolioBuilder'
 import type { DeepLink, WorkspaceTab } from '../data/curriculum'
-import { SAMPLE_ARTIFACT } from '../data/samplePortfolio'
+import { getSampleTemplate, SAMPLE_ARTIFACTS } from '../data/samplePortfolio'
 import { dictionary, normalizePortfolio, record, str, strings } from '../core/workspaceData'
 import { errorMessage } from '../core/display'
 import { GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '../core/generators'
@@ -16,6 +16,7 @@ interface WorkspaceData {
   selectedHeadsetId: HeadsetId
   customHeadset: HeadsetProfile | null
   completedLessonIds: string[]
+  completedProjectIds: string[]
   quizAnswers: Record<string, number>
   drillAnswers: Record<string, number>
   drillUserNotes: Record<string, string>
@@ -38,16 +39,20 @@ export interface StudioSession {
 }
 /** 直近に開いた場所。Dashboard のランチャーが使う */
 export interface RecentViews { calculatorsPanel?: string; labScene?: string; artifactId?: string }
+export type AcademyPanel = 'curriculum' | 'practice' | 'glossary' | 'projects'
 
 /** ここから下の session 系の値は永続化しない */
 interface SessionData {
   studio: StudioSession
+  academyPanel: AcademyPanel
   exportSelection: Record<string, boolean>
   recent: RecentViews
   dailyAnswer: { day: string; choice: number } | null
   heroPaused: boolean
   /** deepLink のたびに増える。同じワークスペース内の移動でも画面を作り直すため */
   navSeq: number
+  activeProjectId: string | null
+  activeProjectArtifactId: string | null
   unsaved: boolean
 }
 export interface AppState extends WorkspaceData, SessionData {
@@ -59,11 +64,15 @@ export interface AppState extends WorkspaceData, SessionData {
   persistenceStatus: 'idle' | 'loading' | 'ready' | 'error'
   persistenceError: string | null
   setActiveTab: (tab: WorkspaceTab) => void
+  setAcademyPanel: (panel: AcademyPanel) => void
   openDeepLink: (link: DeepLink) => void
   clearDeepLink: () => void
   selectHeadset: (id: HeadsetId) => void
   setCustomHeadset: (profile: HeadsetProfile | null) => void
   setLessonCompleted: (id: string, completed?: boolean) => void
+  setProjectCompleted: (id: string, completed: boolean) => void
+  setActiveProject: (id: string | null) => void
+  rememberProjectArtifact: (id: string) => void
   answerQuiz: (id: string, selectedIndex: number) => void
   answerDrill: (id: string, selectedIndex: number) => void
   setDrillUserNote: (id: string, note: string) => void
@@ -93,8 +102,8 @@ export interface AppState extends WorkspaceData, SessionData {
 }
 
 const defaultWorkspace: WorkspaceData = {
-  selectedHeadsetId: 'quest-3', customHeadset: null, completedLessonIds: [],
-  quizAnswers: {}, drillAnswers: {}, drillUserNotes: {}, artifacts: [structuredClone(SAMPLE_ARTIFACT)],
+  selectedHeadsetId: 'quest-3', customHeadset: null, completedLessonIds: [], completedProjectIds: [],
+  quizAnswers: {}, drillAnswers: {}, drillUserNotes: {}, artifacts: structuredClone([...SAMPLE_ARTIFACTS]),
   snapshots: [], benchmarks: [], aiConfig: { provider: 'LocalOpenAi', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
   profile: { name: '', targetRole: '', focus: '', bio: '', githubUrl: '', xUrl: '', zennUrl: '', setupSteps: '', knownLimitations: '' },
 }
@@ -104,15 +113,25 @@ const defaultStudio: StudioSession = {
   oscParameter: 'ForgeToggle', oscPort: '9000', listenPort: '9001', drafts: {},
 }
 
+function academyPanelFromLink(link: DeepLink): AcademyPanel {
+  if (link.targetTab === 'academy') {
+    const { panel } = link.presetParams
+    if (panel === 'projects' || panel === 'glossary') return panel
+    if (panel === 'drills' || panel === 'quizzes' || panel === 'profiles' || panel === 'code-challenges' || panel === 'whiteboard') return 'practice'
+  }
+  return 'curriculum'
+}
+
 /** Tool Studio 宛ての deepLink を編集中の状態へ反映する。下書きは残す */
 function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   if (link.targetTab !== 'studio') return studio
-  const { panel, generatorId, xriVariant } = link.presetParams
+  const { panel, generatorId, xriVariant, unrealTarget } = link.presetParams
   const generator = GENERATOR_IDS.find((id) => id === generatorId)
   return {
     ...studio,
+    ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
     tab: generator || panel === 'code' ? 1 : 0,
-    ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : 0 } : {}),
+    ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : xriVariant === 'comfort-vignette' ? 2 : 0 } : {}),
   }
 }
 
@@ -132,7 +151,7 @@ function readWorkspace(raw: unknown): WorkspaceData {
     artifacts: Array.isArray(data.artifacts) ? portfolio.artifacts : structuredClone(defaultWorkspace.artifacts),
     selectedHeadsetId: HEADSETS.find((h) => h.id === data.selectedHeadsetId)?.id ?? defaultWorkspace.selectedHeadsetId,
     customHeadset: Object.keys(custom).length ? {
-      id: 'custom', name: str(custom.name, 'Custom'),
+      ...CUSTOM_HEADSET, name: str(custom.name, 'Custom'),
       width: positive(custom.width) ? custom.width : 0, height: positive(custom.height) ? custom.height : 0,
       fovHorizontal: positive(custom.fovHorizontal) ? custom.fovHorizontal : 0,
       fovVertical: positive(custom.fovVertical) ? custom.fovVertical : 0,
@@ -141,6 +160,7 @@ function readWorkspace(raw: unknown): WorkspaceData {
       fovEstimated: custom.fovEstimated === true, resolutionEstimated: custom.resolutionEstimated === true,
     } : null,
     completedLessonIds: [...new Set(strings(data.completedLessonIds))],
+    completedProjectIds: [...new Set(strings(data.completedProjectIds))],
     quizAnswers: answers(data.quizAnswers), drillAnswers: answers(data.drillAnswers),
     drillUserNotes: dictionary(data.drillUserNotes, (v): v is string => typeof v === 'string'),
     aiConfig: {
@@ -176,16 +196,22 @@ export const useAppStore = create<AppState>((set, get) => {
 
   return {
     ...defaultWorkspace, activeTab: initialWorkspaceTab(), deepLinkPayload: null,
+    academyPanel: 'curriculum',
     oscLogs: [], oscListening: false, toastQueue: [], persistenceStatus: 'idle', persistenceError: null,
-    studio: defaultStudio, exportSelection: {}, recent: {}, dailyAnswer: null, heroPaused: false, navSeq: 0, unsaved: false,
+    studio: defaultStudio, exportSelection: {}, recent: {}, dailyAnswer: null, heroPaused: false, activeProjectId: null, activeProjectArtifactId: null, navSeq: 0, unsaved: false,
     setActiveTab: (activeTab) => {
       pushWorkspaceTab(activeTab)
-      set({ activeTab, deepLinkPayload: null })
+      set((state) => ({
+        activeTab, deepLinkPayload: null,
+        academyPanel: state.activeTab === activeTab ? state.academyPanel : 'curriculum',
+      }))
     },
+    setAcademyPanel: (academyPanel) => set({ academyPanel }),
     openDeepLink: (deepLinkPayload) => {
       pushWorkspaceTab(deepLinkPayload.targetTab)
       set((state) => ({
         activeTab: deepLinkPayload.targetTab, deepLinkPayload,
+        academyPanel: academyPanelFromLink(deepLinkPayload),
         navSeq: state.navSeq + 1, studio: studioFromLink(state.studio, deepLinkPayload),
       }))
     },
@@ -195,6 +221,16 @@ export const useAppStore = create<AppState>((set, get) => {
     setLessonCompleted: (id, completed = true) => edit((state) => ({
       completedLessonIds: completed ? [...new Set([...state.completedLessonIds, id])] : state.completedLessonIds.filter((item) => item !== id),
     })),
+    setProjectCompleted: (id, completed) => edit((state) => ({
+      completedProjectIds: completed ? [...new Set([...state.completedProjectIds, id])] : state.completedProjectIds.filter((item) => item !== id),
+    })),
+    setActiveProject: (activeProjectId) => set((state) => ({
+      activeProjectId,
+      activeProjectArtifactId: state.activeProjectId === activeProjectId ? state.activeProjectArtifactId : null,
+    })),
+    rememberProjectArtifact: (activeProjectArtifactId) => set((state) =>
+      state.activeProjectId ? { activeProjectArtifactId } : {}),
+
     answerQuiz: (id, selectedIndex) => edit((state) => ({ quizAnswers: { ...state.quizAnswers, [id]: selectedIndex } })),
     answerDrill: (id, selectedIndex) => edit((state) => ({ drillAnswers: { ...state.drillAnswers, [id]: selectedIndex } })),
     setDrillUserNote: (id, note) => edit((state) => ({ drillUserNotes: { ...state.drillUserNotes, [id]: note } })),
@@ -212,12 +248,14 @@ export const useAppStore = create<AppState>((set, get) => {
     saveSnapshot: (snapshot) => edit((state) => ({ snapshots: upsert(state.snapshots, snapshot) })),
     removeSnapshot: (id) => edit((state) => ({
       snapshots: state.snapshots.filter((item) => item.id !== id),
-      artifacts: state.artifacts.map((item) => ({ ...item, snapshotIds: item.snapshotIds.filter((itemId) => itemId !== id) })),
+      artifacts: state.artifacts.map((item) => getSampleTemplate(item)?.snapshotIds.includes(id) ? item :
+        { ...item, snapshotIds: item.snapshotIds.filter((itemId) => itemId !== id) }),
     })),
     saveBenchmark: (benchmark) => edit((state) => ({ benchmarks: upsert(state.benchmarks, benchmark) })),
     removeBenchmark: (id) => edit((state) => ({
       benchmarks: state.benchmarks.filter((item) => item.id !== id),
-      artifacts: state.artifacts.map((item) => ({ ...item, benchmarkIds: item.benchmarkIds.filter((itemId) => itemId !== id) })),
+      artifacts: state.artifacts.map((item) => getSampleTemplate(item)?.benchmarkIds.includes(id) ? item :
+        { ...item, benchmarkIds: item.benchmarkIds.filter((itemId) => itemId !== id) }),
     })),
     setOscListening: (oscListening) => set({ oscListening }),
     setStudio: (changes) => set((state) => ({ studio: { ...state.studio, ...changes } })),

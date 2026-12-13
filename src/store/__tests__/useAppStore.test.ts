@@ -128,7 +128,7 @@ it('resets even unreadable storage and cancels delayed saves before reloading', 
   s.setProfile({ name: 'temporary' })
   await s.resetWorkspace()
   expect(JSON.parse(storage.setItem.mock.calls.at(-1)![1])).toMatchObject({
-    profile: { name: '' }, artifacts: [{ isSample: true }], snapshots: [], completedLessonIds: [],
+    profile: { name: '' }, artifacts: Array.from({ length: 4 }, () => ({ isSample: true })), snapshots: [], completedLessonIds: [],
   })
 })
 
@@ -176,4 +176,49 @@ it('does not mark the workspace unsaved for a no-op edit', async () => {
   useAppStore.getState().selectHeadset(useAppStore.getState().selectedHeadsetId)
   useAppStore.getState().moveArtifact('missing', 1)
   expect(useAppStore.getState().unsaved).toBe(false)
+})
+
+it('persists project completion while keeping the cross-workspace return path and selected artifact session-only', async () => {
+  const storage = mockStorage(JSON.stringify({ completedProjectIds: ['tile-fog'], drillAnswers: { 'profile-fragment': 1 } }))
+  const { useAppStore } = await import('../useAppStore')
+  const app = useAppStore.getState()
+  const loading = app.loadPersistence()
+  app.setProjectCompleted('stable-two-hand', true)
+  await loading
+  expect(useAppStore.getState().completedProjectIds).toEqual(['tile-fog', 'stable-two-hand'])
+  app.setProjectCompleted('tile-fog', false)
+  app.setActiveProject('stable-two-hand')
+  app.rememberProjectArtifact('saved-work')
+  app.setActiveProject('stable-two-hand')
+  expect(useAppStore.getState().activeProjectArtifactId).toBe('saved-work')
+  app.setActiveProject('readable-ui')
+  expect(useAppStore.getState().activeProjectArtifactId).toBeNull()
+  app.setActiveTab('academy')
+  app.setAcademyPanel('projects')
+  await app.savePersistence()
+  const saved = JSON.parse(storage.setItem.mock.lastCall![1])
+  expect(saved).toMatchObject({ completedProjectIds: ['stable-two-hand'], drillAnswers: { 'profile-fragment': 1 } })
+  expect(saved).not.toHaveProperty('activeProjectId')
+  expect(saved).not.toHaveProperty('activeProjectArtifactId')
+  expect(saved).not.toHaveProperty('academyPanel')
+})
+
+it('keeps sample attachments when a saved snapshot or benchmark with the same ID is deleted', async () => {
+  const { SAMPLE_ARTIFACT } = await import('@/data/samplePortfolio')
+  const [snapshotId] = SAMPLE_ARTIFACT.snapshotIds
+  const [benchmarkId] = SAMPLE_ARTIFACT.benchmarkIds
+  const sample = { ...SAMPLE_ARTIFACT, reproduction: undefined }
+  const own = { ...sample, id: 'own', isSample: false }
+  mockStorage(JSON.stringify({ artifacts: [sample, own], snapshots: [{ id: snapshotId }], benchmarks: [{ id: benchmarkId }] }))
+  const { useAppStore } = await import('../useAppStore')
+  await useAppStore.getState().loadPersistence()
+
+  useAppStore.getState().removeSnapshot(snapshotId)
+  useAppStore.getState().removeBenchmark(benchmarkId)
+  const state = useAppStore.getState()
+  expect(state.snapshots).toEqual([])
+  expect(state.benchmarks).toEqual([])
+  expect(state.artifacts[0]).toMatchObject({ snapshotIds: sample.snapshotIds, benchmarkIds: sample.benchmarkIds })
+  expect(state.artifacts[1]).toMatchObject({ snapshotIds: [sample.snapshotIds[1]], benchmarkIds: [] })
+  await state.savePersistence()
 })

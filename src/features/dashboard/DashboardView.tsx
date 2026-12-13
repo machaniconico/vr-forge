@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { nextAction } from '@/core/nextAction'
 import { calculateReadiness, type SkillScore, type SubmissionCheck } from '@/core/readiness'
 import { workspaceName } from '@/data/catalog'
-import { LESSONS } from '@/data/curriculum'
+import { LESSON_INDEX as LESSONS } from '@/data/curriculumIndex'
 import { useAppStore } from '@/store/useAppStore'
 import { DailyChallengeCard } from './DailyChallengeCard'
 import { DashboardHero } from './DashboardHero'
@@ -101,6 +101,7 @@ export default function DashboardView() {
   const input = useAppStore(
     useShallow((s) => ({
       completedLessonIds: s.completedLessonIds,
+      completedProjectIds: s.completedProjectIds,
       quizAnswers: s.quizAnswers,
       drillAnswers: s.drillAnswers,
       artifacts: s.artifacts,

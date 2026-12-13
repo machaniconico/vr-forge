@@ -7,7 +7,7 @@ import { app, digits } from '@/components/ui/common'
 import type { SubmissionCheck } from '@/core/readiness'
 import { sceneNames } from '@/core/snapshots'
 import { CALCULATOR_PANELS, workspaceName } from '@/data/catalog'
-import { LESSONS, type DeepLink } from '@/data/curriculum'
+import { LESSON_INDEX as LESSONS, type DeepLink } from '@/data/curriculumIndex'
 import { useAppStore } from '@/store/useAppStore'
 
 interface Segment {

@@ -1,5 +1,5 @@
 import { CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
-import { LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculum'
+import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculumIndex'
 import { GLOSSARY } from '../data/glossary'
 import { GENERATOR_IDS } from './generators'
 import { sceneNames } from './snapshots'

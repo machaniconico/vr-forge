@@ -1,7 +1,8 @@
-import { LESSONS, type DeepLink } from '../data/curriculum'
+import { LESSON_INDEX as LESSONS, type DeepLink } from '../data/curriculumIndex'
+import { PROJECTS, projectLink } from '../data/projects'
 import { calculateReadiness, type ReadinessInput } from './readiness'
 
-export type NextActionKind = 'retry-save' | 'first-lesson' | 'lesson' | 'checklist' | 'export'
+export type NextActionKind = 'retry-save' | 'first-lesson' | 'lesson' | 'checklist' | 'project' | 'export'
 export interface NextAction {
   kind: NextActionKind
   title: string
@@ -12,11 +13,12 @@ export interface NextAction {
 }
 export interface NextActionInput extends ReadinessInput {
   persistenceError?: string | null
+  completedProjectIds?: readonly string[]
 }
 
 const lessonLink = (id: string): DeepLink => ({ targetTab: 'academy', presetParams: { lesson: id } })
 
-/** 保存エラー > 初回レッスン > 最弱トラックの未完了レッスン > 未完了の提出チェック > 提出出力 */
+/** 保存エラー > 初回レッスン > 最弱トラックの未完了レッスン > 初回実践課題 > 未完了の提出チェック > 提出出力 */
 export function nextAction(input: NextActionInput): NextAction {
   if (input.persistenceError) {
     return {
@@ -53,6 +55,18 @@ export function nextAction(input: NextActionInput): NextAction {
         actionLabel: '再開する',
         deepLink: lessonLink(lesson.id),
       }
+    }
+  }
+  const completedProjects = input.completedProjectIds
+  const project = completedProjects &&
+    PROJECTS.find((item) => !completedProjects.includes(item.id))
+  if (project && !completedProjects.length) {
+    return {
+      kind: 'project',
+      title: project.title,
+      reason: 'レッスンの知識を、計算・実験・提出資料で検証します。',
+      actionLabel: '実践課題を開く',
+      deepLink: projectLink(project.id),
     }
   }
   const pending = checklist.find((item) => !item.complete)

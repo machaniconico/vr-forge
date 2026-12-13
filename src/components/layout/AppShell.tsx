@@ -1,8 +1,9 @@
-import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search } from 'lucide-react'
+import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getHeadset, HEADSETS, type HeadsetId } from '@/core/headsets'
 import { WORKSPACES, workspaceName, type NavGroup } from '@/data/catalog'
+import { PROJECTS, projectLink } from '@/data/projects'
 import type { WorkspaceTab } from '@/data/curriculum'
 import { useAppStore } from '@/store/useAppStore'
 import { listenOscMessages } from '@/lib/tauriBridge'
@@ -75,7 +76,7 @@ function TopBar() {
           <select className="num" value={headsetId} onChange={(e) => selectHeadset(e.target.value as HeadsetId)}>
             {HEADSETS.map((h) => (
               <option key={h.id} value={h.id}>
-                {h.name}
+                {h.name}{'isEstimated' in h && h.isEstimated ? ' ［推定］' : ''}
               </option>
             ))}
           </select>
@@ -126,6 +127,23 @@ function StatusBar() {
   )
 }
 
+function ProjectReturn() {
+  const id = useAppStore((s) => s.activeProjectId)
+  const panel = useAppStore((s) => s.academyPanel)
+  const tab = useAppStore((s) => s.activeTab)
+  const project = PROJECTS.find((item) => item.id === id)
+  if (!project || tab === 'dashboard' || (tab === 'academy' && panel === 'projects')) return null
+  return (
+    <div className="row shrink-0 flex-wrap border-b px-4 py-1">
+      <button onClick={() => app().openDeepLink(projectLink(project.id))}>
+        <ArrowLeft aria-hidden /> 実践課題に戻る
+      </button>
+      <span className="text-muted-foreground">{project.title}</span>
+      <button className="ml-auto" onClick={() => app().setActiveProject(null)}>課題を閉じる</button>
+    </div>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const activeTab = useAppStore((s) => s.activeTab)
   const navSeq = useAppStore((s) => s.navSeq)
@@ -155,6 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Navigation />
         <div className="column flex-1">
           <TopBar />
+          <ProjectReturn />
           <main key={activeTab + ':' + navSeq} tabIndex={-1} className="workspace">
             {children}
           </main>

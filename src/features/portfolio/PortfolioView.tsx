@@ -20,6 +20,8 @@ import { calculateReadiness } from '@/core/readiness'
 import { exportPortfolio } from './exportPortfolio'
 import { orderedShots, preflightArtifact } from '@/core/portfolioEvidence'
 import { benchmarkSourceLabels } from '@/core/benchmarks'
+import { copySampleArtifact, getSampleTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
+import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
 import { CompareImages, FrameTimeEvidence } from './CaseEvidence'
 const profileFields = {
   name: '氏名 / ハンドル',
@@ -157,9 +159,11 @@ function Metrics({ item }: { item: PortfolioArtifact }) {
   )
 }
 function Editor({ item }: { item: PortfolioArtifact }) {
-  const snapshots = useAppStore((s) => s.snapshots),
-    benchmarks = useAppStore((s) => s.benchmarks),
+  const savedSnapshots = useAppStore((s) => s.snapshots),
+    savedBenchmarks = useAppStore((s) => s.benchmarks),
     saveArtifact = useAppStore((s) => s.saveArtifact)
+  const sample = getSampleTemplate(item)
+  const { snapshots, benchmarks, sampleSnapshots } = resolvePortfolioAttachments(item, { snapshots: savedSnapshots, benchmarks: savedBenchmarks })
   const [removeImage, setRemoveImage] = useState<string>()
   const fileInput = useRef<HTMLInputElement>(null)
   const [before, after] = orderedShots(item, snapshots).filter((shot) => shot.pngBase64)
@@ -219,6 +223,16 @@ function Editor({ item }: { item: PortfolioArtifact }) {
         <summary>作品情報</summary>
         {fields(metadata)}
       </details>
+      {sample && !!item.reproduction?.length && <details open>
+        <summary>サンプルの再現条件</summary>
+        <div className="reading stack py-3">
+          <p>{(item.tags ?? sample.tags).join(' / ')}</p>
+          <ol className="list-decimal ps-6">
+            {item.reproduction.map((step, index) => <li className="text-[16px] leading-[1.8]" key={index}>{step}</li>)}
+          </ol>
+          <button className="link self-start" onClick={() => app().openDeepLink(sample.labLink)}>3D Lab で関連実験を開く</button>
+        </div>
+      </details>}
       <details open>
         <summary>STAR</summary>
         {fields(star)}
@@ -279,7 +293,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
                 {a.pngBase64 && <img className="w-24" alt={a.alt} src={a.pngBase64} />}
                 <span className="num break-all">{snapshotTitle(a)}</span>
               </label>
-              {a.sceneId === 'external' && (
+              {a.sceneId === 'external' && !sampleSnapshots.includes(a) && (
                 <button className="destructive" onClick={() => setRemoveImage(a.id)}>
                   画像を削除
                 </button>
@@ -359,6 +373,9 @@ export default function PortfolioView() {
   const name = useRef<HTMLInputElement>(null)
   const item = s.artifacts.find((a) => a.id === id) ?? s.artifacts[0],
     idx = s.artifacts.indexOf(item)
+  const presentSamples = new Set(s.artifacts.map((work) => getSampleTemplate(work)?.id))
+  const missingSamples = SAMPLE_ARTIFACTS.filter((sample) => !presentSamples.has(sample.id))
+
   useEffect(() => {
     if (item) useAppStore.getState().remember({ artifactId: item.id })
   }, [item?.id])
@@ -368,10 +385,8 @@ export default function PortfolioView() {
     return {
       profile: s.profile,
       theme,
-      artifacts,
+      ...collectPortfolioExportAttachments(artifacts, s),
       skills: calculateReadiness(s).skills,
-      snapshots: s.snapshots.filter((a) => artifacts.some((x) => x.snapshotIds?.includes(a.id))),
-      benchmarks: s.benchmarks.filter((a) => artifacts.some((x) => x.benchmarkIds?.includes(a.id))),
     }
   }, [s.artifacts, s.exportSelection, s.profile, s.snapshots, s.benchmarks, s.completedLessonIds, s.quizAnswers, s.drillAnswers, theme])
   const preflight = input.artifacts.flatMap((artifact) => preflightArtifact(artifact, input.benchmarks)
@@ -498,6 +513,21 @@ export default function PortfolioView() {
                 </button>
               </div>
             ))}
+            {missingSamples.length > 0 && (
+              <details className="border-t px-2 py-1">
+                <summary>職種別の完成見本</summary>
+                {missingSamples.map((sample) => (
+                  <button className="list" key={sample.id} onClick={() => {
+                    const current = app().artifacts
+                    const existing = current.find((work) => getSampleTemplate(work)?.id === sample.id)
+                    const work = existing ?? copySampleArtifact(sample, current)
+                    if (!existing) s.saveArtifact(work)
+                    select(work.id)
+                    show(false)
+                  }}>{sample.title}</button>
+                ))}
+              </details>
+            )}
             {!s.artifacts.some((a) => !a.isSample) && (
               <div className="stack p-3 border-t">
                 {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (

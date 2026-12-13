@@ -1,4 +1,4 @@
-import { LESSONS, TRACKS, type DeepLink, type TrackId } from '../data/curriculum'
+import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type TrackId } from '../data/curriculumIndex'
 import { INTERVIEW_DRILLS, QUIZZES, type Question } from '../data/drills'
 import type { ReadinessInput } from './readiness'
 

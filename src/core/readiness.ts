@@ -1,5 +1,5 @@
 import { str, strings } from './workspaceData'
-import { LESSONS, TRACKS, type DeepLink, type TrackId } from '../data/curriculum'
+import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type TrackId } from '../data/curriculumIndex'
 import { INTERVIEW_DRILLS, QUIZZES } from '../data/drills'
 
 export interface ReadinessInput {

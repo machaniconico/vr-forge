@@ -26,7 +26,10 @@ export interface PortfolioArtifact {
   snapshotIds: string[]
   benchmarkIds: string[]
   isSample: boolean
+  sampleTemplateId?: string
   createdAt: string
+  tags?: readonly string[]
+  reproduction?: readonly string[]
 }
 
 export interface PortfolioProfile {
@@ -210,8 +213,9 @@ function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput, index:
   return `<article><h3>${h(artifact.title)}${artifact.isSample ? ' <small>サンプル</small>' : ''}</h3>
 <p>${h(artifact.category)} / ${h(artifact.targetHeadset)}</p><p>${h(artifact.summary)}</p>
 <dl class="case-context"><dt>設計意図</dt><dd>${h(artifact.designIntent)}</dd><dt>自作範囲</dt><dd>${h(artifact.selfMadeScope)}</dd>
-<dt>外部アセット</dt><dd>${h(artifact.externalAssets)}</dd>
-</dl><dl class="case-star">${star(artifact).map(([label, text]) => `<dt>${label}</dt><dd>${h(text)}</dd>`).join('')}</dl>
+<dt>外部アセット</dt><dd>${h(artifact.externalAssets)}</dd>${artifact.tags?.length ? `<dt>技術タグ</dt><dd>${h(artifact.tags.join("、"))}</dd>` : ""}
+</dl>${artifact.reproduction?.length ? `<h4>再現条件</h4><ol>${artifact.reproduction.map((step) => `<li>${h(step)}</li>`).join('')}</ol>` : ''}
+<dl class="case-star">${star(artifact).map(([label, text]) => `<dt>${label}</dt><dd>${h(text)}</dd>`).join('')}</dl>
 <div class="case-evidence">${frameTimeHtml(artifact.beforeMetrics, artifact.afterMetrics)}${metricsHtml(artifact.beforeMetrics, artifact.afterMetrics)}${reports.join('')}${comparison}${assets.join('')}</div>
 ${demo ? `<p><a href="${h(demo)}">デモ動画</a></p>` : ''}
 ${artifact.code ? `<h4>コード <small>${h(artifact.language)}</small></h4><pre><code>${h(artifact.code)}</code></pre>` : ''}</article>`
@@ -278,6 +282,8 @@ function artifactSummary(artifact: PortfolioArtifact) {
   const lines = [`## ${md(artifact.title)}${artifact.isSample ? ' (サンプル)' : ''}`, '',
     `- 対応機種　${md(artifact.targetHeadset)}`, `- 概要　${md(artifact.summary)}`, `- 設計意図　${md(artifact.designIntent)}`,
     `- 自作範囲　${md(artifact.selfMadeScope)}`, `- 外部アセット　${md(artifact.externalAssets)}`]
+  if (artifact.tags?.length) lines.push(`- 技術タグ　${md(artifact.tags.join('、'))}`)
+  if (artifact.reproduction?.length) lines.push('', '### 再現条件', '', ...artifact.reproduction.map((step, i) => `${i + 1}. ${md(step)}`))
   const demo = safeUrl(artifact.demoVideoUrl)
   if (demo) lines.push(`- デモ動画　<${demo}>`)
   return lines.join('\n')
@@ -324,7 +330,10 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
   const reports = (input.benchmarks ?? []).map((result) => {
     const path = `reports/${uniqueStem(result.id, 'benchmark', usedReports)}.md`
     const report = `# ${md(result.title)}\n\n${md(result.headsetId)} / ${md(result.createdAt)} / ${sourceLabel(result)}\n\n${md(result.notes)}\n\n${metricsMd(result.beforeMetrics, result.afterMetrics)}\n`
-    return { id: result.id, file: textFile(path, report) }
+    const data = result.source === 'simulation' && result.inputs?.sample === true
+      ? textFile(path.replace(/\.md$/, '.json'), JSON.stringify(result, null, 2) + '\n')
+      : undefined
+    return { id: result.id, file: textFile(path, report), data }
   })
   const artifacts: BundleFile[] = []
   const artifactSections = input.artifacts.map((artifact) => {
@@ -332,8 +341,14 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
     const extension = Object.hasOwn(extensions, artifact.language.toLowerCase()) ? extensions[artifact.language.toLowerCase()] : 'txt'
     const codePath = `artifacts/${id}.${extension}`
     const reportPath = `reports/${uniqueStem(`artifact-${id}`, 'artifact', usedReports)}.md`
-    const assetLinks = assets.filter((asset) => artifact.snapshotIds.includes(asset.id)).map(({ file }) => `- [撮影画像](../${file.relativePath})`)
-    const reportLinks = reports.filter((report) => artifact.benchmarkIds.includes(report.id)).map(({ file }) => `- [ベンチマーク](../${file.relativePath})`)
+    const assetLinks = artifact.snapshotIds.flatMap((id) => {
+      const asset = assets.find((asset) => asset.id === id)
+      return asset ? [`- [添付画像](../${asset.file.relativePath})`] : []
+    })
+    const reportLinks = reports.filter((report) => artifact.benchmarkIds.includes(report.id)).flatMap(({ file, data }) => [
+      `- [ベンチマーク](../${file.relativePath})`,
+      ...(data ? [`- [模擬ベンチマーク JSON](../${data.relativePath})`] : []),
+    ])
     if (artifact.code) artifacts.push(textFile(codePath, artifact.code))
     artifacts.push(textFile(reportPath, [
       renderInterview({ ...input, artifacts: [artifact] }),
@@ -353,5 +368,5 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
     '## スキルマトリクス', '', '| トラック | スコア / 100 |', '| --- | ---: |',
     ...skillRows(input).map(({ label, score }) => `| ${label} | ${score} |`), '', ...artifactSections, '',
   ].join('\n')
-  return [textFile('README.md', readme), textFile('index.html', renderHtml(input)), ...artifacts, ...reports.map((item) => item.file), ...assets.map((item) => item.file)]
+  return [textFile('README.md', readme), textFile('index.html', renderHtml(input)), ...artifacts, ...reports.flatMap(({ file, data }) => data ? [file, data] : [file]), ...assets.map((item) => item.file)]
 }

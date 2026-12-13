@@ -18,7 +18,7 @@ export function OpticsCharts({ horizontal, separation, selected }: {
 }) {
   const fov = binocularField(horizontal, separation)
   const custom = useAppStore((s) => s.customHeadset)
-  const profiles = HEADSETS.map((h) => h.id === selected.id ? selected : h.id === 'custom' && custom ? custom : h)
+  const profiles: readonly HeadsetProfile[] = HEADSETS.map((h) => h.id === selected.id ? selected : h.id === 'custom' && custom ? custom : h)
   const rows = profiles.map((h) => ({
     ...h, ppd: h.width && h.height && h.fovHorizontal && h.fovVertical
       ? calculatePpd(h.width, h.height, h.fovHorizontal, h.fovVertical).average : 0,
@@ -47,7 +47,7 @@ export function OpticsCharts({ horizontal, separation, selected }: {
         <table className="num headset-chart">
           <thead><tr><th scope="col">機種</th><th scope="col">平均 PPD</th><th scope="col">片眼解像度</th></tr></thead>
           <tbody>{rows.map((h) => <tr key={h.id} className={h.id === selected.id ? 'headset-current' : ''}>
-            <th scope="row">{h.name}</th>
+            <th scope="row">{h.name}{h.isEstimated && <small className="ml-1 text-warning">推定</small>}</th>
             <td>{h.ppd ? <><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width={h.ppd / maxPpd * 100} height="6" className="chart-bar" /></svg>{h.ppd.toFixed(2)}</> : '未設定'}</td>
             <td>{h.pixels ? <><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width={h.pixels / maxPixels * 100} height="6" className="chart-budget" /></svg>{h.width} × {h.height}</> : '未設定'}</td>
           </tr>)}</tbody>

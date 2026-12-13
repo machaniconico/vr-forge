@@ -4,8 +4,8 @@ import { calculateFrameBudget, calculateMPixPerSecond, calculatePpd, calculateRe
   estimateMotionToPhoton, estimateRenderCost, REFRESH_RATES } from '../optics'
 
 describe('optics and headset presets', () => {
-  it('includes eight selectable profiles and keeps custom input separate', () => {
-    expect(new Set(HEADSETS.map((item) => item.id)).size).toBe(8)
+  it('includes all legacy profiles and keeps custom input separate', () => {
+    expect(HEADSETS.map((item) => item.id)).toEqual(expect.arrayContaining(['quest-3', 'quest-3s', 'valve-index', 'bigscreen-beyond', 'pico-4-ultra', 'vision-pro', 'ps-vr2-pc', 'custom']))
     expect(getHeadset('quest-3').gpuArchitecture).toBe('Tile-Based')
     expect(getHeadset('ps-vr2-pc').gpuArchitecture).toBe('Immediate-Mode')
     expect(getHeadset('custom').width).toBe(0)

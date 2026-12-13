@@ -79,3 +79,11 @@ describe('nextAction', () => {
     })
   })
 })
+
+it('opens the first practical project from the dashboard after the last lesson', () => {
+  expect(nextAction({ ...studied, completedProjectIds: [] })).toMatchObject({
+    kind: 'project',
+    deepLink: { targetTab: 'academy', presetParams: { panel: 'projects', project: 'readable-ui' } },
+  })
+  expect(nextAction({ ...studied, completedProjectIds: ['readable-ui'] }).kind).toBe('checklist')
+})

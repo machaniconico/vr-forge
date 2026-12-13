@@ -76,7 +76,7 @@ export default function App() {
 
 function Workspace() {
   useEffect(() => listenWorkspaceHistory((activeTab) => {
-    if (useAppStore.getState().activeTab !== activeTab) useAppStore.setState({ activeTab, deepLinkPayload: null })
+    if (useAppStore.getState().activeTab !== activeTab) useAppStore.setState({ activeTab, deepLinkPayload: null, academyPanel: 'curriculum' })
   }), [])
   const View = views[useAppStore((s) => s.activeTab)]
   return (

@@ -329,6 +329,7 @@ function Code() {
       starApproach: idea,
     })
     app().saveArtifact(work)
+    app().rememberProjectArtifact(work.id)
     close()
     setProblem('')
     setIdea('')

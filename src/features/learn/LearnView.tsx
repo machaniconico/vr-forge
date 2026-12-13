@@ -1,20 +1,17 @@
-import { useRef, useState } from 'react'
-import { ArrowRight, CheckCircle, XCircle, Bot, Check } from 'lucide-react'
-import { LESSONS, TRACKS, type TrackId, type DeepLink } from '@/data/curriculum'
-import { workspaceName } from '@/data/catalog'
-import { QUIZZES, INTERVIEW_DRILLS } from '@/data/drills'
-import { searchGlossary } from '@/data/glossary'
-import { useAppStore } from '@/store/useAppStore'
+import { useEffect, useRef, useState } from 'react'
+import { CheckCircle, XCircle, Bot, Check } from 'lucide-react'
+import { LESSONS, TRACKS, type TrackId } from '@/data/curriculum'
+import { QUIZZES, INTERVIEW_DRILLS, PROFILE_CASES, CODE_CHALLENGES } from '@/data/drills'
+import { GLOSSARY, searchGlossary } from '@/data/glossary'
+import { useAppStore, type AcademyPanel } from '@/store/useAppStore'
 import { app, Tabs, useKey, hub, digits } from '@/components/ui/common'
 import { EmptyState } from '@/components/ui/EmptyState'
-function Link({ link }: { link: DeepLink }) {
-  return (
-    <button className="link" onClick={() => app().openDeepLink(link)}>
-      {digits(workspaceName(link.targetTab))} を開く
-      <ArrowRight />
-    </button>
-  )
-}
+import { AcademyLink } from './AcademyLink'
+import { LessonArticle } from './LessonArticle'
+import { PracticalExercise, WhiteboardExercise } from './PracticalDrills'
+import { ProjectView } from './ProjectView'
+import './academy.css'
+
 function Curriculum() {
   const done = useAppStore((s) => s.completedLessonIds)
   const [lesson, choose] = useState(
@@ -22,8 +19,8 @@ function Curriculum() {
   )
   const complete = done.includes(lesson.id)
   return (
-    <div className="split" style={{ gridTemplateColumns: '260px 1fr' }}>
-      <div className="panel scroll p-2">
+    <div className="academy-layout">
+      <aside className="panel scroll p-2" aria-label="レッスン一覧">
         {TRACKS.map((t) => {
           const items = LESSONS.filter((l) => l.trackId === t.id)
           return (
@@ -48,25 +45,9 @@ function Curriculum() {
             </details>
           )
         })}
-      </div>
-      <div className="scroll panel pad">
-        <article className="reading max-w-[40em] mx-auto stack py-5" key={lesson.id}>
-          <h2 className="!text-[24px]">{digits(lesson.title)}</h2>
-          <p>{digits(lesson.body)}</p>
-          <h2 className="pt-4 border-t">{digits(lesson.objective)}</h2>
-          <p>{digits(lesson.exercise)}</p>
-          <div className="spread">
-            <Link link={lesson.deepLink} />
-            <button
-              className={complete ? 'text-success' : 'primary'}
-              aria-pressed={complete}
-              onClick={() => app().setLessonCompleted(lesson.id, !complete)}
-            >
-              <CheckCircle />
-              {complete ? '完了済み' : '完了にする'}
-            </button>
-          </div>
-        </article>
+      </aside>
+      <div className="scroll panel" key={lesson.id}>
+        <LessonArticle lesson={lesson} complete={complete} />
       </div>
     </div>
   )
@@ -185,7 +166,7 @@ function Exercise({ interview }: { interview: boolean }) {
             </dl>
           )}
           <div className="spread">
-            <Link link={q.deepLink} />
+            <AcademyLink link={q.deepLink} />
             <button className="primary" onClick={() => next((index + 1) % items.length)}>
               次へ (N)
             </button>
@@ -200,88 +181,123 @@ function Exercise({ interview }: { interview: boolean }) {
   )
 }
 function Practice() {
-  const [interview, change] = useState(app().deepLinkPayload?.presetParams.panel === 'drills')
+  const panels = ['quizzes', 'drills', 'profiles', 'code-challenges', 'whiteboard']
+  const [mode, change] = useState(() => Math.max(0, panels.indexOf(String(app().deepLinkPayload?.presetParams.panel))))
   return (
-    <section className="scroll panel pad">
-      <div className="stack mx-auto max-w-[46em]">
-        <div className="row">
-          {['基礎クイズ', '面接シナリオ'].map((title, i) => (
-            <button key={title} aria-pressed={!!i === interview} onClick={() => change(!!i)}>
-              {title}
-              <span className="num">{i ? INTERVIEW_DRILLS.length : QUIZZES.length}</span>
-            </button>
-          ))}
-        </div>
-        <Exercise key={String(interview)} interview={interview} />
-      </div>
-    </section>
-  )
-}
-function Glossary() {
-  const [query, set] = useState(() => String(app().deepLinkPayload?.presetParams.term ?? '')),
-    [category, change] = useState<TrackId>(),
-    ref = useRef<HTMLInputElement>(null)
-  useKey((e) => {
-    if (e.key === '/' && e.target !== ref.current) {
-      e.preventDefault()
-      ref.current?.focus()
-    }
-  })
-  const entries = searchGlossary(query, category)
-  return (
-    <div className="stack flex-1">
-      <div className="row">
-        <label>
-          用語検索
-          <input ref={ref} type="search" value={query} onChange={(e) => set(e.target.value)} />
-          <kbd>/</kbd>
-        </label>
-        <select
-          aria-label="カテゴリ"
-          value={category ?? ''}
-          onChange={(e) => change((e.target.value as TrackId) || undefined)}
-        >
-          <option value="">全カテゴリ</option>
-          {TRACKS.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.shortTitle}
-            </option>
-          ))}
-        </select>
-        <span className="num">{entries.length} 件</span>
-      </div>
-      <div className="panel scroll pad">
-        {entries.length ? (
-          <dl>
-            {entries.map((t) => (
-              <div className="grid grid-cols-[190px_1fr] gap-4 py-3 border-b" key={t.term}>
-                <dt>{digits(t.term)}</dt>
-                <dd>{digits(t.definition)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <EmptyState
-            message={'「' + query + '」に一致する用語はありません'}
-            label="絞り込みを解除"
-            action={() => {
-              set('')
-              change(undefined)
-            }}
-          />
-        )}
-      </div>
+    <div className="academy-practice column flex-1">
+      <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (6)', 'バグ修正 (6)', 'ホワイトボード (6)']}
+        index={mode} change={change}>
+        <section className="panel scroll" key={mode}>
+          {mode < 2 && <div className="reading academy-article"><Exercise interview={mode === 1} /></div>}
+          {mode === 2 && <PracticalExercise items={PROFILE_CASES} />}
+          {mode === 3 && <PracticalExercise items={CODE_CHALLENGES} />}
+          {mode === 4 && <WhiteboardExercise />}
+        </section>
+      </Tabs>
     </div>
   )
 }
-export default function LearnView() {
-  const [index, set] = useState(() => {
-    const panel = app().deepLinkPayload?.presetParams.panel
-    return panel === 'drills' || panel === 'quizzes' ? 1 : panel === 'glossary' ? 2 : 0
+
+const glossaryById = new Map(GLOSSARY.map((entry) => [entry.id, entry]))
+
+function Glossary() {
+  const initial = String(app().deepLinkPayload?.presetParams.term ?? '')
+  const [query, set] = useState(glossaryById.has(initial) ? '' : initial)
+  const [category, change] = useState<TrackId>()
+  const [id, select] = useState(initial)
+  const input = useRef<HTMLInputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const moveFocus = useRef(false)
+  const results = useRef<HTMLDivElement>(null)
+
+  useKey((e) => {
+    if (e.key === '/' && !(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]'))) {
+      e.preventDefault()
+      input.current?.focus()
+    }
   })
+
+  const entries = searchGlossary(query, category)
+  const current = entries.find((entry) => entry.id === id) ?? entries[0]
+  useEffect(() => {
+    if (!moveFocus.current) return
+    moveFocus.current = false
+    heading.current?.focus()
+    results.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [current?.id])
+
+  const hop = (relatedId: string) => {
+    if (relatedId === current?.id) return
+    moveFocus.current = true
+    set('')
+    change(undefined)
+    select(relatedId)
+  }
+
   return (
-    <Tabs names={['カリキュラム', '演習＆技術面接', '用語集']} index={index} change={set}>
-      {index === 0 ? <Curriculum /> : index === 1 ? <Practice /> : <Glossary />}
-    </Tabs>
+    <div className="academy-layout">
+      <aside className="panel column min-h-0 p-2" aria-label="用語の検索と絞り込み">
+        <div className="stack px-2 py-2">
+          <label className="field">用語検索 <input ref={input} type="search" value={query} onChange={(e) => set(e.target.value)} /></label>
+          <label className="field">カテゴリ
+            <select value={category ?? ''} onChange={(e) => change((e.target.value as TrackId) || undefined)}>
+              <option value="">全カテゴリ</option>
+              {TRACKS.map((track) => <option key={track.id} value={track.id}>{track.shortTitle}</option>)}
+            </select>
+          </label>
+          <span className="num" role="status">{entries.length} 件</span>
+        </div>
+        <div className="scroll min-h-0" ref={results}>
+          {entries.map((entry) => (
+            <button className="list" key={entry.id} aria-current={current?.id === entry.id} onClick={() => {
+              if (current?.id === entry.id) heading.current?.focus()
+              else { moveFocus.current = true; select(entry.id) }
+            }}>{entry.term}</button>
+          ))}
+        </div>
+      </aside>
+      <section className="panel scroll" aria-label="用語の詳細" key={current?.id ?? 'empty'}>
+        {current ? (
+          <article className="reading academy-article">
+            <h2 className="academy-title" ref={heading} tabIndex={-1}>{current.term}</h2>
+            {current.aliases && <small className="text-muted-foreground">{current.aliases}</small>}
+            <p>{digits(current.definition)}</p>
+            <section className="academy-section">
+              <h3>現場で問題になる理由</h3>
+              <p>{digits(current.whyItMatters)}</p>
+              <div className="row flex-wrap">
+                <AcademyLink link={current.deepLink} />
+                {current.sourceUrl && <a href={current.sourceUrl} target="_blank" rel="noreferrer">一次資料</a>}
+              </div>
+            </section>
+            <section className="academy-section">
+              <h3>関連用語</h3>
+              <div className="row flex-wrap">
+                {current.relatedIds.map((relatedId) => (
+                  <button key={relatedId} onClick={() => hop(relatedId)}>{glossaryById.get(relatedId)?.term}</button>
+                ))}
+              </div>
+            </section>
+          </article>
+        ) : (
+          <EmptyState message={`「${query}」に一致する用語はありません`} label="絞り込みを解除"
+            action={() => { set(''); change(undefined); input.current?.focus() }} />
+        )}
+      </section>
+    </div>
+  )
+}
+
+const panels: AcademyPanel[] = ['curriculum', 'practice', 'glossary', 'projects']
+
+export default function LearnView() {
+  const panel = useAppStore((s) => s.academyPanel)
+  const setPanel = useAppStore((s) => s.setAcademyPanel)
+  return (
+    <div className="academy column flex-1">
+      <Tabs names={['カリキュラム', '演習＆技術面接', '用語集', '実践課題']} index={panels.indexOf(panel)} change={(index) => setPanel(panels[index])}>
+        {panel === 'curriculum' ? <Curriculum /> : panel === 'practice' ? <Practice /> : panel === 'glossary' ? <Glossary /> : <ProjectView />}
+      </Tabs>
+    </div>
   )
 }

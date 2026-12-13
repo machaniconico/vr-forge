@@ -1,3 +1,4 @@
+import { HeadsetDetails } from './HeadsetDetails'
 import { errorMessage } from '@/core/display'
 import { useState, useEffect, useRef } from 'react'
 import { Save, Download } from 'lucide-react'
@@ -336,6 +337,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
       <div className="panel scroll pad">
         <div className="stack">
           <h2>{digits(h.name)}</h2>
+          {index === 0 && <HeadsetDetails headset={h} />}
           {index === 1 && (
             <>
               <label className="field">

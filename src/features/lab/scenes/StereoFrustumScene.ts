@@ -34,7 +34,7 @@ export const stereo: LabScene = {
     ['ipdMm', 'IPD', 64, 50, 80, 0.5, 'mm'],
     ['distanceM', '輻輳面', 1.5, 0.2, 5, 0.1, 'm'],
     ['horizontal', '水平 FOV', h.fovHorizontal || 104, 30, 150, 1, 'deg'],
-    ['vertical', '垂直 FOV', h.fovVertical || 96, 30, 150, 1, 'deg'],
+    ['vertical', '垂直 FOV', h.fovVertical || 96, 10, 150, 1, 'deg'],
     ['offset', '左右非対称オフセット', 0, -15, 15, 1, 'deg'],
     ['near', '近クリップ', 0.15, 0.01, 0.9, 0.01, 'm'],
     ['far', '遠クリップ', 2.5, 1, 6, 0.1, 'm'],

@@ -30,8 +30,12 @@ export function highlightTokens(code: string, language: string) {
   return pieces
 }
 
-export function CodeHighlight({ code, language }: { code: string; language: string }) {
-  return <pre className="code-highlight num" tabIndex={0} aria-label="シンタックス付きコードプレビュー"><code>
+export function CodeHighlight({ code, language, label = 'シンタックス付きコードプレビュー' }: {
+  code: string
+  language: string
+  label?: string
+}) {
+  return <pre className="code-highlight num" tabIndex={0} aria-label={label}><code>
     {highlightTokens(code, language).map(({ text, kind }, i) => kind ? <span key={i} className={'syntax-' + kind}>{text}</span> : text)}
   </code></pre>
 }

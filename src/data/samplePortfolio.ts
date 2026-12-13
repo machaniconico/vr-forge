@@ -1,26 +1,137 @@
-import { generateCode } from '../core/generators'
-import type { PortfolioArtifact } from '../core/portfolioBuilder'
+import { assetAudit, fogShader, oscBus, twoHandPose } from './sampleCode'
+import type { Benchmark, PortfolioArtifact } from '../core/portfolioBuilder'
+import type { HeadsetId } from '../core/headsets'
+import type { DeepLink } from './curriculum'
 
-export const SAMPLE_ARTIFACT: PortfolioArtifact = {
-  id: 'sample-urp-stereo',
-  title: 'Quest 3 向け URP 両眼シェーダー最適化',
-  category: 'graphics',
-  targetHeadset: 'Quest 3',
-  summary: '透過を減らし、Single-Pass Instanced に対応させる提出例。数値は説明用のサンプル。',
-  designIntent: '両眼に同じ材質が見える状態を維持しながら 72 Hz の描画余裕を確保する。',
-  selfMadeScope: 'URP シェーダー、テストシーンの構成、A/B 計測手順。',
-  externalAssets: 'Unity URP パッケージと標準プリミティブ。外部アート素材なし。',
-  beforeMetrics: { 'GPU p95 (ms)': 14.2, 'Draw calls': 168 },
-  afterMetrics: { 'GPU p95 (ms)': 10.8, 'Draw calls': 115 },
-  starProblem: '透過が重なる領域で GPU p95 が 72 Hz の予算を超過した。',
-  starApproach: '固定経路で計測し、オーバードローを削減した上で左右眼の表示を照合した。',
-  starResult: '例では GPU p95 が 14.2 ms から 10.8 ms に減少。実測値と測定ログは応募時に差し替える。',
-  starLearning: '画面占有率を統制した比較で、提出負荷とシェーディング負荷を個別に評価する。',
-  code: generateCode('urp-vr-shader')[0].content,
-  language: 'shader',
-  demoVideoUrl: '',
-  snapshotIds: [],
-  benchmarkIds: [],
-  isSample: true,
-  createdAt: '2026-01-01T00:00:00.000Z',
+export interface SampleArtifact extends PortfolioArtifact {
+  tags: readonly string[]
+  reproduction: readonly string[]
+  labLink: DeepLink
+  metrics: readonly { label: string; before: number; after: number }[]
 }
+
+type SampleInput = Omit<SampleArtifact, 'createdAt' | 'beforeMetrics' | 'afterMetrics' | 'sampleTemplateId' |
+  'demoVideoUrl' | 'snapshotIds' | 'benchmarkIds' | 'isSample' | 'metrics'>
+
+const createdAt = '2026-01-01T00:00:00.000Z'
+
+function sample(input: SampleInput, metrics: SampleArtifact['metrics']): SampleArtifact {
+  return {
+    ...input, metrics, sampleTemplateId: input.id,
+    beforeMetrics: Object.fromEntries(metrics.map(({ label, before }) => [label, before])),
+    afterMetrics: Object.fromEntries(metrics.map(({ label, after }) => [label, after])),
+    demoVideoUrl: '', snapshotIds: [input.id + '-before', input.id + '-after'], benchmarkIds: [input.id + '-benchmark'], isSample: true, createdAt,
+  }
+}
+
+export const SAMPLE_ARTIFACTS: readonly SampleArtifact[] = [
+  sample({
+    id: 'sample-urp-stereo', title: '[Graphics / Unity URP] Quest 3 海面と透過フォグの両眼最適化',
+    category: 'graphics', targetHeadset: 'Quest 3',
+    tags: ['Unity 6', 'URP', 'Single-Pass Instanced', 'MSAA', 'Render Graph'],
+    summary: '同じ海岸経路で両眼の水面と霧を維持し、提出とピクセル負荷を分けて改善したケーススタディ。',
+    designIntent: '90 Hz でコンポジタの余裕を残しつつ、片眼の欠けと霧の境界のちらつきを防ぐ。',
+    selfMadeScope: '海面シェーダーのステレオ対応、距離霧の再構成、レンダーパス調査、計測ハーネスと両眼差分図。',
+    externalAssets: 'Unity URP と標準プリミティブ。空と海面の素材は手続き生成。',
+    starProblem: '海面と透明霧の重なりで GPU p95 が 14.2 ms。11.11 ms の表示周期を超え、追加パスでは右眼に左眼の輪郭が出た。目標は同じ経路で GPU p95 9.5 ms 以下。',
+    starApproach: '眼 ID を頂点から伝え、XR テクスチャ配列を正しいスライスで読む。霧を不透明材質内で評価し、MSAA カラーの中間コピーを除去。画素と提出の変更は個別に検証した。',
+    starResult: '模擬ベンチマークで GPU p95 は 14.2 → 8.9 ms（37.3% 減）、描画提出は 168 → 115。霧の色差は左右眼を別々に確認した。',
+    starLearning: 'SPI の提出効果だけでは透過によるシェーディングは減らない。透明面削減と store/resolve の除去を別のキャプチャで説明する。',
+    reproduction: [
+      'Unity 6 / URP / OpenXR、Quest 3 / 90 Hz / Vulkan。描画倍率 1.0 と MSAA 4x を固定。',
+      '10 分ウォームアップ後、同じ 120 秒の海岸経路を A/B 各 3 回。スプレーを含む近距離の左右眼を撮影。',
+      '3D Lab では overdraw 4 → 1 を比較して傾向を再現。本作の数値は教材用の模擬記録。',
+    ],
+    labLink: { targetTab: 'lab', presetParams: { sceneId: 'gpu', overdraw: 4, hz: 90, auto: false } },
+    code: fogShader, language: 'shader',
+  }, [{ label: 'GPU p95 (ms)', before: 14.2, after: 8.9 }, { label: 'Draw calls', before: 168, after: 115 }]),
+  sample({
+    id: 'sample-openxr-two-hand', title: '[Interaction / OpenXR & XRI] 最短弧 SLERP と両手ウェポン',
+    category: 'pipeline', targetHeadset: 'Quest 3 / PCVR',
+    tags: ['OpenXR', 'Unity XRI', 'SLERP', 'CCD', 'FixedUpdate'],
+    summary: '両手持ちの仮想小道具で、追跡復帰、手の持ち替え、薄い壁との接触を回帰試験にした作品。',
+    designIntent: '主手と補助手を入れ替えても仮想小道具を跳ねさせず、接触制約と追跡ターゲットを分離する。',
+    selfMadeScope: '手ローカルのアタッチ姿勢、半球補正、速度制限付き物理追従、フォーカス喪失時の解除処理、模擬入力リプレイ。',
+    externalAssets: 'Unity OpenXR、XRI、標準 Collider。小道具は無可動のプリミティブ。',
+    starProblem: '左右手を切り替えると四元数の符号差で回転し、追跡が復帰した直後は壁を通過した。条件を揃えた 100 試行で壁貫通が 31 回起きる構成を用意した。',
+    starApproach: '補間前に姿勢を同じ半球へ揃え、掴み姿勢を手ローカルで保持。FixedUpdate の速度上限と CCD を使い、参照空間消失時は入力解除して復帰する。',
+    starResult: '模擬リプレイ 100 試行で貫通 31 → 0 件、静止ポーズの角誤差 p95 が 24 → 2.3°。接触中の追従遅れは残る。',
+    starLearning: '入力の補間と物理ステップの安定性は別指標。薄い Collider、追跡復帰、フォーカス切替を独立して評価できる。',
+    reproduction: [
+      'Unity 6 / XRI 3.1 / OpenXR、固定更新 50 Hz、壁厚 2 cm。仮想小道具の Collider を設定。',
+      '90° の旋回、q/−q の交互入力、30 cm の追跡復帰を各試行の既定時刻で実行。',
+      '座標 Lab で局所姿勢と補間を確認し、物理検証は Unity 側で行う。',
+    ],
+    labLink: { targetTab: 'lab', presetParams: { sceneId: 'coordinates', hierarchy: true, interpolation: 0.5, yaw: 90 } },
+    code: twoHandPose, language: 'csharp',
+  }, [{ label: '貫通件数 / 100 試行', before: 31, after: 0 }, { label: '角度誤差 p95 (°)', before: 24, after: 2.3 }]),
+  sample({
+    id: 'sample-blender-ue', title: '[Tech Art / Blender → UE5.5] UV2・スケール・LOD 監査ブリッジ',
+    category: 'pipeline', targetHeadset: 'Quest 3 / UE 5.5 Android',
+    tags: ['Blender Python', 'FBX', 'UE5.5', 'UV2', 'LOD', 'Mobile Multi-View'],
+    summary: 'メートルとセンチの整合、ライトマップ UV の余白、LOD/Collision を読み取り専用で点検する制作パイプライン。',
+    designIntent: '取り込み前に修正対象を発見し、取り込み後に実寸と端末での描画を検証する。',
+    selfMadeScope: 'Blender 監査スクリプト、JSON 診断、1 m の検証ジグ、Unreal の再インポート確認と描画比較。',
+    externalAssets: 'Blender 標準 FBX、UE5.5 標準メッシュとエディター API。',
+    starProblem: '24 FBX で単位の二重換算と UV2 の重複が見つかり、レビュー担当が全差分を手作業で調べていた。Mobile Multi-View の有効化も端末で未確認だった。',
+    starApproach: '未適用スケール、第二 UV、LOD の三角形数、衝突メッシュ命名を監査。既知の重複と単位違いを含むフィクスチャで導入前後の検出結果を比較し、端末も両眼で確認した。',
+    starResult: '模擬レビューの 24 件で手作業の確認時間は 36 → 8 分、未検出の不良は 7 → 0 件。Render Thread p95 は 12.7 → 8.4 ms。',
+    starLearning: 'UV チャネルの存在と内容の妥当性は別。設定値、実効値、描画結果を独立したログに残す。',
+    reproduction: [
+      'Blender 4.5 / UE 5.5。基準キューブ 1 m、意図的な負スケール、UV2 重複、LOD 欠落を含む。',
+      'UE に FBX を取り込み、100 cm、ライトマップ 128 px の余白、LOD とコリジョンを検査。',
+      'Quest 3 / Mobile Forward / Vulkan / 72 Hz で同じカメラ経路を比較。座標 Lab は単位試験用。',
+    ],
+    labLink: { targetTab: 'lab', presetParams: { sceneId: 'coordinates', from: 'blender', to: 'unreal', unrealCentimeters: true } },
+    code: assetAudit, language: 'python',
+  }, [{ label: '監査時間 (分)', before: 36, after: 8 }, { label: '未検出件数', before: 7, after: 0 },
+    { label: 'Render Thread p95 (ms)', before: 12.7, after: 8.4 }]),
+  sample({
+    id: 'sample-social-osc', title: '[Social VR / Rust OSC & UdonSharp] ハプティクスとテレメトリ連動',
+    category: 'pipeline', targetHeadset: 'VRChat PCVR',
+    tags: ['Rust', 'OSC', 'UdonSharp', 'UDP', 'Synthetic Telemetry', 'Haptics'],
+    summary: '模擬生体信号をアバター表示とローカルの外部ハプティクスへ分配。切断時は出力を停止する。',
+    designIntent: 'アバター OSC は型と送信周期を守り、ローカルハプティクスは鮮度を優先。ワールド内は Udon の同期経路を使う。',
+    selfMadeScope: 'Rust の最新値優先バッファ、OSC 型検証とレート制限、無通信時の出力停止、UdonSharp のワールド内同期サンプル。',
+    externalAssets: 'VRChat SDK、UdonSharp、Rust の OSC コーデック。入力は模擬信号を使用。',
+    starProblem: '模擬心拍センサーのバーストを全件キューへ積むと p95 が 87 ms。送信が切れた後も古い振動出力が残ることがあった。',
+    starApproach: '単調時計で入力に時刻を付け、連続値を最新値優先で送信。送信間隔を制限し、250 ms 無更新で振動を停止。アバターと Udon の責務を分けた。',
+    starResult: '模擬 10,000 メッセージで入力→外部出力キューの p95 は 87 → 21 ms、期限切れ出力は 18 → 0 件。音や触覚の物理遅延は別計測。',
+    starLearning: 'UDP の欠落は許容しても古い連続値の再送は遅延を増やす。ログに入力値そのものを残さず、区間時刻と送信結果で検証できる。',
+    reproduction: [
+      'ローカルの OSC 送信・受信を用意し、60 Hz 入力と 2% の模擬損失、250 ms の無通信を発生させる。',
+      'VRChat アバターの Bool/Float 型と送受信ポートを確認。Udon のワールド同期は別のローカル試験で確認。',
+      '3D Lab は描画予算を分離して見る補助。OSC の区間遅延は単調時計のログで比較する。',
+    ],
+    labLink: { targetTab: 'lab', presetParams: { sceneId: 'gpu', hz: 90, auto: false } },
+    code: oscBus, language: 'rust',
+  }, [{ label: '配送遅延 p95 (ms)', before: 87, after: 21 }, { label: '期限切れ出力件数', before: 18, after: 0 }]),
+]
+
+export const SAMPLE_ARTIFACT = SAMPLE_ARTIFACTS[0]
+
+export function getSampleTemplate(work: PortfolioArtifact): SampleArtifact | undefined {
+  if (!work.isSample) return
+  if (work.sampleTemplateId) return SAMPLE_ARTIFACTS.find(({ id }) => id === work.sampleTemplateId)
+  // 初期版の作品は同じ ID を使うが、添付やタグのあるケーススタディより前の見本。
+  return SAMPLE_ARTIFACTS.find((sample) => work.id === `${sample.id}-phase3` ||
+    (work.id === sample.id && (work.tags?.length ||
+      work.snapshotIds.some((id) => sample.snapshotIds.includes(id)) ||
+      work.benchmarkIds.some((id) => sample.benchmarkIds.includes(id)))))
+}
+
+export function copySampleArtifact(sample: SampleArtifact, artifacts: readonly PortfolioArtifact[]): PortfolioArtifact {
+  const used = new Set(artifacts.map(({ id }) => id))
+  let id = sample.id
+  if (used.has(id)) id = `${sample.id}-phase3`
+  for (let suffix = 2; used.has(id); suffix += 1) id = `${sample.id}-phase3-${suffix}`
+  return { ...structuredClone(sample), id }
+}
+
+const sampleHeadsets: readonly HeadsetId[] = ['quest-3', 'quest-3', 'quest-3', 'valve-index']
+export const SAMPLE_BENCHMARKS: readonly Benchmark[] = SAMPLE_ARTIFACTS.map((work, index) => ({
+  id: work.benchmarkIds[0], title: work.title, category: work.category,
+  headsetId: sampleHeadsets[index], createdAt, beforeMetrics: work.beforeMetrics, afterMetrics: work.afterMetrics,
+  notes: ['教材用の模擬計測。', ...work.reproduction].join('\n'),
+  source: 'simulation', inputs: { sample: true },
+}))
