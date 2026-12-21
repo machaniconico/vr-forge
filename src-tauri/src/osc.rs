@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
-use rosc::{decoder, encoder, OscMessage, OscPacket, OscType};
+use rosc::{decoder, encoder, OscBundle, OscMessage, OscPacket, OscType};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -62,10 +62,15 @@ pub(crate) struct OscMessageDto {
     timestamp_ms: u64,
 }
 
-fn encode_message(address: String, args: Vec<OscArgDto>) -> Result<Vec<u8>, String> {
+fn validate_address(address: &str) -> Result<(), String> {
     if !address.starts_with('/') || address.contains('\0') {
         return Err("OSC address must start with '/' and contain no NUL characters".into());
     }
+    Ok(())
+}
+
+fn message_packet(address: String, args: Vec<OscArgDto>) -> Result<OscPacket, String> {
+    validate_address(&address)?;
     for arg in &args {
         match arg {
             OscArgDto::Float(value) if !value.is_finite() => {
@@ -78,10 +83,17 @@ fn encode_message(address: String, args: Vec<OscArgDto>) -> Result<Vec<u8>, Stri
         }
     }
 
-    let packet = OscPacket::Message(OscMessage {
+    Ok(OscPacket::Message(OscMessage {
         addr: address,
         args: args.into_iter().map(OscType::from).collect(),
-    });
+    }))
+}
+
+fn encode_message(address: String, args: Vec<OscArgDto>) -> Result<Vec<u8>, String> {
+    encode_packet(message_packet(address, args)?)
+}
+
+fn encode_packet(packet: OscPacket) -> Result<Vec<u8>, String> {
     let bytes = encoder::encode(&packet).map_err(|err| format!("Could not encode OSC: {err}"))?;
     if bytes.len() > MAX_PACKET_SIZE {
         return Err(format!("OSC packet exceeds {MAX_PACKET_SIZE} bytes"));
@@ -118,7 +130,39 @@ pub(crate) async fn osc_send(
     address: String,
     args: Vec<OscArgDto>,
 ) -> Result<(), String> {
-    let bytes = encode_message(address, args)?;
+    send_encoded(host, port, encode_message(address, args)?).await
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct OscBundleMessage {
+    address: String,
+    args: Vec<OscArgDto>,
+}
+
+#[tauri::command]
+pub(crate) async fn osc_send_bundle(
+    host: String,
+    port: u16,
+    messages: Vec<OscBundleMessage>,
+) -> Result<(), String> {
+    send_encoded(host, port, encode_bundle(messages)?).await
+}
+
+fn encode_bundle(messages: Vec<OscBundleMessage>) -> Result<Vec<u8>, String> {
+    if !(1..=64).contains(&messages.len()) {
+        return Err("OSC bundle requires 1 to 64 messages".into());
+    }
+    let content = messages
+        .into_iter()
+        .map(|m| message_packet(m.address, m.args))
+        .collect::<Result<_, _>>()?;
+    encode_packet(OscPacket::Bundle(OscBundle {
+        timetag: (0, 1).into(),
+        content,
+    }))
+}
+
+async fn send_encoded(host: String, port: u16, bytes: Vec<u8>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         send_datagram(&host, port, &bytes)
             .map_err(|err| format!("Could not send OSC to {host}:{port}: {err}"))
@@ -128,7 +172,103 @@ pub(crate) async fn osc_send(
 }
 
 #[derive(Default)]
-pub(crate) struct OscListenerState(Mutex<Option<Listener>>, Arc<Mutex<Recording>>);
+pub(crate) struct OscListenerState(
+    Mutex<Option<Listener>>,
+    Arc<Mutex<Recording>>,
+    Arc<Mutex<Vec<PreparedRule>>>,
+);
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OscMockRule {
+    id: String,
+    match_address: String,
+    reply_host: String,
+    reply_port: u16,
+    reply_address: String,
+    reply_args: Vec<OscArgDto>,
+    enabled: bool,
+}
+
+struct PreparedRule {
+    rule: OscMockRule,
+    bytes: Vec<u8>,
+    last: Option<Instant>,
+}
+
+impl PreparedRule {
+    fn matches(&mut self, address: &str, now: Instant) -> bool {
+        let pattern = &self.rule.match_address;
+        if !self.rule.enabled
+            || !pattern
+                .strip_suffix('*')
+                .map_or(pattern == address, |prefix| address.starts_with(prefix))
+            || self
+                .last
+                .is_some_and(|last| now.duration_since(last) < Duration::from_millis(50))
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+}
+
+impl OscListenerState {
+    fn replace_rules(&self, rules: Vec<OscMockRule>) -> Result<usize, String> {
+        if rules.len() > 64 {
+            return Err("At most 64 OSC rules allowed".into());
+        }
+        let mut prepared: Vec<PreparedRule> = Vec::new();
+        for rule in rules {
+            validate_address(&rule.match_address)?;
+            if rule.reply_port == 0
+                || !matches!(rule.reply_host.as_str(), "localhost" | "127.0.0.1" | "::1")
+            {
+                return Err("OSC replies require a loopback host and nonzero port".into());
+            }
+            if prepared.iter().any(|r| r.rule.id == rule.id) {
+                return Err("Duplicate OSC rule ID".into());
+            }
+            let bytes = encode_message(rule.reply_address.clone(), rule.reply_args.clone())?;
+            prepared.push(PreparedRule {
+                rule,
+                bytes,
+                last: None,
+            });
+        }
+        let mut current = self.2.lock().map_err(|e| e.to_string())?;
+        for entry in &mut prepared {
+            entry.last = current
+                .iter()
+                .find(|r| r.rule.id == entry.rule.id)
+                .and_then(|r| r.last);
+        }
+        *current = prepared;
+        Ok(current.len())
+    }
+}
+
+#[tauri::command]
+pub(crate) fn osc_set_mock_rules(
+    rules: Vec<OscMockRule>,
+    state: State<'_, OscListenerState>,
+) -> Result<usize, String> {
+    state.replace_rules(rules)
+}
+
+#[tauri::command]
+pub(crate) fn osc_get_mock_rules(
+    state: State<'_, OscListenerState>,
+) -> Result<Vec<OscMockRule>, String> {
+    Ok(state
+        .2
+        .lock()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|r| r.rule.clone())
+        .collect())
+}
 
 const MAX_RECORDING_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RECORDING_PACKETS: usize = 10_000;
@@ -233,9 +373,10 @@ impl OscListenerState {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = Arc::clone(&stop);
         let recording = Arc::clone(&self.1);
+        let rules = Arc::clone(&self.2);
         let thread = thread::Builder::new()
             .name("osc-listener".into())
-            .spawn(move || receive_messages(socket, &stop_worker, &recording, on_messages))
+            .spawn(move || receive_messages(socket, &stop_worker, &recording, &rules, on_messages))
             .map_err(|err| format!("Could not start OSC listener: {err}"))?;
         *active = Some(Listener { stop, thread });
         Ok(bound_port)
@@ -296,6 +437,7 @@ fn receive_messages(
     socket: UdpSocket,
     stop: &AtomicBool,
     recording: &Mutex<Recording>,
+    rules: &Mutex<Vec<PreparedRule>>,
     on_messages: impl Fn(Vec<OscMessageDto>),
 ) {
     // Keep raw datagrams intact, including packets the live monitor cannot decode.
@@ -316,7 +458,23 @@ fn receive_messages(
                     &buffer[..size],
                     &source.to_string(),
                     timestamp_ms,
-                    |message| batch.push(message),
+                    |message| {
+                        if let Ok(mut rules) = rules.lock() {
+                            for entry in rules.iter_mut() {
+                                if entry.matches(&message.address, Instant::now()) {
+                                    // Never resolve localhost via DNS for automatic replies.
+                                    let host = if entry.rule.reply_host == "::1" {
+                                        "::1"
+                                    } else {
+                                        "127.0.0.1"
+                                    };
+                                    let _ =
+                                        send_datagram(host, entry.rule.reply_port, &entry.bytes);
+                                }
+                            }
+                        }
+                        batch.push(message);
+                    },
                 );
             }
             Err(err)
@@ -371,6 +529,175 @@ pub(crate) fn osc_stop_listener(state: State<'_, OscListenerState>) -> Result<()
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    fn receiver() -> UdpSocket {
+        let socket = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        socket
+    }
+
+    #[test]
+    fn bundle_limits_and_wire_format() {
+        let item = OscBundleMessage {
+            address: "/first".into(),
+            args: sample_args(),
+        };
+        assert!(encode_bundle(vec![]).is_err());
+        assert!(encode_bundle(vec![item.clone(); 65]).is_err());
+        assert!(encode_bundle(vec![
+            OscBundleMessage {
+                address: "/big".into(),
+                args: vec![OscArgDto::String("a".repeat(MAX_PACKET_SIZE / 2))]
+            };
+            2
+        ])
+        .is_err());
+        assert!(encode_bundle(vec![OscBundleMessage {
+            address: "bad".into(),
+            args: vec![]
+        }])
+        .is_err());
+        let bytes = encode_bundle(vec![item]).unwrap();
+        assert!(matches!(
+            decoder::decode_udp(&bytes),
+            Ok(([], OscPacket::Bundle(_)))
+        ));
+    }
+
+    #[test]
+    fn bundle_udp_loopback() {
+        let socket = receiver();
+        let port = socket.local_addr().unwrap().port();
+        let send = |messages| {
+            tauri::async_runtime::block_on(osc_send_bundle("127.0.0.1".into(), port, messages))
+        };
+        let item = OscBundleMessage {
+            address: "/first".into(),
+            args: sample_args(),
+        };
+        send(vec![
+            item,
+            OscBundleMessage {
+                address: "/second".into(),
+                args: vec![],
+            },
+        ])
+        .unwrap();
+        let mut buf = [0; MAX_PACKET_SIZE];
+        let n = socket.recv(&mut buf).unwrap();
+        let ([], OscPacket::Bundle(bundle)) = decoder::decode_udp(&buf[..n]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(bundle.timetag, (0, 1).into());
+        assert_eq!(
+            bundle.content,
+            vec![
+                message_packet("/first".into(), sample_args()).unwrap(),
+                message_packet("/second".into(), vec![]).unwrap()
+            ]
+        );
+    }
+
+    fn rule() -> OscMockRule {
+        OscMockRule {
+            id: "a".into(),
+            match_address: "/test".into(),
+            reply_host: "localhost".into(),
+            reply_port: 9000,
+            reply_address: "/reply".into(),
+            reply_args: sample_args(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_rules_atomically() {
+        let state = OscListenerState::default();
+        assert_eq!(state.replace_rules(vec![rule()]).unwrap(), 1);
+        assert!(state
+            .replace_rules(
+                (0..65)
+                    .map(|i| OscMockRule {
+                        id: i.to_string(),
+                        ..rule()
+                    })
+                    .collect()
+            )
+            .is_err());
+        for bad in [
+            OscMockRule {
+                reply_host: "192.168.0.1".into(),
+                ..rule()
+            },
+            OscMockRule {
+                reply_port: 0,
+                ..rule()
+            },
+            OscMockRule {
+                match_address: "test".into(),
+                ..rule()
+            },
+            OscMockRule {
+                reply_address: "/re\0ply".into(),
+                ..rule()
+            },
+            OscMockRule {
+                reply_args: vec![OscArgDto::Float(f32::NAN)],
+                ..rule()
+            },
+            OscMockRule {
+                reply_args: vec![OscArgDto::String("a\0".into())],
+                ..rule()
+            },
+        ] {
+            assert!(state.replace_rules(vec![bad]).is_err());
+        }
+        assert_eq!(state.2.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rule_patterns_and_cooldown() {
+        let state = OscListenerState::default();
+        state.replace_rules(vec![rule()]).unwrap();
+        let now = Instant::now();
+        let mut rules = state.2.lock().unwrap();
+        let entry = &mut rules[0];
+        assert!(!entry.matches("/test/x", now));
+        assert!(entry.matches("/test", now));
+        assert!(!entry.matches("/test", now + Duration::from_millis(49)));
+        entry.rule.match_address = "/test/*".into();
+        let next = now + Duration::from_millis(50);
+        assert!(!entry.matches("/testing", next));
+        assert!(entry.matches("/test/x", next));
+        entry.rule.enabled = false;
+        assert!(!entry.matches("/test/x", next + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn listener_replies_to_matching_messages() {
+        let socket = receiver();
+        let state = OscListenerState::default();
+        let port = state.start(0, None, |_| {}).unwrap();
+        state
+            .replace_rules(vec![OscMockRule {
+                reply_port: socket.local_addr().unwrap().port(),
+                ..rule()
+            }])
+            .unwrap();
+        send_datagram(
+            "127.0.0.1",
+            port,
+            &encode_message("/test".into(), vec![]).unwrap(),
+        )
+        .unwrap();
+        let mut buf = [0; MAX_PACKET_SIZE];
+        let n = socket.recv(&mut buf).unwrap();
+        assert_eq!(
+            buf[..n],
+            encode_message("/reply".into(), sample_args()).unwrap()
+        );
+    }
 
     #[test]
     fn lan_bind_requires_explicit_opt_in() {

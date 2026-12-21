@@ -1,3 +1,5 @@
+import { argsOf } from '@/core/virtualInput'
+import { VirtualInputHarness } from './VirtualInputHarness'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
@@ -24,17 +26,6 @@ const presets = [
   ['Jump', '/input/Jump', '[1]'],
   ['Vertical', '/input/Vertical', '[0.5]'],
 ]
-function argsOf(text: string): OscArg[] {
-  const args = JSON.parse(text)
-  if (!Array.isArray(args)) throw Error('引数は JSON 配列で指定してください')
-  return args.map((v): OscArg => {
-    if (typeof v === 'string') return { type: 'string', value: v }
-    if (typeof v === 'boolean') return { type: 'bool', value: v }
-    if (typeof v === 'number' && Number.isFinite(v))
-      return { type: Number.isInteger(v) ? 'int' : 'float', value: v }
-    throw Error('引数が無効です')
-  })
-}
 function Osc() {
   const oscLogs = useAppStore((s) => s.oscLogs),
     oscListening = useAppStore((s) => s.oscListening),
@@ -734,8 +725,8 @@ function Code() {
 export default function StudioView() {
   const i = useAppStore((s) => s.studio.tab)
   return (
-    <Tabs names={['OSC テスター', 'コード生成器', 'プロジェクト生成']} index={i} change={(tab) => app().setStudio({ tab: tab === 2 ? 2 : tab ? 1 : 0 })}>
-      {i === 2 ? <ScaffoldBuilder /> : i ? <Code /> : <Osc />}
+    <Tabs names={['OSC テスター', 'コード生成器', 'プロジェクト生成', '仮想入力 / VMC']} index={i} change={(tab) => app().setStudio({ tab: tab === 3 || tab === 2 || tab === 1 ? tab : 0 })}>
+      {i === 3 ? <VirtualInputHarness /> : i === 2 ? <ScaffoldBuilder /> : i ? <Code /> : <Osc />}
     </Tabs>
   )
 }

@@ -51,11 +51,24 @@ it('uses class-only syntax highlighting and renders generator verification instr
 it('renders the third tab with the project guide and Web ZIP action', () => {
   initial.studio = { ...studio, tab: 2 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(3)
+  expect(html.match(/role="tab"/g)).toHaveLength(4)
   expect(html).toContain('プロジェクト生成')
   expect(html).toContain('README.md')
   expect(html).toContain('Assets/VRForge/RigSetup.cs')
   expect(html).toContain('Quest 3')
   expect(html).toContain('ZIP ダウンロード')
   expect(html).not.toContain('フォルダに書き出す')
+})
+
+it('renders the fourth tab with offline preview and recording exports', () => {
+  initial.studio = { ...studio, tab: 3 }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html).toContain('仮想入力 / VMC')
+  expect(html).toContain('/VMC/Ext/Root/Pos')
+  expect(buttonTag(html, '1 回送信')).toContain('disabled')
+  for (const label of ['ループ再生', 'CSV 保存', 'JSON 保存']) {
+    expect(buttonTag(html, label)).toBeDefined()
+    expect(buttonTag(html, label)).not.toContain('disabled')
+  }
 })

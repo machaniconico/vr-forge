@@ -124,6 +124,23 @@ export const getOscRecording = () => desktopInvoke<OscRecordedPacket[]>('get_osc
 export const replayOscRecording = () => desktopInvoke<OscReplayPacket[]>('replay_osc_recording')
 export const listVrchatOscAvatars = () => desktopInvoke<VrchatOscAvatar[]>('list_vrchat_osc_avatars')
 
+export type OscBundleMessage = Pick<OscSendRequest, 'address' | 'args'>
+export interface OscMockRule {
+  id: string
+  matchAddress: string
+  replyHost: string
+  replyPort: number
+  replyAddress: string
+  replyArgs: OscArg[]
+  enabled: boolean
+}
+export async function oscSendBundle(host: string, port: number, messages: readonly OscBundleMessage[]) {
+  if (!inTauri()) throw noUdp()
+  await invoke('osc_send_bundle', { host, port, messages })
+}
+export const oscSetMockRules = (rules: readonly OscMockRule[]) => desktopInvoke<number>('osc_set_mock_rules', { rules })
+export const oscGetMockRules = () => desktopInvoke<OscMockRule[]>('osc_get_mock_rules')
+
 export async function oscSend(request: OscSendRequest): Promise<void> {
   if (!inTauri()) throw noUdp()
   await invoke('osc_send', { ...request })

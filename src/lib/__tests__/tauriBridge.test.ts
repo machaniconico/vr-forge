@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
+import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
   exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -134,4 +134,11 @@ it('requests loopback with an ephemeral port by default', async () => {
   vi.stubGlobal('window', {})
   await previewServerStart('<html>')
   expect(invoke).toHaveBeenCalledWith('preview_server_start', { html: '<html>', port: 0, allowLan: false, modelBase64: null })
+})
+
+it('prevents bundle and mock IPC in Web preview', async () => {
+  await expect(oscSendBundle('localhost', 39539, [])).rejects.toThrow('UDP')
+  await expect(oscSetMockRules([])).rejects.toThrow('デスクトップ')
+  await expect(oscGetMockRules()).rejects.toThrow('デスクトップ')
+  expect(invoke).not.toHaveBeenCalled()
 })

@@ -29,7 +29,7 @@ interface WorkspaceData {
 }
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
-  tab: 0 | 1 | 2
+  tab: 0 | 1 | 2 | 3
   generatorId: GeneratorId
   fileIndex: number
   unrealTarget: NonNullable<GeneratorOptions['unrealTarget']>
