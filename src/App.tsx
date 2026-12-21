@@ -14,6 +14,7 @@ const views = {
   calculators: lazy(() => import('./features/calculators/CalculatorsView')),
   lab: lazy(() => import('./features/lab/LabView')),
   studio: lazy(() => import('./features/studio/StudioView')),
+  devices: lazy(() => import('./features/devices/DevicesView')),
   academy: lazy(() => import('./features/learn/LearnView')),
   portfolio: lazy(() => import('./features/portfolio/PortfolioView')),
 }

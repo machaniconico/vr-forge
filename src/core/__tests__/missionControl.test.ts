@@ -37,7 +37,7 @@ describe('command palette index', () => {
   const count = (group: string) => commands.filter((command) => command.group === group).length
 
   it('covers every destination', () => {
-    expect(count(COMMAND_GROUPS.workspace)).toBe(6)
+    expect(count(COMMAND_GROUPS.workspace)).toBe(7)
     expect(count(COMMAND_GROUPS.calculator)).toBe(6)
     expect(count(COMMAND_GROUPS.scene)).toBe(5)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)

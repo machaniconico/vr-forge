@@ -33,6 +33,7 @@ export interface PlatformCapabilities {
   platform: 'web' | 'desktop'
   localProjectAudit: boolean
   directProjectExport: boolean
+  adbDeviceHub: boolean
   openXrRuntime: boolean
   systemTelemetry: boolean
   oscUdp: boolean
@@ -47,7 +48,7 @@ export function getPlatformCapabilities(): PlatformCapabilities {
   return {
     platform: desktop ? 'desktop' : 'web',
     localProjectAudit: desktop, directProjectExport: desktop,
-    openXrRuntime: desktop, systemTelemetry: desktop,
+    adbDeviceHub: desktop, openXrRuntime: desktop, systemTelemetry: desktop,
     oscUdp: desktop, oscRecording: desktop, vrchatAvatars: desktop,
     aiChatCancellation: true, windowState: desktop,
   }
@@ -321,3 +322,50 @@ export async function aiChat(req: AiChatRequest, requestId = nextAiChatRequestId
   if (typeof content !== 'string' || !content.trim()) throw new Error('AI 応答に本文がありません')
   return { provider: req.provider, model, content: normalizeDashes(content) }
 }
+
+export interface AdbStatus { available: boolean; path: string | null; version: string | null }
+export interface AdbDevice {
+  serial: string
+  state: string
+  connection: 'USB' | 'Wi-Fi'
+  manufacturer: string | null
+  model: string | null
+  api: number | null
+  battery: number | null
+  temperature: number | null
+  resolution: string | null
+}
+export interface AdbLogLine { text: string }
+export type LogcatPreset = 'all' | 'unity' | 'unreal' | 'openxr' | 'errors'
+export interface OpenXrDiagnostics {
+  active: OpenXrRuntime
+  candidates: (Omit<OpenXrRuntime, 'source'> & { source: 'manifest' })[]
+  layers: { name: string; manifestPath: string; kind: 'Implicit' | 'Explicit' | 'XR_API_LAYER_PATH'; disabled: boolean }[]
+  advice: string[]
+}
+
+export const detectAdb = (): Promise<AdbStatus> => inTauri()
+  ? invoke('detect_adb')
+  : Promise.resolve({ available: false, path: null, version: null })
+export const adbListDevices = (): Promise<AdbDevice[]> => inTauri() ? invoke('adb_list_devices') : Promise.resolve([])
+export const adbListPackages = (serial: string, thirdPartyOnly = true): Promise<string[]> => inTauri()
+  ? invoke('adb_list_packages', { serial, thirdPartyOnly }) : Promise.resolve([])
+export const adbPickApkFile = (): Promise<string | null> => inTauri() ? invoke('adb_pick_apk_file') : Promise.resolve(null)
+export const adbInstallApk = (serial: string, apkPath: string) =>
+  desktopInvoke<string>('adb_install_apk', { serial, apkPath })
+export const adbLaunchPackage = (serial: string, packageName: string) =>
+  desktopInvoke<string>('adb_launch_package', { serial, package: packageName })
+export const adbUninstallPackage = (serial: string, packageName: string) =>
+  desktopInvoke<string>('adb_uninstall_package', { serial, package: packageName })
+export const adbCaptureScreenshot = (serial: string) => desktopInvoke<string>('adb_capture_screenshot', { serial })
+export const adbRecordScreen = (serial: string, durationSecs: number) =>
+  desktopInvoke<string | null>('adb_record_screen', { serial, durationSecs })
+export const adbSetupReverse = (serial: string, port: number) => desktopInvoke<string>('adb_setup_reverse', { serial, port })
+export const adbStartLogcat = (serial: string, preset: LogcatPreset, customFilter: string | null,
+  onLines: (lines: AdbLogLine[]) => void) => desktopInvoke<void>('adb_start_logcat', {
+    serial, preset, customFilter, ...(inTauri() ? { lines: new Channel(onLines) } : {}),
+  })
+export const adbStopLogcat = async () => { if (inTauri()) await invoke<void>('adb_stop_logcat') }
+export const inspectOpenXrDiagnostics = async (): Promise<OpenXrDiagnostics> => inTauri()
+  ? invoke('inspect_openxr_diagnostics')
+  : { active: await inspectOpenXrRuntime(), candidates: [], layers: [], advice: [] }

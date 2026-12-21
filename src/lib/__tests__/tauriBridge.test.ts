@@ -69,7 +69,7 @@ it('maps IPC DTOs exactly and treats native cancellation as a normal result', as
 it('reports capabilities for web and desktop', async () => {
   expect(getPlatformCapabilities()).toEqual({
     platform: 'web', localProjectAudit: false, directProjectExport: false,
-    openXrRuntime: false, systemTelemetry: false, oscUdp: false, oscRecording: false,
+    adbDeviceHub: false, openXrRuntime: false, systemTelemetry: false, oscUdp: false, oscRecording: false,
     vrchatAvatars: false, aiChatCancellation: true, windowState: false,
   })
   await expect(scanLocalProject('/workspace')).rejects.toThrow('デスクトップ版')
@@ -78,7 +78,7 @@ it('reports capabilities for web and desktop', async () => {
   vi.stubGlobal('window', {})
   expect(getPlatformCapabilities()).toEqual({
     platform: 'desktop', localProjectAudit: true, directProjectExport: true,
-    openXrRuntime: true, systemTelemetry: true, oscUdp: true, oscRecording: true,
+    adbDeviceHub: true, openXrRuntime: true, systemTelemetry: true, oscUdp: true, oscRecording: true,
     vrchatAvatars: true, aiChatCancellation: true, windowState: true,
   })
   await oscStartListener(9001, true)

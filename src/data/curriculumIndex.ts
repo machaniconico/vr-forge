@@ -1,4 +1,4 @@
-export type WorkspaceTab = 'dashboard' | 'calculators' | 'lab' | 'studio' | 'academy' | 'portfolio'
+export type WorkspaceTab = 'dashboard' | 'calculators' | 'lab' | 'studio' | 'devices' | 'academy' | 'portfolio'
 export type PresetValue = string | number | boolean
 export interface DeepLink {
   targetTab: WorkspaceTab

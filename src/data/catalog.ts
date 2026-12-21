@@ -3,12 +3,13 @@ import type { WorkspaceTab } from './curriculum'
 
 export type NavGroup = 'WORKSPACE' | 'ENGINEERING' | 'CAREER'
 
-/** 並び順がそのまま Ctrl+1..6 になる */
+/** 並び順がそのまま Ctrl+1..7 になる */
 export const WORKSPACES: readonly { id: WorkspaceTab; name: string; group: NavGroup }[] = [
   { id: 'dashboard', name: 'Dashboard', group: 'WORKSPACE' },
   { id: 'calculators', name: 'Calculators', group: 'ENGINEERING' },
   { id: 'lab', name: '3D Lab', group: 'ENGINEERING' },
   { id: 'studio', name: 'Tool Studio', group: 'ENGINEERING' },
+  { id: 'devices', name: 'Devices', group: 'ENGINEERING' },
   { id: 'academy', name: 'Academy', group: 'CAREER' },
   { id: 'portfolio', name: 'Portfolio Studio', group: 'CAREER' },
 ]

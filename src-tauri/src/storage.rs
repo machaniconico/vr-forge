@@ -517,14 +517,21 @@ fn webm_extension(path: &Path) -> bool {
 }
 
 fn write_video(path: &Path, content: &[u8]) -> io::Result<()> {
+    if !webm_extension(path) {
+        return Err(invalid("保存先に .webm ファイルを指定してください。"));
+    }
+    validate_video_destination(path)?;
+    write_atomically(path, content)
+}
+
+pub(crate) fn validate_video_destination(path: &Path) -> io::Result<()> {
     use std::path::Component;
     if !path.is_absolute()
-        || !webm_extension(path)
         || path
             .components()
-            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+            .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
     {
-        return Err(invalid("保存先に .webm ファイルを指定してください。"));
+        return Err(invalid("保存先が無効です。"));
     }
     let mut destination = PathBuf::new();
     for part in path
@@ -543,7 +550,7 @@ fn write_video(path: &Path, content: &[u8]) -> io::Result<()> {
         Err(err) if err.kind() == ErrorKind::NotFound => (),
         Err(err) => return Err(err),
     }
-    write_atomically(path, content)
+    Ok(())
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft, BookMarked } from 'lucide-react'
+import { Box, Smartphone, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft, BookMarked } from 'lucide-react'
 import { type ReactNode, useContext, useEffect, useState } from 'react'
 import { getHeadset, HEADSETS, type HeadsetId } from '@/core/headsets'
 import { WORKSPACES, workspaceName, type NavGroup } from '@/data/catalog'
@@ -17,6 +17,7 @@ const icons: Readonly<Record<WorkspaceTab, typeof Box>> = {
   calculators: Calculator,
   lab: Box,
   studio: Terminal,
+  devices: Smartphone,
   academy: BookOpen,
   portfolio: BriefcaseBusiness,
 }
@@ -180,7 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       return
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
-    if (/^[1-6]$/.test(e.key)) {
+    if (/^[1-7]$/.test(e.key)) {
       e.preventDefault()
       app().setActiveTab(WORKSPACES[+e.key - 1].id)
     } else if (e.key.toLowerCase() === 'k') {

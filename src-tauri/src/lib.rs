@@ -1,5 +1,7 @@
+mod adb;
 mod ai;
 mod osc;
+mod program;
 mod project;
 mod storage;
 mod sys;
@@ -10,6 +12,8 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(adb::AdbLogcatState::default())
+        .manage(adb::AdbRecordingState::default())
         .manage(osc::OscListenerState::default())
         .manage(ai::ChatState::default())
         .manage(project::ProjectSelection::default())
@@ -38,6 +42,19 @@ pub fn run() {
             project::scan_local_project,
             project::cancel_project_scan,
             project::write_project_files,
+            adb::detect_adb,
+            adb::adb_list_devices,
+            adb::adb_list_packages,
+            adb::adb_pick_apk_file,
+            adb::adb_install_apk,
+            adb::adb_launch_package,
+            adb::adb_uninstall_package,
+            adb::adb_capture_screenshot,
+            adb::adb_record_screen,
+            adb::adb_setup_reverse,
+            adb::adb_start_logcat,
+            adb::adb_stop_logcat,
+            sys::inspect_openxr_diagnostics,
             sys::inspect_openxr_runtime,
             sys::get_system_telemetry,
             storage::load_workspace_data,
@@ -51,6 +68,8 @@ pub fn run() {
         .expect("failed to build VR Forge")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<adb::AdbRecordingState>().stop();
+                app.state::<adb::AdbLogcatState>().stop();
                 window_state::save(app);
                 let _ = app.state::<osc::OscListenerState>().stop();
             }

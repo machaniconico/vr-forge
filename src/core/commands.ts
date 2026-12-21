@@ -46,7 +46,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
         id: 'workspace:' + item.id,
         group: COMMAND_GROUPS.workspace,
         label: item.name,
-        keywords: item.id + ' ' + item.group,
+        keywords: item.id + ' ' + item.group + (item.id === 'devices' ? ' 実機 端末 ADB APK Logcat OpenXR Quest 録画' : ''),
         run: { type: 'tab', tab: item.id },
       }),
     ),
