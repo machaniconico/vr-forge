@@ -3,7 +3,7 @@ import {
   Bone, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
   Skeleton, SkinnedMesh, Texture, Uint16BufferAttribute,
 } from 'three'
-import { auditModel, inspectGltfScene, type ModelStats } from '../vrmAudit'
+import { auditModel, inspectVrmExtensions, inspectGltfScene, type ModelStats } from '../vrmAudit'
 
 const baseline: ModelStats = {
   triangles: 7500, meshes: 1, skinnedMeshes: 1, materials: 1, textures: 0,
@@ -131,4 +131,91 @@ describe('audit model loading', () => {
     Object.defineProperty(file, 'size', { value: 100_000_001 })
     await expect(loadAuditModel(file)).rejects.toThrow('100 MB')
   })
+})
+
+it('rounds to full compressed blocks before adding mipmaps and totals unique textures', () => {
+  const map = new Texture({ width: 12, height: 13 } as HTMLImageElement)
+  map.name = 'base'
+  const normalMap = new Texture({ width: 4, height: 4 } as HTMLImageElement)
+  normalMap.generateMipmaps = false
+  const stats = inspectGltfScene(new Mesh(new BoxGeometry(), new MeshStandardMaterial({ map, normalMap })), 0)
+  expect(stats.textureDetails).toContainEqual({ name: 'base', width: 12, height: 13,
+    rgba8Bytes: 832, bc7Bytes: 256, astc4x4Bytes: 256, astc6x6Bytes: 128 })
+  expect(stats.textureTotals).toEqual({ rgba8Bytes: 896, bc7Bytes: 272, astc4x4Bytes: 272, astc6x6Bytes: 144 })
+})
+
+it('checks humanoid mappings and names, counts bone edges and deduplicates morphs', () => {
+  const root = new Bone(), child = new Bone()
+  root.name = 'Hips'
+  child.name = 'left_upper_arm'
+  root.add(child)
+  for (let i = 0; i < 2; i++) {
+    const mesh = new Mesh(new BoxGeometry())
+    mesh.morphTargetDictionary = { smile: 0 }
+    mesh.morphTargetInfluences = [0]
+    root.add(mesh)
+  }
+  const stats = inspectGltfScene(root, 0, { nodes: [{}], extensions: {
+    VRMC_vrm: { humanoid: { humanBones: { head: { node: 0 } } } },
+  } })
+  expect(stats.boneDetails).toMatchObject({ maxDepth: 1, coverage: 3 / 16, names: ['Hips', 'left_upper_arm'] })
+  expect(stats.boneDetails?.missing).toContain('spine')
+  expect(stats.blendShapeNames).toEqual(['smile'])
+  expect(stats.blendShapes).toBe(2)
+})
+
+it.each([
+  ['Mixamo', [
+    'mixamorigHips', 'mixamorigSpine', 'mixamorigSpine1', 'mixamorigSpine2', 'mixamorigHead',
+    'mixamorigLeftArm', 'mixamorigLeftForeArm', 'mixamorigLeftHand', 'mixamorigLeftUpLeg', 'mixamorigLeftLeg', 'mixamorigLeftFoot',
+    'mixamorigRightArm', 'mixamorigRightForeArm', 'mixamorigRightHand', 'mixamorigRightUpLeg', 'mixamorigRightLeg', 'mixamorigRightFoot',
+  ]],
+  ['Blender .L/.R', [
+    'hips', 'spine', 'chest', 'head',
+    'upper_arm.L', 'forearm.L', 'hand.L', 'thigh.L', 'shin.L', 'foot.L',
+    'upper_arm.R', 'forearm.R', 'hand.R', 'thigh.R', 'shin.R', 'foot.R',
+  ]],
+  ['Blender _L/_R', [
+    'hips', 'spine', 'chest', 'head',
+    'upper_arm_L', 'forearm_L', 'hand_L', 'thigh_L', 'shin_L', 'foot_L',
+    'upper_arm_R', 'forearm_R', 'hand_R', 'thigh_R', 'shin_R', 'foot_R',
+  ]],
+] as const)('detects all required humanoid bones in a %s rig from names alone', (_, names) => {
+  const root = new Group()
+  for (const name of names) {
+    const bone = new Bone()
+    bone.name = name
+    root.add(bone)
+  }
+  expect(inspectGltfScene(root, 0).boneDetails?.missing).toEqual([])
+})
+
+it.each([
+  ['upper_armL', 'upper_arm.L', 'leftUpperArm'],
+  ['upper_armR', 'upper_arm.R', 'rightUpperArm'],
+])('detects Blender bone %s using its original name', (name, originalName, humanoidBone) => {
+  const bone = new Bone()
+  bone.name = name
+  bone.userData = { name: originalName }
+  const details = inspectGltfScene(bone, 0).boneDetails
+  expect(details?.names).toEqual([originalName])
+  expect(details?.missing).not.toContain(humanoidBone)
+})
+
+it.each(['mixamorig1:Spine1', 'mixamorig1:Spine2', 'mixamorig12Spine2'])('detects %s as chest', name => {
+  const bone = new Bone()
+  bone.name = name
+  const details = inspectGltfScene(bone, 0).boneDetails
+  expect(details?.missing).not.toContain('chest')
+  expect(details?.missing).toContain('spine')
+})
+
+it('extracts VRM 0.x and 1.0 spring statistics without assuming nested arrays exist', () => {
+  expect(inspectVrmExtensions({ extensions: { VRM: { secondaryAnimation: {
+    boneGroups: [{ bones: [1, 2] }], colliderGroups: [{ colliders: [{}, {}] }],
+  } } } })).toEqual({ version: '0.x', chains: 1, joints: 2, colliders: 2 })
+  expect(inspectVrmExtensions({ extensions: { VRMC_springBone: {
+    springs: [{ joints: [{}, {}] }, { joints: [{}] }], colliders: [{}],
+  } } })).toEqual({ version: '1.0', chains: 2, joints: 3, colliders: 1 })
+  expect(inspectVrmExtensions(null)).toEqual({ version: null, chains: 0, joints: 0, colliders: 0 })
 })

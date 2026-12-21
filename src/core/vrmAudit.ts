@@ -18,6 +18,11 @@ export interface ModelStats {
   depthMeters?: number
   materialSlots?: number
   textureMemoryBytes?: number
+  textureDetails?: ({ name: string; width: number; height: number } & ReturnType<typeof estimateTexture>)[]
+  textureTotals?: ReturnType<typeof estimateTexture>
+  boneDetails?: ReturnType<typeof inspectBones>
+  blendShapeNames?: string[]
+  springBone?: ReturnType<typeof inspectVrmExtensions>
 }
 
 type Limits = readonly [number, number, number, number]
@@ -64,7 +69,96 @@ export function materialTextures(material: Material): Texture[] {
   return Object.values(material).filter((value): value is Texture => value?.isTexture === true)
 }
 
-export function inspectGltfScene(scene: Object3D, fileSizeBytes: number): ModelStats {
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
+
+export function inspectVrmExtensions(gltfJson: unknown) {
+  const extensions = record(record(gltfJson).extensions)
+  const legacy = record(extensions.VRM).secondaryAnimation
+  const modern = extensions.VRMC_springBone
+  if (modern && typeof modern === 'object' && !Array.isArray(modern)) {
+    const springs = list(record(modern).springs)
+    return { version: '1.0', chains: springs.length,
+      joints: springs.reduce<number>((sum, s) => sum + list(record(s).joints).length, 0),
+      colliders: list(record(modern).colliders).length }
+  }
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+    const groups = list(record(legacy).boneGroups)
+    const colliders = list(record(legacy).colliderGroups)
+    return { version: '0.x', chains: groups.length,
+      joints: groups.reduce<number>((sum, g) => sum + list(record(g).bones).length, 0),
+      colliders: colliders.reduce<number>((sum, g) => sum + list(record(g).colliders).length, 0) }
+  }
+  return { version: null, chains: 0, joints: 0, colliders: 0 }
+}
+
+const humanoidBones = ['hips', 'spine', 'chest', 'head',
+  ...['left', 'right'].flatMap(side => ['UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot'].map(part => side + part))]
+
+const limbAliases = new Map([
+  ['arm', 'upperarm'], ['forearm', 'lowerarm'], ['elbow', 'lowerarm'],
+  ['upleg', 'upperleg'], ['thigh', 'upperleg'],
+  ['leg', 'lowerleg'], ['shin', 'lowerleg'], ['knee', 'lowerleg'],
+])
+
+function normalizeBoneName(name: string) {
+  const sideName = (side: string) => side === 'l' ? 'left' : 'right'
+  const compact = name.toLowerCase()
+    .replace(/^(.*)[._]([lr])$/, (_, part, side) => sideName(side) + part)
+    .replace(/[^a-z0-9:]/g, '')
+  const withoutMixamoPrefix = compact.replace(/^mixamorig\d*:?/, '')
+  if (withoutMixamoPrefix !== compact && /^spine[12]$/.test(withoutMixamoPrefix)) return 'chest'
+
+  const normalized = withoutMixamoPrefix.replace(/[^a-z]/g, '')
+    .replace(/^([lr])(upperarm|lowerarm|hand|thigh|knee|elbow|foot)$/, (_, side, part) => sideName(side) + part)
+  return normalized.replace(/^(left|right)(.+)$/, (_, side, part) => side + (limbAliases.get(part) ?? part))
+}
+
+function inspectBones(bones: Set<Object3D>, json: unknown) {
+  const names = Array.from(bones, bone => {
+    const originalName = bone.userData?.name
+    return typeof originalName === 'string' && originalName ? originalName : bone.name
+  })
+  const extensions = record(record(json).extensions)
+  const legacy = record(record(extensions.VRM).humanoid).humanBones
+  const modern = record(record(extensions.VRMC_vrm).humanoid).humanBones
+  const mapped = new Set<string>()
+  const nodes = list(record(json).nodes)
+  function add(name: unknown, node: unknown) {
+    if (typeof name === 'string' && typeof node === 'number' && Number.isInteger(node) && nodes[node]) mapped.add(name)
+  }
+  for (const item of list(legacy)) add(record(item).bone, record(item).node)
+  for (const [name, item] of Object.entries(record(modern))) add(name, record(item).node)
+  const normalized = new Set(names.map(normalizeBoneName))
+  const missing = humanoidBones.filter(name => !mapped.has(name) && !normalized.has(name.toLowerCase()))
+  let maxDepth = 0
+  for (const bone of bones) {
+    let depth = 0
+    for (let node = bone.parent; node; node = node.parent) if (bones.has(node)) depth++
+    maxDepth = Math.max(maxDepth, depth)
+  }
+  return { maxDepth, names, missing, total: humanoidBones.length, coverage: 1 - missing.length / humanoidBones.length }
+}
+
+export function estimateTexture(width: number, height: number, mipmaps = true) {
+  const factor = mipmaps ? 4 / 3 : 1
+  const blocks = (size: number) => Math.ceil(Math.ceil(width / size) * Math.ceil(height / size) * 16 * factor)
+  return { rgba8Bytes: Math.ceil(width * height * 4 * factor), bc7Bytes: blocks(4),
+    astc4x4Bytes: blocks(4), astc6x6Bytes: blocks(6) }
+}
+
+export function morphEntries(mesh: Mesh) {
+  const dictionary = mesh.morphTargetDictionary
+  return dictionary && Object.keys(dictionary).length ? Object.entries(dictionary)
+    : (mesh.morphTargetInfluences ?? []).map((_, i): [string, number] => [String(i), i])
+}
+
+export function inspectGltfScene(scene: Object3D, fileSizeBytes: number, json?: unknown): ModelStats {
+  const morphs = new Set<string>()
+  const textureDetails: NonNullable<ModelStats['textureDetails']> = []
+  const totals = estimateTexture(0, 0)
   const materials = new Set<Material>()
   const textures = new Set<Texture>()
   const bones = new Set<Object3D>()
@@ -82,6 +176,7 @@ export function inspectGltfScene(scene: Object3D, fileSizeBytes: number): ModelS
     const count = geometry?.index?.count ?? geometry?.attributes.position?.count ?? 0
     const instances = 'isInstancedMesh' in mesh && mesh.isInstancedMesh ? (mesh as import('three').InstancedMesh).count : 1
     triangles += Math.floor(count / 3) * instances
+    for (const [name] of morphEntries(mesh)) morphs.add(name)
     blendShapes += mesh.morphTargetInfluences?.length ?? Math.max(0, ...Object.values(geometry?.morphAttributes ?? {}).map(targets => targets?.length ?? 0))
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (!material) continue
@@ -90,7 +185,7 @@ export function inspectGltfScene(scene: Object3D, fileSizeBytes: number): ModelS
       materialTextures(material).forEach(texture => textures.add(texture))
     }
   })
-  let maxTextureSize = 0, textureMemoryBytes = 0, unknownDimensions = false
+  let maxTextureSize = 0, unknownDimensions = false
   for (const texture of textures) {
     const image = texture.image as { width?: number; height?: number } | undefined
     const width = image?.width ?? 0, height = image?.height ?? 0
@@ -99,12 +194,15 @@ export function inspectGltfScene(scene: Object3D, fileSizeBytes: number): ModelS
       continue
     }
     maxTextureSize = Math.max(maxTextureSize, width, height)
-    // RGBA8 baseline with mipmaps. Unity import format and compression can change this.
-    textureMemoryBytes += Math.ceil(width * height * 4 * (texture.generateMipmaps ? 4 / 3 : 1))
+    const bytes = estimateTexture(width, height, texture.generateMipmaps)
+    textureDetails.push({ name: texture.name || 'Texture ' + (textureDetails.length + 1), width, height, ...bytes })
+    for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += bytes[key]
   }
   scene.updateWorldMatrix(true, true)
   const bounds = new Box3().setFromObject(scene).getSize(new Vector3())
   return { triangles, meshes, skinnedMeshes, materials: materials.size, textures: textures.size, maxTextureSize,
     bones: bones.size, blendShapes, fileSizeBytes, heightMeters: bounds.y, widthMeters: bounds.x, depthMeters: bounds.z,
-    materialSlots, textureMemoryBytes: unknownDimensions ? undefined : textureMemoryBytes }
+    materialSlots, textureMemoryBytes: unknownDimensions ? undefined : totals.rgba8Bytes,
+    textureDetails, textureTotals: unknownDimensions ? undefined : totals,
+    boneDetails: inspectBones(bones, json), blendShapeNames: [...morphs], springBone: inspectVrmExtensions(json) }
 }

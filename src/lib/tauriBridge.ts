@@ -185,13 +185,16 @@ export async function exportVideoFile(defaultName: string, blob: Blob): Promise<
     throw new Error('64 MiB 以下の WebM 動画を選んでください。')
   }
   if (!inTauri()) return download(defaultName, blob)
-  const videoBase64 = await new Promise<string>((resolve, reject) => {
+  return invoke('save_video_file', { defaultName, videoBase64: await blobBase64(blob) })
+}
+
+function blobBase64(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(reader.error)
     reader.onload = () => resolve(String(reader.result).split(',', 2)[1])
     reader.readAsDataURL(blob)
   })
-  return invoke('save_video_file', { defaultName, videoBase64 })
 }
 
 export function zipBundle(files: readonly BundleFile[]) {
@@ -387,3 +390,24 @@ export async function exportProjectZip(name: string, files: readonly ExportFile[
     ? invoke<string | null>('save_project_zip', { name, data: Array.from(data) })
     : download(name + '.zip', new Blob([data], { type: 'application/zip' }))
 }
+
+export interface PreviewServerInfo {
+  running: boolean
+  port: number
+  localUrl: string
+  lanUrl: string | null
+  allowLan: boolean
+  hasModel: boolean
+}
+
+export async function previewServerStart(html: string, model?: Blob, port = 0, allowLan = false) {
+  if (!inTauri()) throw new Error('プレビュー配信はデスクトップ版で利用できます')
+  if (model && model.size > 50_000_000) throw new Error('配信するモデルは 50 MB 以下にしてください。')
+  return desktopInvoke<PreviewServerInfo>('preview_server_start', {
+    html, modelBase64: model ? await blobBase64(model) : null, port, allowLan,
+  })
+}
+export const previewServerStop = async () => { if (inTauri()) await invoke<void>('preview_server_stop') }
+export const previewServerStatus = (): Promise<PreviewServerInfo> => inTauri()
+  ? invoke('preview_server_status')
+  : Promise.resolve({ running: false, port: 0, localUrl: '', lanUrl: null, allowLan: false, hasModel: false })

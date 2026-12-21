@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
+import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
   exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -121,4 +121,17 @@ it('sends the selected root, exact preview snapshot and backup ID to the patch c
   expect(invoke).toHaveBeenCalledWith('read_project_text_file', { rootPath, relativePath })
   expect(invoke).toHaveBeenCalledWith('apply_project_patch', { rootPath, files, expected: [null] })
   expect(invoke).toHaveBeenCalledWith('rollback_project_patch', { rootPath, backupId: 'backup-1' })
+})
+
+it('keeps preview serving unavailable on Web without invoking IPC', async () => {
+  await expect(previewServerStatus()).resolves.toMatchObject({ running: false, allowLan: false, hasModel: false })
+  await expect(previewServerStart('<html>')).rejects.toThrow('デスクトップ')
+  await expect(previewServerStop()).resolves.toBeUndefined()
+  expect(invoke).not.toHaveBeenCalled()
+})
+
+it('requests loopback with an ephemeral port by default', async () => {
+  vi.stubGlobal('window', {})
+  await previewServerStart('<html>')
+  expect(invoke).toHaveBeenCalledWith('preview_server_start', { html: '<html>', port: 0, allowLan: false, modelBase64: null })
 })

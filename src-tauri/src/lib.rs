@@ -1,6 +1,7 @@
 mod adb;
 mod ai;
 mod osc;
+mod preview_server;
 mod program;
 mod project;
 mod storage;
@@ -15,6 +16,7 @@ pub fn run() {
         .manage(adb::AdbLogcatState::default())
         .manage(adb::AdbRecordingState::default())
         .manage(osc::OscListenerState::default())
+        .manage(preview_server::PreviewServerState::default())
         .manage(ai::ChatState::default())
         .manage(project::ProjectSelection::default())
         .manage(project::ProjectScanState::default())
@@ -29,6 +31,9 @@ pub fn run() {
             ai::ai_list_local_models,
             ai::ai_chat,
             ai::cancel_ai_chat,
+            preview_server::preview_server_start,
+            preview_server::preview_server_stop,
+            preview_server::preview_server_status,
             osc::osc_send,
             osc::osc_start_listener,
             osc::osc_stop_listener,
@@ -73,6 +78,7 @@ pub fn run() {
         .expect("failed to build VR Forge")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<preview_server::PreviewServerState>().shutdown();
                 app.state::<adb::AdbRecordingState>().stop();
                 app.state::<adb::AdbLogcatState>().stop();
                 window_state::save(app);

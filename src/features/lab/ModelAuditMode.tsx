@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import type { Mesh } from 'three'
+import { PreviewPanel } from './PreviewPanel'
+import { useMemo, useEffect, useRef, useState } from 'react'
 import { Check, Save, TriangleAlert } from 'lucide-react'
 import { FileDrop } from '@/components/ui/FileDrop'
 import { app, fail, toast } from '@/components/ui/common'
 import { errorMessage } from '@/core/display'
-import { auditModel, performanceRanks, type PerformanceRank } from '@/core/vrmAudit'
+import { morphEntries, auditModel, performanceRanks, type PerformanceRank } from '@/core/vrmAudit'
 import { createAuditSample, loadAuditModel, type AuditedModel } from './modelAuditScene'
 
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
@@ -22,7 +24,70 @@ function RankBadge({ label, rank }: { label: string; rank: PerformanceRank }) {
   </div>
 }
 
-export function ModelAuditMode({ onModel, onLoading, recording, initialSample }: {
+function ModelDetails({ model, invalidate }: { model: AuditedModel; invalidate: () => void }) {
+  const { textureDetails, textureTotals, boneDetails, blendShapeNames, springBone } = model.stats
+  const targets = useMemo(() => {
+    const entries = new Map<string, { weights: number[]; index: number }[]>()
+    model.scene.traverse(object => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh || !mesh.morphTargetInfluences) return
+      for (const [name, index] of morphEntries(mesh)) {
+        if (!entries.has(name)) entries.set(name, [])
+        entries.get(name)!.push({ weights: mesh.morphTargetInfluences, index })
+      }
+    })
+    return entries
+  }, [model])
+  const limit = 64
+  const bytes = (value: number) => value < 1024 ? format(value) + ' B' :
+    value < 1024 ** 2 ? format(value / 1024) + ' KiB' : format(value / 1024 ** 2) + ' MiB'
+  const cells = (row: NonNullable<typeof textureTotals>) =>
+    [row.rgba8Bytes, row.bc7Bytes, row.astc4x4Bytes, row.astc6x6Bytes].map((value, i) => <td key={i}>{bytes(value)}</td>)
+  return <div className="text-sm wrap-anywhere">
+    <details><summary>テクスチャ別 VRAM 推定（{model.stats.textures}）</summary>
+      {textureDetails?.length ? <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="推定容量">
+        <table className="num whitespace-nowrap">
+          <thead><tr>{['名前 / px', 'RGBA8', 'BC7', 'ASTC 4×4', 'ASTC 6×6'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+          <tbody>{textureDetails.map((row, i) => <tr key={i}>
+            <th scope="row">{row.name}<br />{row.width} × {row.height}</th>{cells(row)}
+          </tr>)}</tbody>
+          {textureTotals && <tfoot><tr><th scope="row">合計</th>{cells(textureTotals)}</tr></tfoot>}
+        </table>
+      </div> : <p>推定できるテクスチャがありません。</p>}
+      <p>ミップマップ生成時は 4/3 倍で推定します。寸法不明の画像は一覧から除外し、合計を非表示にします。</p>
+    </details>
+    {boneDetails && <details><summary>ボーン階層・Humanoid チェック</summary>
+      <p>最大深度 {boneDetails.maxDepth}（ルートは 0）</p>
+      <p>名前・VRM 割り当てから検出 {boneDetails.total - boneDetails.missing.length} / {boneDetails.total}（{format(boneDetails.coverage * 100)}%）</p>
+      {!!boneDetails.missing.length && <p className="text-warning">未検出　{boneDetails.missing.join('、')}</p>}
+      <p>ボーン一覧　{boneDetails.names.map(name => name || '名称なし').join('、') || 'なし'}</p>
+    </details>}
+    <details><summary>BlendShape プレビュー（{blendShapeNames?.length ?? 0}）</summary>
+      {!blendShapeNames?.length ? <p>モーフターゲットがありません。</p> : <>
+        {blendShapeNames.length > limit && <p>先頭 {limit} 件を表示中</p>}
+        {blendShapeNames.slice(0, limit).map(name => {
+          const bindings = targets.get(name)
+          if (!bindings?.length) return null
+          const first = bindings[0]
+          return <label className="field" key={name}>{name}
+            <input type="range" min={0} max={1} step={0.01} defaultValue={first.weights[first.index]}
+              onChange={event => {
+                for (const { weights, index } of bindings) weights[index] = +event.target.value
+                invalidate()
+              }} />
+          </label>
+        })}
+      </>}
+    </details>
+    <details><summary>SpringBone 揺れ物統計</summary>
+      {springBone?.version ? <p>VRM {springBone.version}　チェーン {springBone.chains} / ジョイント {springBone.joints} / コライダー {springBone.colliders}
+        {springBone.version === '0.x' && '（ボーングループと登録ルートを集計）'}</p> : <p>SpringBone 拡張がありません。</p>}
+    </details>
+  </div>
+}
+
+export function ModelAuditMode({ invalidate, onModel, onLoading, recording, initialSample }: {
+  invalidate: () => void
   onModel: (model: AuditedModel) => void
   onLoading: (loading: boolean) => void
   recording: boolean
@@ -104,6 +169,7 @@ export function ModelAuditMode({ onModel, onLoading, recording, initialSample }:
     </FileDrop>
     {loading && <p role="status">モデルを読み込み中</p>}
     {error && <p role="alert" className="row text-destructive"><TriangleAlert />{error}</p>}
+    <PreviewPanel file={model?.file} loading={loading} />
     {model && result && <>
       <h3 className="wrap-anywhere">{model.name}</h3>
       <RankBadge label="VRChat PC" rank={result.pc.rank} />
@@ -112,6 +178,7 @@ export function ModelAuditMode({ onModel, onLoading, recording, initialSample }:
       <button type="button" className="self-start" disabled={saving} onClick={() => void save()}>
         <Save />{saving ? '保存中' : '監査結果をベンチマーク保存'}
       </button>
+      <ModelDetails key={model.scene.uuid} model={model} invalidate={invalidate} />
       <label className="spread flex-wrap">項目別しきい値
         <select value={platform} onChange={event => setPlatform(event.target.value as typeof platform)}>
           <option value="pc">PC</option><option value="quest">Quest</option>

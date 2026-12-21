@@ -39,7 +39,7 @@ describe('command palette index', () => {
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
     expect(count(COMMAND_GROUPS.calculator)).toBe(6)
-    expect(count(COMMAND_GROUPS.scene)).toBe(5)
+    expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
     expect(GLOSSARY.length).toBeGreaterThanOrEqual(75)

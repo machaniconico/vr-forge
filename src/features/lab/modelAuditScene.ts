@@ -27,6 +27,7 @@ export interface AuditedModel {
   scene: Object3D
   preview: Group
   stats: ModelStats
+  file?: File
   sample: boolean
   release: () => void
 }
@@ -56,9 +57,9 @@ function releaseModels(scenes: readonly Object3D[]) {
   for (const skeleton of skeletons) skeleton.dispose()
 }
 
-function prepare(scene: Object3D, scenes: readonly Object3D[], name: string, fileSize: number, sample: boolean): AuditedModel {
+function prepare(scene: Object3D, scenes: readonly Object3D[], name: string, file?: File, metadata?: unknown): AuditedModel {
   try {
-    const stats = inspectGltfScene(scene, fileSize)
+    const stats = inspectGltfScene(scene, file?.size ?? 0, metadata)
     const bounds = new Box3().setFromObject(scene)
     const sphere = bounds.getBoundingSphere(new Sphere())
     if (!stats.triangles || !Number.isFinite(sphere.radius) || sphere.radius <= 0) {
@@ -70,7 +71,7 @@ function prepare(scene: Object3D, scenes: readonly Object3D[], name: string, fil
     centered.add(scene)
     preview.add(centered)
     preview.scale.setScalar(1 / sphere.radius)
-    return { name, scene, preview, stats, sample, release: () => {
+    return { name, scene, preview, stats, file, sample: !file, release: () => {
       preview.removeFromParent()
       releaseModels(scenes)
       preview.clear()
@@ -158,7 +159,7 @@ export async function loadAuditModel(file: File): Promise<AuditedModel> {
     releaseModels(scenes)
     throw new Error('埋め込まれた画像またはバッファを読み込めませんでした。')
   }
-  return prepare(gltf.scene, scenes, file.name, file.size, false)
+  return prepare(gltf.scene, scenes, file.name, file, metadata)
 }
 
 export function createAuditSample() {
@@ -218,5 +219,5 @@ export function createAuditSample() {
   root.add(body)
   root.updateMatrixWorld(true)
   body.bind(new Skeleton(bones))
-  return prepare(root, [root], '内蔵テストアバター', 0, true)
+  return prepare(root, [root], '内蔵テストアバター')
 }

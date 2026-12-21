@@ -32,12 +32,13 @@ import { colors as sceneColors } from './sceneColors'
 import { QualityManager, type RenderQuality } from '@/graphics/QualityManager'
 import { Waveform } from '@/components/instruments/Waveform'
 
+import { ShaderPlayground, shaderScene } from './ShaderPlayground'
 import { ModelAuditMode } from './ModelAuditMode'
 import { modelAuditScene, modelReadings, type AuditedModel } from './modelAuditScene'
 import { isVideoCaptureSupported, recordCanvasLoop } from './videoCapture'
 import { labFrameTiming } from './frameTiming'
 
-const scenes = [stereo, coordinates, locomotion, gpu, modelAuditScene]
+const scenes = [stereo, coordinates, locomotion, gpu, modelAuditScene, shaderScene]
 
 function installModel(controller: LabSceneController, model: AuditedModel) {
   const preview = controller.scene.getObjectByName('audit-preview')!
@@ -212,6 +213,8 @@ function Experiment({ spec }: { spec: LabScene }) {
   const h = headset(),
     schema = spec.controls(h)
   const auditing = spec === modelAuditScene
+  const editingShader = spec === shaderScene
+  const fixedPanel = auditing || editingShader
   const [params, update] = useState<Params>(() => {
     const preset = app().deepLinkPayload?.presetParams
     return Object.fromEntries(
@@ -412,7 +415,7 @@ function Experiment({ spec }: { spec: LabScene }) {
           camera.updateProjectionMatrix()
           if (auditing && model.current && w / viewportHeight !== previousAspect) runtime.applyView()
         }
-        current.frame?.(dt, running ? keys : noKeys, ms)
+        current.frame?.(editingShader && !running ? 0 : dt, running ? keys : noKeys, ms)
         if (profiling && running) {
           const sample = timer?.poll()
           if (sample !== undefined) gpuMs = sample ?? undefined
@@ -729,10 +732,12 @@ function Experiment({ spec }: { spec: LabScene }) {
           {params.view === '左右眼比較' && !loading && !error && <div className="lab-eye-labels" aria-label="左眼と右眼の比較"><span>左眼</span><span>右眼</span></div>}
           {shot && <Card key={shot.id} shot={shot} close={() => show(undefined)} />}
         </div>
-        {(panel || auditing) && (
-          <aside className={'lab-controls panel scroll pad !flex-none ' + (auditing ? 'w-[420px]' : 'w-[300px]')}>
+        {(panel || fixedPanel) && (
+          <aside className={'lab-controls panel scroll pad !flex-none ' + (fixedPanel ? 'w-[420px]' : 'w-[300px]')}>
             <div className="stack">
-              {auditing ? <ModelAuditMode onModel={selectModel} onLoading={setModelLoading} recording={progress !== undefined}
+              {editingShader ? <ShaderPlayground runtime={error ? null : rt.current} /> : auditing ? <ModelAuditMode
+                invalidate={() => rt.current?.invalidate()} onModel={selectModel}
+                onLoading={setModelLoading} recording={progress !== undefined}
                 initialSample={app().deepLinkPayload?.presetParams.sampleAvatar === true} /> : <h2>パラメータ</h2>}
               {schema.filter(([k]) => !(params.mode === 'WebGL Profiler' && ['scale', 'asw'].includes(k))).map(([k, label, d, min, max, step, unit]) => (
                 <label key={k} className={typeof d === 'number' ? 'field' : 'spread'}>
@@ -822,7 +827,7 @@ function Experiment({ spec }: { spec: LabScene }) {
         <button aria-pressed={visible} onClick={() => toggle(!visible)}>
           <kbd className="border border-border-strong rounded-[4px] px-1">H</kbd> 計器
         </button>
-        {!auditing && <button aria-expanded={panel} onClick={() => expand(!panel)}>
+        {!fixedPanel && <button aria-expanded={panel} onClick={() => expand(!panel)}>
           <PanelRight />
           パラメータ
         </button>}
