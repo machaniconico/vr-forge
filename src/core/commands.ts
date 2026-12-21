@@ -1,10 +1,11 @@
+import { GUIDE_MODULES } from '../data/beginnerHardwareGuide'
 import { BENCHMARK_PANELS, CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
 import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculumIndex'
 import { GLOSSARY } from '../data/glossary'
 import { GENERATOR_IDS } from './generators'
 import { sceneNames } from './snapshots'
 
-export type CommandAction = 'open-ai' | 'toggle-osc' | 'capture' | 'new-artifact'
+export type CommandAction = 'open-ai' | 'toggle-osc' | 'capture' | 'new-artifact' | 'open-glossary'
 export interface Command {
   id: string
   group: string
@@ -22,6 +23,7 @@ export const COMMAND_GROUPS = {
   calculator: '計算機',
   scene: '3D シーン',
   lesson: 'レッスン',
+  guide: '入門・機材ガイド',
   term: '用語',
   generator: 'コード生成器',
 } as const
@@ -69,6 +71,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
     ),
     action('new-artifact', '新しい作品を追加する', 'portfolio artifact 作成'),
     action('open-ai', 'AI Engine Hub を開く', 'llm ollama 添削 レビュー'),
+    action('open-glossary', '単語辞書を開く', 'glossary dictionary 辞書 用語 検索'),
     ...[...CALCULATOR_PANELS, ...BENCHMARK_PANELS].map(
       (panel): Command => ({
         id: 'calculator:' + panel.id,
@@ -94,6 +97,15 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
         label: lesson.title,
         keywords: track(lesson.trackId) + ' ' + lesson.objective,
         run: link('academy', { lesson: lesson.id }),
+      }),
+    ),
+    ...GUIDE_MODULES.map(
+      (item): Command => ({
+        id: 'guide:' + item.id,
+        group: COMMAND_GROUPS.guide,
+        label: item.badge + ' ' + item.title,
+        keywords: item.id + ' ' + item.part + ' ' + item.audience + ' ' + item.termIds.join(' '),
+        run: link('academy', { panel: 'guide', module: item.id }),
       }),
     ),
     ...GLOSSARY.map(

@@ -40,12 +40,16 @@ export interface StudioSession {
 }
 /** 直近に開いた場所。Dashboard のランチャーが使う */
 export interface RecentViews { calculatorsPanel?: string; labScene?: string; artifactId?: string }
-export type AcademyPanel = 'curriculum' | 'practice' | 'glossary' | 'projects'
+export type AcademyPanel = 'curriculum' | 'guide' | 'practice' | 'glossary' | 'projects'
 
 /** ここから下の session 系の値は永続化しない */
 interface SessionData {
   studio: StudioSession
   academyPanel: AcademyPanel
+  /** 入門・機材ガイドで開いているモジュール ID。未選択は null。ID の検証は表示側で行う */
+  guideModuleId: string | null
+  /** ガイドの実ツールリンクで Academy を出た。次に Academy へ戻ったときにガイドを開く */
+  guideReturn: boolean
   exportSelection: Record<string, boolean>
   recent: RecentViews
   dailyAnswer: { day: string; choice: number } | null
@@ -65,7 +69,9 @@ export interface AppState extends WorkspaceData, SessionData {
   persistenceStatus: 'idle' | 'loading' | 'ready' | 'error'
   persistenceError: string | null
   setActiveTab: (tab: WorkspaceTab) => void
+  restoreTab: (tab: WorkspaceTab) => void
   setAcademyPanel: (panel: AcademyPanel) => void
+  setGuideModule: (id: string) => void
   openDeepLink: (link: DeepLink) => void
   clearDeepLink: () => void
   selectHeadset: (id: HeadsetId) => void
@@ -116,13 +122,32 @@ const defaultStudio: StudioSession = {
   oscParameter: 'ForgeToggle', oscPort: '9000', listenPort: '9001', drafts: {},
 }
 
+/** presetParams 自身が持つ文字列の値だけを返す。継承プロパティや配列、文字列化できない値は無視する */
+const ownString = (params: DeepLink['presetParams'], key: string) => {
+  const value = Object.hasOwn(params, key) ? params[key] : undefined
+  return typeof value === 'string' ? value : undefined
+}
+
+/** 外部から来た deepLink の presetParams を、自身の列挙可能なプロパティだけを持つ素のオブジェクトにする */
+function sanitizeLink(link: DeepLink): DeepLink {
+  const params: unknown = link.presetParams
+  return { ...link, presetParams: params !== null && typeof params === 'object' ? Object.fromEntries(Object.entries(params)) : {} }
+}
+
 function academyPanelFromLink(link: DeepLink): AcademyPanel {
   if (link.targetTab === 'academy') {
-    const { panel } = link.presetParams
-    if (panel === 'projects' || panel === 'glossary') return panel
+    const panel = ownString(link.presetParams, 'panel')
+    if (panel === 'projects' || panel === 'glossary' || panel === 'guide') return panel
     if (panel === 'drills' || panel === 'quizzes' || panel === 'profiles' || panel === 'code-challenges' || panel === 'whiteboard') return 'practice'
   }
   return 'curriculum'
+}
+
+/** ガイド宛ての deepLink がモジュールを指定していれば、その値を返す。不正な値は表示側で先頭に倒す */
+function guideModuleFromLink(link: DeepLink): string | null {
+  return link.targetTab === 'academy' && ownString(link.presetParams, 'panel') === 'guide'
+    ? ownString(link.presetParams, 'module') ?? null
+    : null
 }
 
 /** Tool Studio 宛ての deepLink を編集中の状態へ反映する。下書きは残す */
@@ -200,22 +225,35 @@ export const useAppStore = create<AppState>((set, get) => {
 
   return {
     ...defaultWorkspace, activeTab: initialWorkspaceTab(), deepLinkPayload: null,
-    academyPanel: 'curriculum',
+    academyPanel: 'curriculum', guideModuleId: null, guideReturn: false,
     oscLogs: [], oscListening: false, toastQueue: [], persistenceStatus: 'idle', persistenceError: null,
     studio: defaultStudio, exportSelection: {}, recent: {}, dailyAnswer: null, heroPaused: false, activeProjectId: null, activeProjectArtifactId: null, navSeq: 0, unsaved: false,
     setActiveTab: (activeTab) => {
       pushWorkspaceTab(activeTab)
-      set((state) => ({
-        activeTab, deepLinkPayload: null,
-        academyPanel: state.activeTab === activeTab ? state.academyPanel : 'curriculum',
-      }))
+      set((state) => {
+        if (state.activeTab === activeTab) return { deepLinkPayload: null }
+        const back = activeTab === 'academy' && state.guideReturn
+        return {
+          activeTab, deepLinkPayload: null,
+          academyPanel: back ? 'guide' : 'curriculum',
+          guideReturn: activeTab === 'academy' ? false : state.guideReturn,
+        }
+      })
     },
+    // ブラウザーの戻る・進むによる移動。サイドナビと違い、ガイドへの戻り先は引き継がない
+    restoreTab: (activeTab) => set((state) => state.activeTab === activeTab ? state
+      : { activeTab, deepLinkPayload: null, academyPanel: 'curriculum', guideReturn: false }),
     setAcademyPanel: (academyPanel) => set({ academyPanel }),
-    openDeepLink: (deepLinkPayload) => {
+    setGuideModule: (guideModuleId) => set({ guideModuleId }),
+    openDeepLink: (link) => {
+      const deepLinkPayload = sanitizeLink(link)
       pushWorkspaceTab(deepLinkPayload.targetTab)
       set((state) => ({
         activeTab: deepLinkPayload.targetTab, deepLinkPayload,
         academyPanel: academyPanelFromLink(deepLinkPayload),
+        guideModuleId: guideModuleFromLink(deepLinkPayload) ?? state.guideModuleId,
+        guideReturn: deepLinkPayload.targetTab === 'academy' ? false
+          : (state.activeTab === 'academy' && state.academyPanel === 'guide') || state.guideReturn,
         navSeq: state.navSeq + 1, studio: studioFromLink(state.studio, deepLinkPayload),
       }))
     },

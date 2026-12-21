@@ -23,6 +23,7 @@ import {
 } from '@/core/comfort'
 import { exportTextFile, getPlatformCapabilities } from '@/lib/tauriBridge'
 import type { PresetValue } from '@/data/curriculum'
+import type { HeadsetProfile } from '@/core/headsets'
 const panels = [...CALCULATOR_PANELS, ...BENCHMARK_PANELS]
 const names = panels.map(panel => panel.name)
 const ids: string[] = panels.map(panel => panel.id)
@@ -127,6 +128,30 @@ export function calculatorFields(index: number, v: Values): Field[] {
             ])),
       ]
   }
+}
+/**
+ * フィールドの期待型に合わない値(preset 由来)は未指定扱いにする。
+ * Number(true) === 1 を有効値にすると、custom 機材の保存済み設定が 1px で上書きされる。
+ */
+function typedInput(d: Field[2], value: PresetValue | undefined) {
+  const fits = typeof d === 'object' ? d.includes(value as string)
+    : typeof d === 'boolean' ? typeof value === 'boolean'
+    : typeof value !== 'boolean'
+  return fits ? value : undefined
+}
+export function resolveInputs(schema: Field[], raw: Values) {
+  const values: Values = {},
+    errors: Record<string, string> = {}
+  for (const [k, label, d, min, max, step] of schema) {
+    const value = typedInput(d, raw[k]) ?? (typeof d === 'object' ? d[0] : d)
+    if (typeof d === 'number') {
+      const n = Number(value)
+      if (value === '' || !Number.isFinite(n) || n < min! || n > max! || (!step && !Number.isInteger(n)))
+        errors[k] = label + ' は ' + min + '〜' + max
+      values[k] = n
+    } else values[k] = value
+  }
+  return { values, errors }
 }
 interface Result {
   label: string
@@ -261,7 +286,7 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
 export default function CalculatorsView() {
   const id = useAppStore((s) => s.selectedHeadsetId),
     preset = app().deepLinkPayload?.presetParams ?? {}
-  const [index, setIndex] = useState(Math.max(0, ids.indexOf(String(preset.panel))))
+  const [index, setIndex] = useState(Math.max(0, ids.indexOf(typeof preset.panel === 'string' ? preset.panel : '')))
   useEffect(() => app().remember({ calculatorsPanel: ids[index] }), [index])
   return (
     <Tabs names={names} index={index} change={setIndex}>
@@ -271,25 +296,41 @@ export default function CalculatorsView() {
     </Tabs>
   )
 }
+type OpticsInput = Pick<HeadsetProfile, 'width' | 'height' | 'fovHorizontal' | 'fovVertical'> & { hz: number }
+/**
+ * 光学パネルの入力を custom 機材へ反映した結果。変化が無ければ null。
+ * 保存済みの refreshRates は潰さず、既存に無い Hz だけを 1 つ追加する。added はこのフォームが前回追加した Hz で、
+ * 入力途中の値(1 → 12 → 120)が積み上がらないよう次の反映時に差し替える。
+ */
+export function customHeadsetUpdate(h: HeadsetProfile, v: OpticsInput, added?: number) {
+  const base = added === undefined ? h.refreshRates : h.refreshRates.filter((r) => r !== added),
+    kept = base.includes(v.hz),
+    refreshRates = kept ? base : [...base, v.hz].sort((a, b) => a - b)
+  const same =
+    h.width === v.width &&
+    h.height === v.height &&
+    h.fovHorizontal === v.fovHorizontal &&
+    h.fovVertical === v.fovVertical &&
+    refreshRates.length === h.refreshRates.length &&
+    refreshRates.every((r, i) => r === h.refreshRates[i])
+  if (same) return null
+  const { hz: _hz, ...specs } = v
+  return { profile: { ...h, ...specs, refreshRates }, added: kept ? undefined : v.hz }
+}
 function Calculator({ index, preset }: { index: number; preset: Readonly<Values> }) {
-  const [raw, set] = useState<Values>(() => (ids[index] === preset.panel ? { ...preset } : {})),
+  const [raw, set] = useState<Values>(() => (ids[index] === preset.panel
+      // 文字列化や数値化で例外になる値(オブジェクトなど)は引き継がない
+      ? Object.fromEntries(Object.entries(preset).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)))
+      : {})),
     [audit, setAudit] = useState<EngineAudit>(),
     [error, setError] = useState(''),
     [saved, setSaved] = useState(''),
-    timer = useRef<number>(0)
+    timer = useRef<number>(0),
+    edited = useRef(false),
+    addedHz = useRef<number | undefined>(undefined)
   const h = headset(),
     schema = calculatorFields(index, raw),
-    values: Values = {},
-    errors: Record<string, string> = {}
-  for (const [k, label, d, min, max, step] of schema) {
-    const value = raw[k] ?? (typeof d === 'object' ? d[0] : d)
-    if (typeof d === 'number') {
-      const n = Number(value)
-      if (value === '' || !Number.isFinite(n) || n < min! || n > max! || (!step && !Number.isInteger(n)))
-        errors[k] = label + ' は ' + min + '〜' + max
-      values[k] = n
-    } else values[k] = value
-  }
+    { values, errors } = resolveInputs(schema, raw)
   let result: Result | undefined,
     problem = ''
   if (!Object.keys(errors).length)
@@ -299,12 +340,17 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
       problem = errorMessage(e, '入力値を確認してください')
     }
   const { width, height, fovHorizontal, fovVertical, hz } = values as Record<string, number>
+  // 初回マウントや遷移だけでは保存しない。ユーザーが入力を変えたときだけ反映する
   useEffect(() => {
-    if (!index && h.id === 'custom' && result)
-      app().setCustomHeadset({ ...h, width, height, fovHorizontal, fovVertical, refreshRates: [hz] })
+    if (index || h.id !== 'custom' || !result || !edited.current) return
+    const next = customHeadsetUpdate(h, { width, height, fovHorizontal, fovVertical, hz }, addedHz.current)
+    if (!next) return
+    addedHz.current = next.added
+    app().setCustomHeadset(next.profile)
   }, [width, height, fovHorizontal, fovVertical, hz, !!result])
   useEffect(() => () => clearTimeout(timer.current), [])
   const change = (k: string, value: PresetValue) => {
+    edited.current = true
     set({ ...raw, [k]: value })
     setSaved('')
   }
@@ -410,7 +456,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
                     step={step}
                     aria-invalid={!!errors[k]}
                     aria-describedby={errors[k] ? k : undefined}
-                    value={String(raw[k] ?? (d || min === 0 ? d : ''))}
+                    value={String(typedInput(d, raw[k]) ?? (d || min === 0 ? d : ''))}
                     onChange={(e) => change(k, e.target.value)}
                     onKeyDown={(e) => {
                       if (['ArrowUp', 'ArrowDown'].includes(e.key)) {

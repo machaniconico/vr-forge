@@ -362,7 +362,7 @@ export default function PortfolioView() {
   useEffect(() => {
     if (p?.action === 'export') exportButton.current?.focus()
   }, [])
-  const [id, select] = useState(String(p?.artifactId ?? s.artifacts.find((a) => !a.isSample)?.id ?? '')),
+  const [id, select] = useState(typeof p?.artifactId === 'string' ? p.artifactId : s.artifacts.find((a) => !a.isSample)?.id ?? ''),
     [preview, show] = useState(false),
     [theme, setTheme] = useState<PortfolioTheme>('client'),
     [profile, expand] = useState(p?.panel === 'profile' || !s.artifacts.length),
@@ -472,7 +472,7 @@ export default function PortfolioView() {
             <h2>マイ作品</h2>
             <button
               onClick={() => {
-                const a = artifact('新規作品', { category: String(p?.category ?? 'XR') })
+                const a = artifact('新規作品', { category: typeof p?.category === 'string' ? p.category : 'XR' })
                 s.saveArtifact(a)
                 select(a.id)
                 show(false)

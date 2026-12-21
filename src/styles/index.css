@@ -266,7 +266,7 @@ code {
   padding: 16px 20px 20px;
   gap: 16px;
 }
-.workspace:focus {
+.workspace:focus:not(:focus-visible) {
   outline: none;
   box-shadow: none;
 }
@@ -409,6 +409,58 @@ dialog.sheet[open] {
   min-height: 0;
   flex: 1;
   gap: 16px;
+}
+
+/* 単語辞書 */
+.level-badge {
+  display: inline-block;
+  flex: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-chip);
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--color-muted-foreground);
+  white-space: nowrap;
+}
+.level-filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+  gap: 8px;
+}
+.plain-summary {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  background: var(--color-surface-0);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+}
+.plain-summary h3 {
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
+.plain-summary p {
+  font-size: 16px;
+  line-height: 1.8;
+}
+.glossary-drawer :is(button:not(.link), input, select) {
+  min-height: 44px;
+}
+.glossary-list {
+  flex: none;
+  max-height: min(30vh, 16rem);
+  overflow: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+}
+.glossary-list .list {
+  justify-content: space-between;
+  padding-block: 8px;
+}
+.glossary-list .list:focus-visible {
+  outline-offset: -2px;
 }
 
 /* コマンドパレット */

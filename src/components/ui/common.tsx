@@ -46,6 +46,12 @@ export function artifact(title: string, extra: Partial<PortfolioArtifact> = {}):
 }
 export const useHub = create<{ draft: string | null }>()(() => ({ draft: null }))
 export const hub = (draft: string | null = '') => useHub.setState({ draft })
+/** term: null で閉じる。'' で検索画面、用語 ID か文字列でその語を開く。seq は開き直しのたびに中身を初期化する */
+export const useGlossaryDrawer = create<{ term: string | null; seq: number }>()(() => ({ term: null, seq: 0 }))
+export const openGlossaryDrawer = (term: string | null = '') =>
+  useGlossaryDrawer.setState(({ seq }) => ({ term, seq: seq + 1 }))
+export const isGlossaryShortcut = (e: KeyboardEvent) =>
+  (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd'
 export const usePalette = create<{ open: boolean }>()(() => ({ open: false }))
 export const palette = (open = true) => usePalette.setState({ open })
 export function useKey(fn: (event: KeyboardEvent) => void) {
@@ -148,7 +154,7 @@ export function Modal({
         if (e.key !== 'Tab') return
         const items = Array.from(
           e.currentTarget.querySelectorAll<HTMLElement>(
-            'button:enabled,input:enabled,select:enabled,textarea:enabled,[tabindex="0"]',
+            'a[href],button:enabled,input:enabled,select:enabled,textarea:enabled,[tabindex="0"]',
           ),
         )
         const first = items[0],
@@ -177,4 +183,42 @@ export function digits(text: string) {
       v
     ),
   )
+}
+
+/** 移動先 main の中で最初に受け取らせる操作要素。選択中のタブを最優先する */
+const WORKSPACE_TARGETS = [
+  '[role="tab"][aria-selected="true"]',
+  'a[href],button:enabled,input:enabled,select:enabled,textarea:enabled,[tabindex="0"]',
+]
+/** 遅延ロード(Suspense の Skeleton)を待つ上限。超えたら main 自身へ渡す */
+export const WORKSPACE_FOCUS_FRAMES = 30
+let workspaceFocusSeq = 0
+
+/**
+ * 実ツールへ移った直後、元のボタンはアンマウントされうるので移動先へフォーカスを渡す。
+ * main(.workspace)内の先頭の操作要素を優先し、無ければ数フレーム待ってから main 自身へ。
+ * 移動先が自分でフォーカスを置いた場合・利用者が別の場所へ動かした場合は触らない。
+ * 連続で呼ばれたら最後の呼び出しだけが動く
+ */
+export function focusWorkspaceTarget() {
+  const seq = ++workspaceFocusSeq
+  let baseline: Element | null | undefined
+  let frame = 0
+  const tick = () => {
+    if (seq !== workspaceFocusSeq) return
+    const main = document.querySelector<HTMLElement>('main')
+    const active = document.activeElement
+    if (main && active && active !== main && main.contains(active)) return
+    if (baseline === undefined) baseline = active
+    else if (active !== baseline && active !== main && active !== document.body) return
+    if (main) {
+      for (const selector of WORKSPACE_TARGETS) {
+        const target = main.querySelector<HTMLElement>(selector)
+        if (target) return target.focus()
+      }
+    }
+    if (++frame < WORKSPACE_FOCUS_FRAMES) return void requestAnimationFrame(tick)
+    main?.focus()
+  }
+  requestAnimationFrame(tick)
 }

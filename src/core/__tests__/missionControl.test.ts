@@ -1,9 +1,16 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { LESSONS } from '../../data/curriculum'
+import { GUIDE_MODULES } from '../../data/beginnerHardwareGuide'
+import { LESSONS, type DeepLink } from '../../data/curriculum'
 import { INTERVIEW_DRILLS, QUIZZES } from '../../data/drills'
 import { GLOSSARY } from '../../data/glossary'
 import { SAMPLE_ARTIFACT } from '../../data/samplePortfolio'
+import { CUSTOM_HEADSET } from '../headsets'
+import CalculatorsView from '../../features/calculators/CalculatorsView'
 import { shouldRunHero } from '../../features/dashboard/heroMotion'
+import PortfolioView from '../../features/portfolio/PortfolioView'
+import { useAppStore } from '../../store/useAppStore'
 import { buildCommands, COMMAND_GROUPS, filterCommands } from '../commands'
 import { dailyChallenge } from '../dailyChallenge'
 import { bestReduction, recentEvidence } from '../evidence'
@@ -37,7 +44,29 @@ describe('command palette index', () => {
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
     expect(GLOSSARY.length).toBeGreaterThanOrEqual(75)
     expect(count(COMMAND_GROUPS.generator)).toBe(8)
+    expect(GUIDE_MODULES).toHaveLength(8)
+    expect(count(COMMAND_GROUPS.guide)).toBe(GUIDE_MODULES.length)
     expect(new Set(commands.map((command) => command.id)).size).toBe(commands.length)
+  })
+
+  it('finds guide modules and the glossary drawer action', () => {
+    const ids = (query: string) => filterCommands(commands, query).map((command) => command.id)
+    expect(ids('BOM')).toEqual(expect.arrayContaining(['guide:h-2', 'guide:h-3']))
+    expect(ids('Level 1')).toContain('guide:level-1')
+    expect(ids('単語辞書')).toContain('action:open-glossary')
+  })
+
+  it('opens the selected guide module from every guide command', () => {
+    try {
+      for (const item of GUIDE_MODULES) {
+        const command = commands.find((entry) => entry.id === 'guide:' + item.id)!
+        if (command.run.type !== 'link') throw new Error('link ではありません')
+        useAppStore.getState().openDeepLink(command.run.link)
+        expect(useAppStore.getState()).toMatchObject({ activeTab: 'academy', academyPanel: 'guide', guideModuleId: item.id })
+      }
+    } finally {
+      useAppStore.setState(useAppStore.getInitialState(), true)
+    }
   })
 
   it('offers the OSC action only on desktop', () => {
@@ -136,5 +165,51 @@ describe('hero motion gate', () => {
     expect(shouldRunHero({ ...running, windowFocused: false })).toBe(false)
     expect(shouldRunHero({ ...running, inViewport: false })).toBe(false)
     expect(shouldRunHero({ ...running, reducedMotion: true })).toBe(false)
+  })
+})
+
+describe('non-string presetParams', () => {
+  const broken = { toString: 0 }
+
+  function render(link: DeepLink, view: typeof CalculatorsView) {
+    const initial = useAppStore.getInitialState()
+    const defaults = { ...initial }
+    try {
+      useAppStore.getState().openDeepLink(link)
+      // サーバー描画の zustand は getInitialState() を読む
+      Object.assign(initial, useAppStore.getState())
+      return renderToStaticMarkup(createElement(view))
+    } finally {
+      Object.assign(initial, defaults)
+      useAppStore.setState(defaults, true)
+    }
+  }
+  const link = (targetTab: DeepLink['targetTab'], params: Record<string, unknown>) =>
+    ({ targetTab, presetParams: params }) as DeepLink
+
+  it('ignores them in the calculators', () => {
+    expect(() => render(link('calculators', { panel: broken }), CalculatorsView)).not.toThrow()
+    expect(() => render(link('calculators', { panel: 'frame-budget', hz: broken, cpuMs: broken }), CalculatorsView)).not.toThrow()
+  })
+
+  it('shows the default instead of a boolean preset in a number input', () => {
+    useAppStore.setState({ selectedHeadsetId: 'custom', customHeadset: { ...CUSTOM_HEADSET, width: 2345 } })
+    const html = render(link('calculators', { panel: 'optics', width: true }), CalculatorsView)
+    expect(html).not.toContain('value="true"')
+    expect(html).toContain('value="2345"')
+  })
+
+  it('ignores them in the portfolio', () => {
+    expect(() => render(link('portfolio', { artifactId: broken, category: broken }), PortfolioView)).not.toThrow()
+  })
+
+  it('keeps the current guide module when module is not a string', () => {
+    try {
+      useAppStore.getState().setGuideModule('h-2')
+      useAppStore.getState().openDeepLink(link('academy', { panel: 'guide', module: broken }))
+      expect(useAppStore.getState()).toMatchObject({ academyPanel: 'guide', guideModuleId: 'h-2' })
+    } finally {
+      useAppStore.setState(useAppStore.getInitialState(), true)
+    }
   })
 })

@@ -3,13 +3,14 @@ import { getPlatformCapabilities } from '@/lib/tauriBridge'
 import { CornerDownLeft, Search } from 'lucide-react'
 import { buildCommands, filterCommands, type Command, type CommandAction } from '@/core/commands'
 import { useAppStore } from '@/store/useAppStore'
-import { app, artifact, digits, hub, palette, usePalette } from './common'
+import { app, artifact, digits, hub, openGlossaryDrawer, palette, usePalette } from './common'
 import { toggleOsc } from './toggleOsc'
 
 export const CAPTURE_EVENT = 'vrforge:capture'
 
 function perform(action: CommandAction) {
   if (action === 'open-ai') hub()
+  else if (action === 'open-glossary') openGlossaryDrawer('')
   else if (action === 'toggle-osc') void toggleOsc()
   else if (action === 'capture') {
     // 3D Lab 表示中は画面を作り直さず、いまの条件のまま撮影する
@@ -21,6 +22,10 @@ function perform(action: CommandAction) {
     app().openDeepLink({ targetTab: 'portfolio', presetParams: { artifactId: work.id, panel: 'artifacts' } })
   }
 }
+
+/** ドロワーを開く操作は、閉じたあとのフォーカスをドロワー側に任せる */
+const opensDrawer = ({ run }: Command) =>
+  run.type === 'action' && (run.action === 'open-ai' || run.action === 'open-glossary')
 
 function PaletteDialog() {
   const listening = useAppStore((s) => s.oscListening)
@@ -38,7 +43,7 @@ function PaletteDialog() {
     el.showModal()
     return () => {
       el.close()
-      // 実行せず閉じたときは呼び出し元へ、実行したときは移動先の本文へ
+      // 移動する操作を実行したときは移動先の本文へ。それ以外は呼び出し元へ(ドロワーは閉じると呼び出し元に戻る)
       if (ran.current) requestAnimationFrame(() => document.querySelector<HTMLElement>('main')?.focus())
       else if (trigger?.isConnected) trigger.focus()
     }
@@ -49,7 +54,7 @@ function PaletteDialog() {
 
   function run(command: Command | undefined) {
     if (!command) return
-    ran.current = true
+    ran.current = !opensDrawer(command)
     palette(false)
     if (command.run.type === 'tab') app().setActiveTab(command.run.tab)
     else if (command.run.type === 'link') app().openDeepLink(command.run.link)

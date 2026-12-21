@@ -1,4 +1,4 @@
-import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft } from 'lucide-react'
+import { Box, Calculator, PanelsTopLeft, Terminal, BookOpen, BriefcaseBusiness, Bot, Headset, Search, ArrowLeft, BookMarked } from 'lucide-react'
 import { type ReactNode, useContext, useEffect, useState } from 'react'
 import { getHeadset, HEADSETS, type HeadsetId } from '@/core/headsets'
 import { WORKSPACES, workspaceName, type NavGroup } from '@/data/catalog'
@@ -7,7 +7,7 @@ import type { WorkspaceTab } from '@/data/curriculum'
 import { useAppStore } from '@/store/useAppStore'
 import { getPlatformCapabilities, getSystemTelemetry, inspectOpenXrRuntime, listenOscMessages } from '@/lib/tauriBridge'
 import { DesktopEnvironmentContext, type DesktopEnvironment } from '@/lib/desktopEnvironment'
-import { app, useKey, hub, fail, digits, palette } from '../ui/common'
+import { app, useKey, hub, fail, digits, palette, openGlossaryDrawer, isGlossaryShortcut } from '../ui/common'
 import { CommandPalette } from '../ui/CommandPalette'
 import { StatusIndicator } from '../instruments/StatusIndicator'
 import { BrandMark } from './BrandMark'
@@ -87,6 +87,10 @@ function TopBar() {
           <kbd>Ctrl+K</kbd>
         </button>
         <StatusIndicator tone={listening ? 'ok' : 'off'}>OSC {listening ? '待受中' : '停止'}</StatusIndicator>
+        <button aria-keyshortcuts="Control+Shift+D" title="単語辞書 (Ctrl+Shift+D)" onClick={() => openGlossaryDrawer()}>
+          <BookMarked aria-hidden />
+          <span className="max-[1080px]:sr-only">単語辞書</span>
+        </button>
         <button className="text-foreground" onClick={() => hub()}>
           <Bot aria-hidden />
           AI Engine Hub
@@ -170,6 +174,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [activeTab])
   useKey((e) => {
+    if (isGlossaryShortcut(e)) {
+      e.preventDefault()
+      if (!e.repeat) openGlossaryDrawer()
+      return
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
     if (/^[1-6]$/.test(e.key)) {
       e.preventDefault()

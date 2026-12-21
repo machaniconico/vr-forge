@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle, XCircle, Bot, Check } from 'lucide-react'
-import { LESSONS, TRACKS, type TrackId } from '@/data/curriculum'
+import { LESSONS, TRACKS, type DeepLink, type TrackId } from '@/data/curriculum'
 import { QUIZZES, INTERVIEW_DRILLS, PROFILE_CASES, CODE_CHALLENGES } from '@/data/drills'
-import { GLOSSARY, searchGlossary } from '@/data/glossary'
+import { GLOSSARY, searchGlossary, type GlossaryLevel } from '@/data/glossary'
 import { useAppStore, type AcademyPanel } from '@/store/useAppStore'
 import { app, Tabs, useKey, hub, digits } from '@/components/ui/common'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { LevelBadge, LevelFilter, PlainSummary } from '@/components/ui/glossaryParts'
 import { AcademyLink } from './AcademyLink'
+import { BeginnerHardwareGuide } from './BeginnerHardwareGuide'
 import { LessonArticle } from './LessonArticle'
 import { PracticalExercise, WhiteboardExercise } from './PracticalDrills'
 import { ProjectView } from './ProjectView'
@@ -182,7 +184,10 @@ function Exercise({ interview }: { interview: boolean }) {
 }
 function Practice() {
   const panels = ['quizzes', 'drills', 'profiles', 'code-challenges', 'whiteboard']
-  const [mode, change] = useState(() => Math.max(0, panels.indexOf(String(app().deepLinkPayload?.presetParams.panel))))
+  const [mode, change] = useState(() => {
+    const panel = app().deepLinkPayload?.presetParams.panel
+    return Math.max(0, panels.indexOf(typeof panel === 'string' ? panel : ''))
+  })
   return (
     <div className="academy-practice column flex-1">
       <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (6)', 'バグ修正 (6)', 'ホワイトボード (6)']}
@@ -199,11 +204,22 @@ function Practice() {
 }
 
 const glossaryById = new Map(GLOSSARY.map((entry) => [entry.id, entry]))
+/** フォーカスを渡し終えた deepLink。タブの切り替えで用語集が作り直されても奪い直さない */
+const focusedLinks = new WeakSet<DeepLink>()
+
+/** 辞書ドロワーの全画面表示は遷移元のボタンが消えるので、移動先の見出し(無ければ検索欄)へ一度だけ移す */
+export function focusGlossaryArrival(link: DeepLink | null, heading: HTMLElement | null, input: HTMLElement | null) {
+  if (link?.presetParams.panel !== 'glossary' || focusedLinks.has(link)) return
+  focusedLinks.add(link)
+  ;(heading ?? input)?.focus()
+}
 
 function Glossary() {
-  const initial = String(app().deepLinkPayload?.presetParams.term ?? '')
+  const term = app().deepLinkPayload?.presetParams.term
+  const initial = typeof term === 'string' ? term : ''
   const [query, set] = useState(glossaryById.has(initial) ? '' : initial)
   const [category, change] = useState<TrackId>()
+  const [level, setLevel] = useState<GlossaryLevel>()
   const [id, select] = useState(initial)
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -217,7 +233,10 @@ function Glossary() {
     }
   })
 
-  const entries = searchGlossary(query, category)
+  // Modal がフォーカスを戻そうとした後に動かすため useEffect を使う
+  useEffect(() => focusGlossaryArrival(app().deepLinkPayload, heading.current, input.current), [])
+
+  const entries = searchGlossary(query, category, level)
   const current = entries.find((entry) => entry.id === id) ?? entries[0]
   useEffect(() => {
     if (!moveFocus.current) return
@@ -231,6 +250,7 @@ function Glossary() {
     moveFocus.current = true
     set('')
     change(undefined)
+    setLevel(undefined)
     select(relatedId)
   }
 
@@ -239,6 +259,7 @@ function Glossary() {
       <aside className="panel column min-h-0 p-2" aria-label="用語の検索と絞り込み">
         <div className="stack px-2 py-2">
           <label className="field">用語検索 <input ref={input} type="search" value={query} onChange={(e) => set(e.target.value)} /></label>
+          <LevelFilter value={level} change={setLevel} />
           <label className="field">カテゴリ
             <select value={category ?? ''} onChange={(e) => change((e.target.value as TrackId) || undefined)}>
               <option value="">全カテゴリ</option>
@@ -252,15 +273,22 @@ function Glossary() {
             <button className="list" key={entry.id} aria-current={current?.id === entry.id} onClick={() => {
               if (current?.id === entry.id) heading.current?.focus()
               else { moveFocus.current = true; select(entry.id) }
-            }}>{entry.term}</button>
+            }}>
+              <span>{entry.term}</span>
+              <span className="ml-auto"><LevelBadge level={entry.level} /></span>
+            </button>
           ))}
         </div>
       </aside>
       <section className="panel scroll" aria-label="用語の詳細" key={current?.id ?? 'empty'}>
         {current ? (
           <article className="reading academy-article">
-            <h2 className="academy-title" ref={heading} tabIndex={-1}>{current.term}</h2>
+            <div className="row flex-wrap">
+              <h2 className="academy-title" ref={heading} tabIndex={-1}>{current.term}</h2>
+              <LevelBadge level={current.level} />
+            </div>
             {current.aliases && <small className="text-muted-foreground">{current.aliases}</small>}
+            <PlainSummary text={current.plainSummary} />
             <p>{digits(current.definition)}</p>
             <section className="academy-section">
               <h3>現場で問題になる理由</h3>
@@ -280,23 +308,23 @@ function Glossary() {
             </section>
           </article>
         ) : (
-          <EmptyState message={`「${query}」に一致する用語はありません`} label="絞り込みを解除"
-            action={() => { set(''); change(undefined); input.current?.focus() }} />
+          <EmptyState message={query ? `「${query}」に一致する用語はありません` : 'この条件に一致する用語はありません'} label="絞り込みを解除"
+            action={() => { set(''); change(undefined); setLevel(undefined); input.current?.focus() }} />
         )}
       </section>
     </div>
   )
 }
 
-const panels: AcademyPanel[] = ['curriculum', 'practice', 'glossary', 'projects']
+const panels: AcademyPanel[] = ['curriculum', 'guide', 'practice', 'glossary', 'projects']
 
 export default function LearnView() {
   const panel = useAppStore((s) => s.academyPanel)
   const setPanel = useAppStore((s) => s.setAcademyPanel)
   return (
     <div className="academy column flex-1">
-      <Tabs names={['カリキュラム', '演習＆技術面接', '用語集', '実践課題']} index={panels.indexOf(panel)} change={(index) => setPanel(panels[index])}>
-        {panel === 'curriculum' ? <Curriculum /> : panel === 'practice' ? <Practice /> : panel === 'glossary' ? <Glossary /> : <ProjectView />}
+      <Tabs names={['カリキュラム', '入門・機材ガイド', '演習＆技術面接', '用語集', '実践課題']} index={panels.indexOf(panel)} change={(index) => setPanel(panels[index])}>
+        {panel === 'curriculum' ? <Curriculum /> : panel === 'guide' ? <BeginnerHardwareGuide /> : panel === 'practice' ? <Practice /> : panel === 'glossary' ? <Glossary /> : <ProjectView />}
       </Tabs>
     </div>
   )

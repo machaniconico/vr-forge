@@ -1,9 +1,16 @@
 import type { DeepLink, TrackId } from './curriculum'
 
+export type GlossaryLevel = 'intro' | 'basic' | 'field'
+
+export const GLOSSARY_LEVEL_LABELS: Record<GlossaryLevel, string> = { intro: '超入門', basic: '基礎', field: '現場' }
+
 export interface GlossaryEntry {
   id: string
   term: string
   category: TrackId
+  level: GlossaryLevel
+  /** 完全未経験者向けのやさしいひとこと解説 */
+  plainSummary: string
   definition: string
   aliases?: string
   whyItMatters: string
@@ -27,6 +34,11 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['Micro-OLED', 'シリコン基板上に作る微細な有機 EL パネル。', 'OLEDoS'],
     ['Pancake Optics', '偏光と反射を利用して光路を折り畳むレンズ構成。', 'パンケーキ光学'],
     ['Birdbath Optics', 'ビームスプリッターと反射面を用いて画像を重ねる光学構成。', 'バードバス'],
+    ['HMD', '頭部に装着し、左右の眼の前に映像を表示する装置。Head-Mounted Display の略。', 'ヘッドマウントディスプレイ VRゴーグル'],
+    ['リフレッシュレート', 'ディスプレイが 1 秒間に表示を更新する回数。単位は Hz。', 'refresh rate Hz'],
+    ['レイテンシー', '操作や入力が発生してから、結果が返るまでの遅れ時間。', '遅延 latency'],
+    ['色収差', 'レンズが光の波長ごとに異なる屈折をするため、色ごとに像の位置や大きさがずれる現象。', 'chromatic aberration'],
+    ['ゴッドレイ', 'フレネルレンズの同心円状の段差で光が散り、明るい物体から放射状の筋や光のにじみが見える現象。', 'god rays フレネル 迷光'],
   ],
   spatial: [
     ['右手系', 'X と Y の外積が Z を向く向き付け。OpenXR と Blender が採用する。', 'RH'],
@@ -41,6 +53,10 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['ポーズ', '位置と向きの組。XR の視点や手の状態の表現に使う。', 'pose'],
     ['Local Floor', 'OpenXR 1.1 の床高基準を持つローカル参照空間。', 'XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR'],
     ['XR_EXT_hand_tracking', '関節ごとの手姿勢、半径、位置の有効性を取得する OpenXR 拡張。', 'ハンドトラッキング'],
+    ['3DoF', '頭や機器の向き(回転の 3 軸)だけを追跡する方式。', '3 degrees of freedom 3自由度'],
+    ['6DoF', '向き(回転の 3 軸)に加えて位置(移動の 3 軸)も追跡する方式。', '6 degrees of freedom 6自由度'],
+    ['SLAM', 'カメラやセンサーの情報から、周囲の地図作成と自分の位置推定を同時に行う技術。', 'Simultaneous Localization and Mapping 自己位置推定'],
+    ['グローバルシャッター', '撮像素子の全画素を同じ瞬間に露光する方式。行ごとに時刻がずれるローリングシャッターと対比される。', 'global shutter ローリングシャッター'],
   ],
   graphics: [
     ['Tile-Based GPU', '画面を小領域に分けてオンチップメモリを活用する描画方式。', 'タイルベース'],
@@ -63,6 +79,14 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['Tile Resolve', 'タイル内の複数サンプルを単一サンプルの画像にまとめる処理。', 'MSAA resolve'],
     ['Variable Rate Shading', '領域ごとにフラグメントシェーディングの頻度を指定する手法。', 'VRS'],
     ['Foveated Streaming', '通信や符号化の画質を視野位置に応じて配分する手法。', '視線追従ストリーミング'],
+    ['FPS', '1 秒間に描画されるフレーム数。Frames Per Second の略。', 'フレームレート frames per second'],
+    ['ポリゴン', '3D の形を作る多角形の面。リアルタイム描画では主に三角形に分割して扱う。', 'polygon 三角形'],
+    ['メッシュ', '頂点、辺、面の集まりで表した 3D の形状データ。', 'mesh'],
+    ['テクスチャ', '3D の表面に貼る画像データ。色のほか凹凸や粗さの情報も持たせる。', 'texture'],
+    ['マテリアル', '表面の見え方を決める設定の組。シェーダーにテクスチャや数値を割り当てる。', 'material 材質'],
+    ['シェーダー', '頂点の位置や画素の色などを GPU 上で計算するプログラム。', 'shader'],
+    ['LOD', '視点からの距離などに応じて、モデルの詳細度を切り替える仕組み。', 'Level of Detail 詳細度'],
+    ['ベイパーチャンバー', '内部に封入した液体の蒸発と凝縮で、発熱部の熱を薄い板全体へ素早く広げる放熱部品。', 'vapor chamber 放熱 冷却'],
   ],
   pipeline: [
     ['OpenXR', 'アプリケーションから XR ランタイムへ接続する Khronos の標準 API。'],
@@ -84,6 +108,12 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['Spatial Entity Framework', 'OpenXR で検出された空間要素をコンテキスト、エンティティ、スナップショットとして扱う拡張群。', 'XR_EXT_spatial_entity'],
     ['Spatial Containers', 'OpenXR でランタイムが提供する空間ウィンドウへ 2D / 3D コンテンツを表示する拡張群。', '空間ウィンドウ'],
     ['XR_EXT_spatial_image_tracking', '既知の画像を認識し、その姿勢を Spatial Entity として扱う OpenXR 拡張。', '画像追跡'],
+    ['コライダー', '衝突や接触の判定に使う、見た目とは別に定義できる形状。', 'collider 当たり判定'],
+    ['WebXR', 'Web ブラウザーから VR / AR 機器を扱うための W3C の API。', 'WebXR Device API'],
+    ['GLB', 'glTF 2.0 の形状、材質、テクスチャなどを 1 ファイルにまとめるバイナリ形式。', 'glTF Binary'],
+    ['VRM', '人型 3D アバター向けの、glTF 2.0 を基にしたファイル形式。', 'アバター形式'],
+    ['ゲームエンジン', '描画、入力、物理、音などをまとめて提供し、アプリ制作を支える開発環境。', 'game engine Unity Unreal'],
+    ['MIPI CSI-2', 'カメラモジュールと SoC を高速な差動信号でつなぐ MIPI Alliance のカメラ接続規格。', 'カメラインターフェース camera serial interface'],
   ],
   ux: [
     ['感覚不一致', '映像が示す移動や加速と前庭などの感覚が一致しない状態。', 'sensory conflict'],
@@ -95,6 +125,9 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['プレイ境界', '物理的な障害物に近づくリスクを知らせるためランタイムが扱う境界。', 'guardian chaperone'],
     ['到達範囲', '無理なく両手を伸ばして操作できる範囲。座位や利き手も含めて検証する。'],
     ['SSQ', 'シミュレータ酔いの症状を記録する Simulator Sickness Questionnaire。'],
+    ['レイキャスト', 'ある点から線を伸ばし、最初に当たる物体などを調べる判定。', 'raycast レイ'],
+    ['VR酔い', 'VR の利用中や利用後に、吐き気、めまい、眼の疲れなどが起きる状態。', 'cybersickness 3D酔い'],
+    ['ハプティクス', '振動や力などで触った感覚を利用者に返す技術。', 'haptics 触覚フィードバック'],
   ],
   career: [
     ['STAR', '状況と課題、アプローチ、結果を整理する面接の枠組み。VR Forge では結果に加えて学びを記録する。'],
@@ -105,6 +138,11 @@ const terms: Record<TrackId, readonly (readonly [string, string, string?])[]> = 
     ['既知の制約', '未検証の機種、対応外機能、再現を妨げる依存条件などの一覧。'],
     ['アセット帰属', '外部素材の出典、著作者、ライセンス、変更点を明示すること。', 'attribution クレジット'],
     ['A/B 比較', '同じ試験条件で変数を一つ変え、結果の差を測る方法。'],
+    ['ポートフォリオ', '制作物と担当範囲、工夫、結果をまとめ、実力を示す作品集。', 'portfolio 作品集'],
+    ['Git リポジトリ', 'ファイルと変更履歴をまとめて管理する保管場所。', 'repository repo'],
+    ['BOM', '製品を構成する部品の一覧と数量、単価をまとめた部品表。BOM 原価は部材費の合計で、組立や開発費は含まない。', 'Bill of Materials 部品表 部材原価'],
+    ['EVT / DVT / PVT', 'ハードウェア量産前の試作段階。技術検証、設計検証、量産工程検証の順に進め、各段階の通過基準で次へ進むかを判断する。', 'EVT/DVT/PVT EVT DVT PVT 試作 量産試作'],
+    ['歩留まり', '製造した数のうち、検査に合格して出荷できる良品の割合。', 'yield 良品率'],
   ],
 }
 
@@ -200,6 +238,152 @@ const fieldNotes: Record<string, readonly [string, keyof typeof links, string, .
   "既知の制約": ["未試験の端末や場面が明示されていると、読み手が成果の適用範囲を判断できる。", "budget", "再現手順", "アセット帰属"],
   "アセット帰属": ["外部素材と自作範囲を区別しないと、レビュー対象の技術と配布できる範囲が曖昧になる。", "gpu", "STAR", "既知の制約"],
   "A/B 比較": ["熱や経路を同時に変えると因果を説明できない。ラン順と分布を記録する。", "budget", "ベンチマーク", "p95"],
+  "HMD": ["機種ごとに解像度、追跡、性能が違うため、対象を決めずに作ると実機で見え方や操作が崩れる。", "optics", "FOV", "6DoF", "OpenXR"],
+  "リフレッシュレート": ["90 Hz なら 1 フレームは約 11.11 ms。目標の値で処理の時間上限が決まる。", "budget", "FPS", "フレームバジェット"],
+  "レイテンシー": ["頭の動きに映像が遅れると不快感につながる。どの区間の遅れかを分けて測る。", "budget", "Motion-to-Photon", "VR酔い"],
+  "3DoF": ["身を乗り出しても視点が移動しないため、近くの物を覗き込む体験は設計できない。", "coordinates", "6DoF", "HMD"],
+  "6DoF": ["歩行やしゃがみが反映されるので、現実の壁との距離や床の高さまで考える必要がある。", "coordinates", "3DoF", "SLAM", "ルームスケール"],
+  "SLAM": ["暗い部屋や模様の少ない壁では追跡が不安定になり、仮想物の位置がずれることがある。", "coordinates", "6DoF", "Spatial Anchors"],
+  "FPS": ["目標の更新回数に届かないと、カクつきや二重像が出て酔いの原因にもなる。", "budget", "リフレッシュレート", "フレームバジェット"],
+  "ポリゴン": ["数が多すぎると、特に単体型の HMD では頂点処理の負荷で描画が間に合わなくなる。", "gpu", "メッシュ", "LOD"],
+  "メッシュ": ["似た見た目でも分割の細かい形状や多数の部品は、描画の負荷を押し上げる。", "gpu", "ポリゴン", "マテリアル", "コライダー"],
+  "テクスチャ": ["大きすぎる画像はメモリを圧迫する。サイズと圧縮形式を対象の機器に合わせて選ぶ。", "gpu", "マテリアル", "メッシュ"],
+  "マテリアル": ["種類が増えると描画をまとめにくくなり、ドローコールが増える原因になる。", "gpu", "シェーダー", "テクスチャ", "ドローコール"],
+  "シェーダー": ["画素ごとの計算が重いと左右の眼の分だけ負荷が膨らむ。両眼で正しく出るかも確認する。", "gpu", "マテリアル", "オーバードロー"],
+  "LOD": ["遠くの物を細かいまま描くと負荷が無駄になる。切替の瞬間が目立たないかも確かめる。", "gpu", "ポリゴン", "FPS"],
+  "コライダー": ["見た目どおりの複雑な形にすると判定が重くなる。箱や球などの単純な形を優先する。", "coordinates", "レイキャスト", "メッシュ"],
+  "WebXR": ["インストールなしで試せる一方、使える機能はブラウザーと機器で違うため実行時に確認する。", "coordinates", "OpenXR", "HMD"],
+  "GLB": ["受け渡し先が拡張に未対応だと材質が変わる。読み込んだ結果を実際の環境で確認する。", "gpu", "VRM", "メッシュ", "テクスチャ"],
+  "VRM": ["版や読み込み側の対応差で表情や揺れ物が変わる。利用条件のライセンス情報も確認する。", "gpu", "GLB", "アセット帰属"],
+  "ゲームエンジン": ["エンジンや版が違うと座標系や描画設定が変わる。使用した版は必ず記録する。", "coordinates", "シェーダー", "左手系"],
+  "レイキャスト": ["離れた UI を指して選ぶ操作の土台になる。対象と距離を絞らないと誤選択が起きる。", "coordinates", "コライダー", "到達範囲"],
+  "VR酔い": ["移動方式、描画の遅れ、個人差が重なって起きる。休憩と中断の手段を必ず用意する。", "comfort", "感覚不一致", "レイテンシー", "SSQ"],
+  "ハプティクス": ["触れた合図が返ると操作の成否が分かりやすい。強すぎる振動や鳴り続ける振動は負担になる。", "comfort", "レイキャスト", "Action Set"],
+  "ポートフォリオ": ["採用側は完成品だけでなく判断の過程を見る。自分が作った範囲を明示する。", "budget", "STAR", "Git リポジトリ", "アセット帰属"],
+  "Git リポジトリ": ["履歴と手順が残っていれば、第三者が作業の過程と再現方法を確認できる。", "budget", "ポートフォリオ", "再現手順"],
+  "色収差": ["周辺ほど色ずれが大きく、細い文字の縁に色がにじむ。レンダリング側の補正は残差を減らすが、レンズの設計自体は変えられない。", "optics", "レンズ歪み補正", "Pancake Optics", "PPD"],
+  "ゴッドレイ": ["暗い背景に白い文字を置く UI で目立ちやすい。光学方式を変えられないアプリ側では、高コントラストの配色と配置で緩和する。", "optics", "色収差", "Pancake Optics", "FOV"],
+  "グローバルシャッター": ["頭を素早く振ると、行ごとに時刻がずれる方式では特徴点の形がゆがみ、自己位置推定の誤差になる。", "coordinates", "SLAM", "6DoF", "MIPI CSI-2"],
+  "ベイパーチャンバー": ["熱が逃げないと SoC がクロックを下げ、数分後にフレームバジェットを超え始める。短時間の計測では見逃しやすい。", "budget", "フレームバジェット", "HMD", "Tile-Based GPU"],
+  "MIPI CSI-2": ["カメラ本数と解像度を増やすと配線本数、帯域、ノイズ対策が一緒に増え、パススルーの遅延にも効く。", "budget", "グローバルシャッター", "SLAM", "レイテンシー"],
+  "BOM": ["販売価格と BOM 原価の差がそのまま利益ではない。組立、検査、物流、開発費、販売手数料が別にかかる。", "optics", "歩留まり", "EVT / DVT / PVT", "Micro-OLED"],
+  "EVT / DVT / PVT": ["通過基準を決めずに次の段階へ進むと、量産直前に金型や基板の作り直しが発生し、費用と日程が大きく膨らむ。", "budget", "BOM", "歩留まり", "再現手順"],
+  "歩留まり": ["不良品の材料費と検査時間も良品の原価に上乗せされるため、歩留まりが低い部品ほど 1 台あたりの価格が上がる。", "optics", "BOM", "Micro-OLED", "EVT / DVT / PVT"],
+}
+
+const beginnerNotes: Record<string, readonly [GlossaryLevel, string]> = {
+  'FOV': ['intro', 'VR ゴーグルをのぞいたとき、どこまで横や上下が見えるかという「見える広さ」です。'],
+  'PPD': ['basic', '画面の「きめ細かさ」を、見える角度 1 度あたりの点の数で表したものです。大きいほど文字がくっきりします。'],
+  'IPD': ['basic', '左目と右目の黒目の間の長さです。ゴーグルのレンズの間隔をここに合わせると見やすくなります。'],
+  '輻輳': ['basic', '近くの物を見るとき、両目が自然と「寄り目」になる動きのことです。'],
+  '調節': ['basic', '目の中のレンズが、近くや遠くにピントを合わせる働きです。カメラのピント合わせに似ています。'],
+  'VAC': ['field', '両目の向きは「近い」と感じるのに、ピントは画面の距離に合ったまま、という食い違いです。目が疲れる原因になります。'],
+  'アイボックス': ['field', 'レンズの前で、目がこの範囲に入っていればきれいに見える、という「当たりの場所」です。'],
+  'アイレリーフ': ['basic', 'レンズから目までのちょうどよい距離です。眼鏡をかけると変わります。'],
+  'Motion-to-Photon': ['field', '頭を動かしてから、その動きが画面の光として見えるまでの時間です。短いほど自然に感じます。'],
+  'レンズ歪み補正': ['field', 'レンズを通すと曲がって見える分を、先に画像を逆向きに曲げて打ち消す処理です。'],
+  'Micro-OLED': ['field', 'とても小さいのに点がぎっしり詰まった、自分で光る画面の一種です。'],
+  'Pancake Optics': ['field', '光を何度か折り返して、ゴーグルを薄くするレンズの仕組みです。'],
+  'Birdbath Optics': ['field', '斜めの半透明の鏡などを使って、現実の景色に映像を重ねる仕組みです。AR グラスで使われます。'],
+  'HMD': ['intro', '頭にかぶって使う画面のことです。いわゆる VR ゴーグルがこれにあたります。'],
+  'リフレッシュレート': ['intro', '画面が 1 秒間に何回描き直されるかです。90 Hz なら 1 秒に 90 回で、多いほど動きがなめらかに見えます。'],
+  'レイテンシー': ['intro', '操作してから反応が返るまでの「待ち時間」です。クリックしてページが出るまでの遅れと同じ考え方です。'],
+  '右手系': ['basic', '3D の X、Y、Z の向きの決め方の一つです。右手の 3 本指で表せる並び方をします。'],
+  '左手系': ['basic', '3D の X、Y、Z の向きの決め方の一つで、左手の 3 本指で表せる並び方をします。右手系とは鏡写しです。'],
+  '基底変換': ['field', '同じ場所や向きを、別の「軸のルール」で書き直すことです。ソフト間でデータを移すときに必要になります。'],
+  'Euler 角': ['basic', '向きを「上下」「左右」「かたむき」のような 3 つの角度で表す方法です。CSS の rotateX などを順にかける感覚に近いです。'],
+  'クォータニオン': ['basic', '回転を 4 つの数で表す方法です。見ても直感的ではありませんが、なめらかで安定した回転が作れます。'],
+  'Axis-Angle': ['field', '「どの軸のまわりに」「何度回すか」の 2 つで回転を表す方法です。'],
+  'SLERP': ['field', '2 つの向きの間を、同じ速さでなめらかにつなぐ計算です。CSS のアニメーションで中間を埋めるのに似ています。'],
+  'ジンバルロック': ['field', '3 つの角度で向きを表していると、特定の姿勢で 2 つの軸が重なり、回せる方向が 1 つ減ってしまう現象です。'],
+  'ローカル空間': ['basic', '「親」を基準にした位置の測り方です。CSS で親要素を基準に absolute 配置するのに似ています。'],
+  'ポーズ': ['basic', '物がどこにあって、どちらを向いているかをまとめた情報です。'],
+  'Local Floor': ['field', '床の高さを 0 として位置を測る基準です。身長が違う人でも床がずれないようにします。'],
+  'XR_EXT_hand_tracking': ['field', 'コントローラーを持たずに、手の指の関節の位置を読み取るための追加機能です。'],
+  '3DoF': ['intro', '首を振ったり傾けたりする「向き」だけが分かる方式です。前に歩いても景色は近づきません。'],
+  '6DoF': ['intro', '向きに加えて、歩く、しゃがむといった「移動」も分かる方式です。実際に物へ近づけます。'],
+  'SLAM': ['intro', 'カメラで部屋を見ながら、周りの地図を作りつつ「自分が今どこにいるか」を割り出す技術です。'],
+  'Tile-Based GPU': ['field', '画面を小さなマス目に分けて順番に描くグラフィックチップです。スマホや単体型の VR 機器で多く使われます。'],
+  'Immediate-Mode GPU': ['field', '受け取った図形を順にそのまま描いていくタイプのグラフィックチップです。PC 向けで伝統的な方式です。'],
+  'オーバードロー': ['basic', '画面の同じ場所を何度も塗り重ねることです。半透明の要素を何枚も重ねると重くなるのはこのためです。'],
+  'ドローコール': ['basic', 'CPU が GPU に「これを描いて」と頼む 1 回分の指示です。回数が多いと準備だけで時間がかかります。'],
+  'MSAA': ['basic', '図形のふちのギザギザを目立たなくする処理の一つです。'],
+  'FFR': ['field', '視野の端のほうは粗めに描いて、処理を軽くする工夫です。'],
+  'ASW': ['field', '描画が間に合わないとき、前の画面をもとに「それらしい次の画面」を作って埋める仕組みです。'],
+  'Single-Pass Instanced': ['field', '左目用と右目用を別々に頼まず、まとめて 1 回で描いてもらう工夫です。'],
+  'Mobile Multi-View': ['field', 'スマホ系の機器で、左右の目の映像をまとめて描くための機能です。'],
+  'フレームバジェット': ['basic', '1 コマを描くのに使える時間の持ち分です。超えるとカクつきます。'],
+  'コンポジタ': ['basic', '出来上がった映像の層を重ね合わせて、ゴーグルに届ける係です。画像編集ソフトのレイヤー結合に似ています。'],
+  'p95': ['field', '100 回測ったら 95 回はこの値以内、という目安です。平均では隠れる「ときどき遅い」を見つけられます。'],
+  'Gaussian Splatting': ['field', '写真などから、ぼんやりした小さな粒をたくさん並べて立体的な景色を再現する技術です。'],
+  'Composition Layers': ['field', '文字の板や背景などを別々の層として渡し、最後にきれいに重ねてもらう仕組みです。'],
+  'Application SpaceWarp': ['field', 'アプリは半分ほどの回数だけ描き、間のコマを動きと奥行きの情報から自動で作る機能です。'],
+  'Dynamic Foveated Rendering': ['field', '目で見ている場所だけを細かく描き、周りは粗くして軽くする技術です。'],
+  'Motion Vector Reprojection': ['field', '画面の中の「どこがどちらへ動いたか」の情報を使い、次の見え方を推測して作る方法です。'],
+  'Tile Resolve': ['field', 'ギザギザ防止のために集めた複数の色を、1 つの画素の色にまとめる仕上げの処理です。'],
+  'Variable Rate Shading': ['field', '画面の場所ごとに、色の計算の細かさを変えて手間を節約する機能です。'],
+  'Foveated Streaming': ['field', '映像を通信で送るとき、見ている辺りを高画質に、周りを低画質にしてデータ量を節約する方法です。'],
+  'FPS': ['intro', '1 秒間に何コマの絵を描けているかです。パラパラ漫画の枚数が多いほどなめらかになるのと同じです。'],
+  'ポリゴン': ['intro', '3D の形を作る小さな面です。三角形をたくさん貼り合わせて、人や建物の形にします。'],
+  'メッシュ': ['intro', '点と線と面でできた、3D モデルの「形そのもの」のデータです。網目のように見えます。'],
+  'テクスチャ': ['intro', '3D の形の表面に貼る画像です。CSS の background-image を立体に貼るようなものです。'],
+  'マテリアル': ['intro', '表面が金属っぽいか、つやがあるか、といった「質感の設定」です。HTML の要素に当てる CSS の class に少し似ています。'],
+  'シェーダー': ['intro', '色や光の当たり方を GPU に計算させる小さなプログラムです。見た目のルールを自分で書ける CSS の上級版のようなものです。'],
+  'LOD': ['intro', '遠くの物は簡単な形、近くの物は細かい形に差し替えて、処理を軽くする工夫です。'],
+  'OpenXR': ['basic', 'いろいろな VR / AR 機器を、同じ書き方で動かせるようにする共通ルールです。Web の標準仕様のような役割です。'],
+  'XR ランタイム': ['basic', 'ゴーグルとアプリの間に入り、動きの検出や表示を取りまとめる土台のソフトです。'],
+  'Interaction Profile': ['field', 'コントローラーの種類ごとに、どのボタンがどこにあるかを決めた対応表です。'],
+  'Action Set': ['field', '「ゲーム中の操作」「メニューの操作」のように、場面ごとに操作をまとめた入れ物です。'],
+  'Swapchain': ['field', '表示中の絵と次に描く絵を交代で使うための、画像の置き場のセットです。'],
+  'XRI': ['basic', 'Unity で「物をつかむ」「ボタンを指す」などを作りやすくする公式の部品集です。'],
+  'URP': ['basic', 'Unity で映像の描き方を決める仕組みの一つです。軽さと幅広い機器への対応を重視しています。'],
+  'UV2': ['field', '画像の貼り方を指定する 2 枚目の展開図です。焼き付けた光や影を貼るときなどに使います。'],
+  'UdonSharp': ['field', 'VRChat のワールドの仕掛けを、C# に似た書き方で作る道具です。'],
+  'OSC': ['field', 'アプリや機器の間で「この名前の値を、これにして」と短いメッセージを送り合う仕組みです。'],
+  'Forward Shading': ['field', '物を描くその場で光の当たり方も計算する、素直な描き方です。'],
+  'OpenXR 1.1': ['field', '共通ルール OpenXR の更新版です。よく使う追加機能が標準に取り込まれました。'],
+  'Passthrough Depth API': ['field', '現実の物までの距離を調べ、手や机の後ろに CG がきちんと隠れるようにする機能です。'],
+  'Compositor Services': ['field', 'Apple の Vision Pro で、自分で描いた没入映像をシステムに渡すための窓口です。'],
+  'Eye Gaze Interaction': ['field', '目で見ている方向を、指さしのような操作に使う機能です。'],
+  'Spatial Anchors': ['basic', '現実の部屋の決まった場所に「目印のピン」を打ち、CG がそこに残り続けるようにする仕組みです。'],
+  'Spatial Entity Framework': ['field', '机や壁、目印など、現実の中で見つけた物を同じやり方で扱うための追加機能です。'],
+  'Spatial Containers': ['field', '空間に浮かぶウィンドウのような枠を用意して、その中にアプリの中身を表示する仕組みです。'],
+  'XR_EXT_spatial_image_tracking': ['field', '登録しておいた画像をカメラで見つけて、その場所と向きを追いかける追加機能です。'],
+  'コライダー': ['intro', '「ここに当たったら反応する」という透明な当たり判定の形です。クリックできる範囲の 3D 版です。'],
+  'WebXR': ['intro', 'Web ページから VR ゴーグルを使えるようにするブラウザーの機能です。JavaScript で操作します。'],
+  'GLB': ['intro', '3D モデルの形や色や画像を 1 つにまとめたファイルです。Web で 3D を配るときによく使われます。'],
+  'VRM': ['intro', '人型のアバターを、いろいろなアプリで共通して使えるようにした 3D ファイルの形式です。'],
+  'ゲームエンジン': ['intro', 'ゲームや VR アプリを作るための道具一式です。Unity や Unreal Engine が有名です。'],
+  '感覚不一致': ['basic', '目では動いているのに、体は動いていないと感じる食い違いです。乗り物酔いに似た不快感につながります。'],
+  'オプティックフロー': ['field', '自分が動くと景色が流れて見える、その流れのことです。流れが多いほど移動を強く感じます。'],
+  'ビネット': ['intro', '移動中に画面の端を暗くして、酔いにくくする設定です。'],
+  'スナップターン': ['intro', '向きをなめらかに回さず、カクッと一定の角度ずつ変える方法です。酔いを抑えやすくなります。'],
+  'テレポート': ['intro', '行きたい場所を指して、一瞬でそこへ移る移動方法です。'],
+  'ルームスケール': ['intro', '現実の部屋を実際に歩くと、VR の中でも同じように歩ける方式です。'],
+  'プレイ境界': ['intro', 'VR 中に壁や家具へぶつからないよう、動ける範囲を知らせる見えない柵です。'],
+  '到達範囲': ['basic', '座ったままや立ったままで、無理なく手が届く範囲です。'],
+  'SSQ': ['field', '酔いの症状を、決まった質問に答えてもらって点数にするアンケートです。'],
+  'レイキャスト': ['intro', '指先などから見えない線を伸ばして、何に当たったかを調べる方法です。VR のレーザーポインターの仕組みです。'],
+  'VR酔い': ['intro', 'VR を使っていて気持ち悪くなったり、目が疲れたりすることです。無理せず休むのが大切です。'],
+  'ハプティクス': ['basic', 'コントローラーの振動などで「触れた」「押せた」という手応えを伝える仕組みです。'],
+  'STAR': ['basic', '経験を「状況、課題、行動、結果」の順で話す型です。面接で話がまとまりやすくなります。'],
+  'ベンチマーク': ['basic', '同じ条件で性能を測る「力試し」です。変更の前後を比べるときに使います。'],
+  'プロファイリング': ['basic', 'アプリのどこが時間やメモリを使っているかを調べる作業です。ブラウザーの開発者ツールで測るのに似ています。'],
+  '再現手順': ['basic', 'ほかの人が同じ結果や不具合を出せるように書いた、操作の手順書です。'],
+  'スキルマトリクス': ['basic', '何がどのくらいできるかを一覧にした表です。強みと弱みが一目で分かります。'],
+  '既知の制約': ['basic', '「この機器では未確認」のように、できないことや確かめていないことを正直に書いた一覧です。'],
+  'アセット帰属': ['basic', '借りた素材の作者、入手元、利用条件をきちんと書くことです。'],
+  'A/B 比較': ['basic', '変える点を 1 つだけにして、A と B のどちらが良いかを比べる方法です。'],
+  'ポートフォリオ': ['basic', '自分が作ったものを、工夫や担当した部分と一緒に見せる作品集です。'],
+  'Git リポジトリ': ['basic', 'ファイルと「いつ何を変えたか」の履歴をまとめて保存する場所です。GitHub で公開できます。'],
+  '色収差': ['basic', '虹のように、光は色によって曲がり方が少しずつ違います。そのせいでレンズ越しの文字の縁に赤や青のにじみが出る現象です。'],
+  'ゴッドレイ': ['basic', '暗い画面に明るい物があると、そこから放射状の光の筋が見える現象です。表面に細かい段のあるフレネルレンズで起こりやすい見え方です。'],
+  'グローバルシャッター': ['field', '写真を撮るとき、画面全体を同じ一瞬で写す方式です。速く動く物を撮っても形がゆがみません。'],
+  'ベイパーチャンバー': ['field', '中の液体が蒸発と結露をくり返して、熱を板全体に素早く広げる薄い冷却板です。スマホやゲーム機でも使われます。'],
+  'MIPI CSI-2': ['field', 'スマホやゴーグルの中で、カメラとチップを結ぶ専用の高速な線のルールです。'],
+  'BOM': ['basic', '製品に使う部品の「買い物リスト」です。部品の値段を合計すると、材料だけでいくらかかるかが分かります。'],
+  'EVT / DVT / PVT': ['field', '量産の前に 3 回ほど試作して、少しずつ本番に近づける段階の呼び名です。段階ごとに合格の条件を決めて進みます。'],
+  '歩留まり': ['basic', '作った製品のうち、検査に合格した良い物の割合です。100 個作って 90 個合格なら 90 % です。'],
 }
 
 const sources: Partial<Record<string, string>> = {
@@ -211,20 +395,37 @@ const sources: Partial<Record<string, string>> = {
   'Passthrough Depth API': 'https://developers.meta.com/vr/documentation/native/android/mobile-depth/',
   'Compositor Services': 'https://developer.apple.com/documentation/CompositorServices',
   'Foveated Streaming': 'https://developer.apple.com/documentation/foveatedstreaming',
+  WebXR: 'https://www.w3.org/TR/webxr/',
+  GLB: 'https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html',
+  VRM: 'https://vrm.dev/',
 }
 
 export const GLOSSARY: readonly GlossaryEntry[] = (Object.keys(terms) as TrackId[]).flatMap((category) =>
   terms[category].map(([term, definition, aliases]) => {
     const [whyItMatters, tool, ...relatedIds] = fieldNotes[term]
-    return { id: term, term, category, definition, aliases, whyItMatters, relatedIds, deepLink: links[tool], sourceUrl: sources[term] }
+    const [level, plainSummary] = beginnerNotes[term]
+    return { id: term, term, category, level, plainSummary, definition, aliases, whyItMatters, relatedIds, deepLink: links[tool], sourceUrl: sources[term] }
   }))
 
-export function searchGlossary(query: string, category?: TrackId) {
-  const normalize = (part: string) => part.normalize('NFKC').toLowerCase()
+const normalize = (part: string) => part.normalize('NFKC').toLowerCase()
+
+/** ID または用語名(全角半角と大小は無視)が一致する語 */
+export function findGlossaryEntry(key: string) {
+  const target = normalize(key).trim()
+  return GLOSSARY.find((entry) => entry.id === key) ?? GLOSSARY.find((entry) => normalize(entry.term) === target)
+}
+
+/** 空白区切りの全語を含むものを返す。用語名や別名が一致するものを先に並べる */
+export function searchGlossary(query: string, category?: TrackId, level?: GlossaryLevel) {
   const keywords = normalize(query).trim().split(/\s+/).filter(Boolean)
-  return GLOSSARY.filter((entry) => {
-    if (category && entry.category !== category) return false
-    const searchable = normalize(`${entry.term} ${entry.aliases ?? ''} ${entry.definition}`)
-    return keywords.every((word) => searchable.includes(word))
-  })
+  const byName: GlossaryEntry[] = []
+  const byText: GlossaryEntry[] = []
+  for (const entry of GLOSSARY) {
+    if ((category && entry.category !== category) || (level && entry.level !== level)) continue
+    const name = normalize(`${entry.term} ${entry.aliases ?? ''}`)
+    const searchable = `${name} ${normalize(`${entry.definition} ${entry.plainSummary}`)}`
+    if (!keywords.every((word) => searchable.includes(word))) continue
+    ;(keywords.every((word) => name.includes(word)) ? byName : byText).push(entry)
+  }
+  return [...byName, ...byText]
 }

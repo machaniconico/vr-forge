@@ -230,3 +230,220 @@ ul.academy-list {
     overflow: visible;
   }
 }
+
+/* 入門・機材ガイド */
+.guide-nav ol {
+  display: grid;
+}
+
+.guide-part {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+  padding: 0.75rem 0.75rem 0.25rem;
+}
+
+.guide-nav .list {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.guide-badge {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--color-muted-foreground);
+}
+
+.guide-nav .list[aria-current='page'] .guide-badge {
+  color: var(--color-accent);
+}
+
+.guide-hint {
+  font-size: 12px;
+  padding: 0.75rem;
+}
+
+.guide-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.guide-table-wrap:focus-visible {
+  outline-offset: -2px;
+}
+
+.guide-table {
+  border-collapse: collapse;
+  min-width: 36rem;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.guide-table :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-table thead th {
+  background: var(--color-surface-0);
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.guide-table tbody th {
+  font-weight: 600;
+}
+
+.guide-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.guide-estimate {
+  align-items: start;
+  padding: 0.75rem;
+  border-inline-start: 2px solid var(--color-warning);
+  background: var(--color-surface-0);
+}
+
+.guide-bars {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.guide-bars figcaption {
+  color: var(--color-muted-foreground);
+  font-size: 14px;
+}
+
+.guide-bars ul {
+  display: grid;
+  gap: 1rem;
+}
+
+.guide-bars li {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.guide-bars small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-muted-foreground);
+}
+
+.guide-bars .spread {
+  align-items: start;
+}
+
+.guide-bars .spread > .num {
+  flex: none;
+  white-space: nowrap;
+}
+
+.guide-bar-track {
+  block-size: 0.75rem;
+  background: var(--color-surface-0);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-chip);
+  overflow: hidden;
+}
+
+.guide-bar {
+  display: block;
+  block-size: 100%;
+  background: var(--color-temper-b);
+}
+
+.guide-bar-assumed {
+  background: var(--color-temper-d);
+}
+
+.guide-tools {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.guide-tools .link {
+  padding-inline: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.guide-tools p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.guide-pager {
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  padding: 0 clamp(1rem, 3vw, 2rem) clamp(1rem, 3vw, 2rem);
+}
+
+/* 狭い幅: 一覧を番号ボタンの格子にして Part 1 と Part 2 を同時に見せる。題名は本文の見出しと読み上げで伝える */
+@media (max-width: 700px) {
+  .academy-layout:has(.guide-nav) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .guide-nav {
+    overflow: visible;
+  }
+
+  .guide-nav ol {
+    grid-template-columns: repeat(auto-fill, minmax(3.75rem, 1fr));
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+  }
+
+  .guide-part {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .guide-nav .list {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: 0.25rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-chip);
+  }
+
+  .guide-nav .list[aria-current='page'] {
+    border-color: var(--color-accent);
+  }
+
+  .guide-module-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .guide-hint {
+    display: none;
+  }
+}
+
+.guide-article header .level-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+
+/* 打ち写す初学者のために、記号の合字(-- など)を表示しない */
+.guide-article .code-highlight {
+  font-variant-ligatures: none;
+}

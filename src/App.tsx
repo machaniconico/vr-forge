@@ -2,6 +2,7 @@ import { errorMessage } from './core/display'
 import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { AppShell } from './components/layout/AppShell'
 import { AiDrawer } from './components/ai/AiDrawer'
+import { GlossaryDrawer } from './components/ui/GlossaryDrawer'
 import { ToastViewport } from './components/ui/ToastViewport'
 import { Skeleton } from './components/ui/Skeleton'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
@@ -75,9 +76,7 @@ export default function App() {
 }
 
 function Workspace() {
-  useEffect(() => listenWorkspaceHistory((activeTab) => {
-    if (useAppStore.getState().activeTab !== activeTab) useAppStore.setState({ activeTab, deepLinkPayload: null, academyPanel: 'curriculum' })
-  }), [])
+  useEffect(() => listenWorkspaceHistory(useAppStore.getState().restoreTab), [])
   const View = views[useAppStore((s) => s.activeTab)]
   return (
     <>
@@ -88,6 +87,7 @@ function Workspace() {
       </AppShell>
       <ToastViewport />
       <AiDrawer />
+      <GlossaryDrawer />
     </>
   )
 }
