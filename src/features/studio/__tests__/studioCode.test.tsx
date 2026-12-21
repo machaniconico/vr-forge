@@ -47,3 +47,15 @@ it('uses class-only syntax highlighting and renders generator verification instr
   expect(html).toContain('検証手順')
   expect(html).not.toMatch(/style="/)
 })
+
+it('renders the third tab with the project guide and Web ZIP action', () => {
+  initial.studio = { ...studio, tab: 2 }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(html.match(/role="tab"/g)).toHaveLength(3)
+  expect(html).toContain('プロジェクト生成')
+  expect(html).toContain('README.md')
+  expect(html).toContain('Assets/VRForge/RigSetup.cs')
+  expect(html).toContain('Quest 3')
+  expect(html).toContain('ZIP ダウンロード')
+  expect(html).not.toContain('フォルダに書き出す')
+})

@@ -1,3 +1,4 @@
+import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
 import { TriangleAlert, Bot, Save, Copy, Undo2 } from 'lucide-react'
@@ -733,8 +734,8 @@ function Code() {
 export default function StudioView() {
   const i = useAppStore((s) => s.studio.tab)
   return (
-    <Tabs names={['OSC テスター', 'コード＆連携ブリッジ']} index={i} change={(tab) => app().setStudio({ tab: tab ? 1 : 0 })}>
-      {i ? <Code /> : <Osc />}
+    <Tabs names={['OSC テスター', 'コード生成器', 'プロジェクト生成']} index={i} change={(tab) => app().setStudio({ tab: tab === 2 ? 2 : tab ? 1 : 0 })}>
+      {i === 2 ? <ScaffoldBuilder /> : i ? <Code /> : <Osc />}
     </Tabs>
   )
 }

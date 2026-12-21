@@ -4,20 +4,25 @@ import { app, fail, headset, toast } from '@/components/ui/common'
 import { errorMessage } from '@/core/display'
 import { cancelProjectScan, pickProjectDirectory, scanLocalProject, type ProjectAuditReport } from '@/lib/tauriBridge'
 
+import { ProjectPatchPanel } from './ProjectPatchPanel'
+
 const stopReason = { files: 'ファイル数の上限', time: '時間の上限', canceled: 'ユーザーによる中断' }
 const sections = [
   ['unityPackages', 'Unity パッケージ'],
-  ['unitySettings', 'Unity ステレオ・MSAA'],
+  ['unitySettings', 'Unity ステレオ・MSAA・Android XR'],
+  ['godotSettings', 'Godot OpenXR・描画設定'],
   ['unrealSettings', 'Unreal レンダリング設定'],
 ] as const
 
 export function LocalProjectAudit() {
+  const [rootPath, setRootPath] = useState<string>()
   const [report, setReport] = useState<ProjectAuditReport>()
-  const [activity, setActivity] = useState<'pick' | 'scan' | 'cancel' | 'save' | null>(null)
+  const [activity, setActivity] = useState<'pick' | 'scan' | 'cancel' | 'patch' | 'save' | null>(null)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const [savedId, setSavedId] = useState<string>()
   const [saved, setSaved] = useState(false)
+  const [stale, setStale] = useState(false)
   const busy = useRef(false)
 
   const scan = useCallback(async (droppedPath?: string) => {
@@ -28,10 +33,14 @@ export function LocalProjectAudit() {
     try {
       const root = droppedPath ?? await pickProjectDirectory()
       if (!root) return
+      setRootPath(undefined)
+      setReport(undefined)
       setProgress(0)
       setActivity('scan')
       const result = await scanLocalProject(root, setProgress)
       setReport(result)
+      setStale(false)
+      setRootPath(droppedPath ? undefined : root)
       setSavedId(undefined)
       setSaved(false)
     } catch (error) {
@@ -64,7 +73,7 @@ export function LocalProjectAudit() {
     setError('')
     const engines = report.engines.join(' / ') || '未検出'
     const summary = sections.flatMap(([key, label]) => {
-      const entries = Object.entries(report[key])
+      const entries = Object.entries(report[key] ?? {})
       return entries.length ? [label, ...entries.map(([setting, value]) => setting + ' = ' + value)] : []
     })
     try {
@@ -99,9 +108,10 @@ export function LocalProjectAudit() {
 
   return (
     <section className="stack border-b pb-4" aria-label="ローカルプロジェクト監査">
-      <button className="min-h-11" disabled={!!activity} onClick={() => void scan()}>
-        ローカルプロジェクトをスキャン (Unity / Unreal / Blender)
+      <button className="min-h-11 whitespace-normal" disabled={!!activity} onClick={() => void scan()}>
+        ローカルプロジェクトをスキャン
       </button>
+      <p className="text-muted-foreground">Unity / Unreal / Godot / Blender</p>
       {(activity === 'scan' || activity === 'cancel') && (
         <div className="row flex-wrap">
           <span role="status" className="num">
@@ -132,7 +142,7 @@ export function LocalProjectAudit() {
             <div className="spread"><dt>4 MiB 超のテクスチャ</dt><dd>{report.largeTextureCount}</dd></div>
           </dl>
           {sections.map(([key, label]) => {
-            const entries = Object.entries(report[key])
+            const entries = Object.entries(report[key] ?? {})
             return entries.length > 0 && (
               <details key={key}>
                 <summary>{label}</summary>
@@ -154,8 +164,25 @@ export function LocalProjectAudit() {
               </ul>
             </details>
           )}
-          <button disabled={!!activity || saved} onClick={() => void saveEvidence()}>
-            {saved ? '証拠を保存済み' : activity === 'save' ? '保存中' : 'Portfolio の証拠として保存'}
+          {rootPath ? <ProjectPatchPanel root={rootPath} report={report} disabled={!!activity}
+            lock={value => {
+              busy.current = value
+              setActivity(value ? 'patch' : null)
+            }}
+            refresh={async () => {
+              setSaved(false)
+              setSavedId(undefined)
+              setError('')
+              try {
+                setReport(await scanLocalProject(rootPath))
+                setStale(false)
+              } catch (e) {
+                setStale(true)
+                setError(errorMessage(e, '変更後の監査に失敗しました。再スキャンしてください。'))
+              }
+            }} /> : <p className="text-muted-foreground">設定を変更するには、スキャンボタンからフォルダを選択してください。</p>}
+          <button disabled={!!activity || saved || stale} onClick={() => void saveEvidence()}>
+            {stale ? '再スキャンが必要です' : saved ? '証拠を保存済み' : activity === 'save' ? '保存中' : 'Portfolio の証拠として保存'}
           </button>
         </div>
       )}

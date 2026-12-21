@@ -17,7 +17,10 @@ const SCAN_LIMIT: usize = 20_000;
 const SCAN_TIME: Duration = Duration::from_secs(10);
 const LARGE_TEXTURE: u64 = 4 * 1024 * 1024;
 const CONFIG_LIMIT: u64 = 2 * 1024 * 1024;
+const BACKUPS: &str = ".vr-forge-backups";
+const ROLLED_BACK: &str = "rolled-back";
 const IGNORED: &[&str] = &[
+    BACKUPS,
     "Library",
     "Temp",
     "Intermediate",
@@ -28,7 +31,10 @@ const IGNORED: &[&str] = &[
 ];
 
 #[derive(Default)]
-pub(crate) struct ProjectSelection(Mutex<Option<Directory>>);
+pub(crate) struct ProjectSelection {
+    export: Mutex<Option<Directory>>,
+    audit: Arc<Mutex<Option<Directory>>>,
+}
 
 #[derive(Default)]
 pub(crate) struct ProjectScanState(Mutex<Option<Arc<AtomicBool>>>);
@@ -43,6 +49,7 @@ pub(crate) struct ProjectAuditReport {
     skipped_entries: usize,
     unity_packages: BTreeMap<&'static str, String>,
     unity_settings: BTreeMap<String, String>,
+    godot_settings: BTreeMap<String, String>,
     unreal_settings: BTreeMap<String, String>,
     blend_files: usize,
     texture_count: usize,
@@ -222,6 +229,8 @@ impl Directory {
         if fs::read_link(self.access_path())? != self.path {
             return Err(io::Error::other("Project directory moved"));
         }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        safe_root(&self.path).map_err(io::Error::other)?;
         Ok(())
     }
 }
@@ -326,6 +335,7 @@ fn scan(
     let mut directories = vec![(entries, root_dir)];
     let mut unity = false;
     let mut unreal = false;
+    let mut godot = false;
     let mut last_progress = start
         .checked_sub(Duration::from_millis(100))
         .unwrap_or(start);
@@ -420,13 +430,23 @@ fn scan(
                 || relative.starts_with("Assets")
                     && (config_name.contains("urp") || config_name.contains("xrgeneralsettings")));
         let unreal_config = relative == Path::new("Config/DefaultEngine.ini");
-        if manifest || settings || unreal_config {
-            unity |= manifest || settings;
+        let android = relative == Path::new("Assets/Plugins/Android/AndroidManifest.xml");
+        let godot_config = relative == Path::new("project.godot");
+        if manifest || settings || unreal_config || android || godot_config {
+            unity |= manifest || settings || android;
+            godot |= godot_config;
+            unreal |= unreal_config;
             let Ok(content) = read_config(&access_path, &meta) else {
                 report.skipped_entries += 1;
                 continue;
             };
-            if manifest {
+            if godot_config {
+                collect_godot(&content, &mut report.godot_settings);
+            } else if android {
+                if collect_android(&content, &mut report.unity_settings).is_err() {
+                    report.skipped_entries += 1;
+                }
+            } else if manifest {
                 match serde_json::from_str::<serde_json::Value>(&content) {
                     Ok(data) if data["dependencies"].is_object() => {
                         for (label, package) in [
@@ -462,6 +482,7 @@ fn scan(
                 collect_settings(
                     &content,
                     &[
+                        "vr.InstancedStereo",
                         "vr.MobileMultiView",
                         "r.MobileHDR",
                         "r.MSAACount",
@@ -478,6 +499,9 @@ fn scan(
     }
     if unreal {
         report.engines.push("Unreal");
+    }
+    if godot {
+        report.engines.push("Godot");
     }
     if report.blend_files > 0 {
         report.engines.push("Blender");
@@ -617,17 +641,21 @@ pub(crate) async fn pick_project_directory(
         };
         let path = folder.into_path().map_err(|err| err.to_string())?;
         let path = safe_root(&path)?;
-        let directory = if for_export.unwrap_or(true) {
-            Some(Directory::open_tree(&path).map_err(|err| err.to_string())?)
-        } else {
-            None
-        };
-        Ok::<_, String>(Some((path, directory)))
+        Directory::open_tree(&path)
+            .map(Some)
+            .map_err(|err| err.to_string())
     })
     .await
     .map_err(|err| err.to_string())??;
-    let (path, directory) = folder.unzip();
-    *selection.0.lock().map_err(|err| err.to_string())? = directory.flatten();
+    let path = folder.as_ref().map(|dir| dir.path.clone());
+    let slot = if for_export.unwrap_or(true) {
+        &selection.export
+    } else {
+        selection.audit.as_ref()
+    };
+    if folder.is_some() || for_export.unwrap_or(true) {
+        *slot.lock().map_err(|err| err.to_string())? = folder;
+    }
     Ok(path.map(|path| path.to_string_lossy().into_owned()))
 }
 
@@ -675,7 +703,7 @@ pub(crate) async fn write_project_files(
     selection: State<'_, ProjectSelection>,
 ) -> Result<usize, String> {
     let selected = selection
-        .0
+        .export
         .lock()
         .map_err(|err| err.to_string())?
         .take()
@@ -686,9 +714,785 @@ pub(crate) async fn write_project_files(
         .map_err(|err| err.to_string())?
 }
 
+fn collect_godot(text: &str, settings: &mut BTreeMap<String, String>) {
+    let mut section = "";
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.split([';', '#']).next().unwrap_or_default().trim();
+        if let Some(name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = name;
+        } else if let Some((key, value)) = line.split_once('=') {
+            let key = if section.is_empty() {
+                key.trim().to_owned()
+            } else {
+                format!("{section}/{}", key.trim())
+            };
+            if matches!(
+                key.as_str(),
+                "xr/openxr/enabled"
+                    | "xr/shaders/enabled"
+                    | "rendering/renderer/rendering_method"
+                    | "rendering/renderer/rendering_method.mobile"
+                    | "rendering/anti_aliasing/quality/msaa_3d"
+            ) {
+                settings.insert(
+                    key,
+                    value.trim().trim_matches('"').chars().take(120).collect(),
+                );
+            }
+        }
+    }
+}
+
+fn collect_android(text: &str, settings: &mut BTreeMap<String, String>) -> Result<(), String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(text);
+    loop {
+        match reader.read_event().map_err(|e| e.to_string())? {
+            Event::Eof => return Ok(()),
+            Event::Start(tag) | Event::Empty(tag)
+                if matches!(
+                    tag.name().as_ref(),
+                    "uses-feature" | "uses-permission" | "uses-permission-sdk-23"
+                ) =>
+            {
+                let mut name = None;
+                let mut required = "true".to_string();
+                for attr in tag.attributes() {
+                    let attr = attr.map_err(|e| e.to_string())?;
+                    let value = || attr.value.chars().take(128).collect::<String>();
+                    match attr.key.as_ref() {
+                        "android:name" => name = Some(value()),
+                        "android:required" => required = value(),
+                        _ => {}
+                    }
+                }
+                if let Some(key) = name.filter(|key| {
+                    key.starts_with("android.hardware.vr.")
+                        || key.starts_with("android.software.xr.")
+                        || key.starts_with("oculus.")
+                        || key.starts_with("com.oculus.permission.")
+                        || key.starts_with("org.khronos.openxr.")
+                        || key.starts_with("android.permission.XR_")
+                }) {
+                    settings.insert(key, required);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn patch_path(name: &str) -> io::Result<PathBuf> {
+    let path = export_path(name).map_err(io::Error::other)?;
+    if path.iter().any(|part| part.eq_ignore_ascii_case(BACKUPS)) || name.len() > 1024 {
+        return Err(io::Error::other("Invalid patch path"));
+    }
+    Ok(path)
+}
+
+fn patch_write_path(name: &str) -> io::Result<PathBuf> {
+    match name {
+        "Config/DefaultEngine.ini"
+        | "project.godot"
+        | "Assets/Plugins/Android/AndroidManifest.xml" => patch_path(name),
+        _ => Err(io::Error::other("Unsupported patch target")),
+    }
+}
+
+impl Directory {
+    fn parent_for(&self, path: &Path, create: bool) -> io::Result<Self> {
+        self.check_location()?;
+        let mut dir = self.duplicate()?;
+        for part in path
+            .parent()
+            .ok_or(io::Error::other("Missing parent"))?
+            .iter()
+        {
+            dir = dir.child(part, create)?;
+        }
+        dir.check_location()?;
+        Ok(dir)
+    }
+
+    fn read_patch_text(&self, name: &str) -> io::Result<Option<String>> {
+        self.text(&patch_write_path(name)?)
+    }
+
+    fn text(&self, path: &Path) -> io::Result<Option<String>> {
+        self.check_location()?;
+        let read = || {
+            let dir = self.parent_for(path, false)?;
+            let file = dir.access_path().join(path.file_name().unwrap());
+            let meta = fs::symlink_metadata(&file)?;
+            if crate::storage::is_link(&meta) {
+                return Err(io::Error::other("Unsafe config link"));
+            }
+            let text = read_config(&file, &meta)?;
+            if text.contains('\0') {
+                return Err(io::Error::other("Binary project file"));
+            }
+            dir.check_location()?;
+            Ok(text)
+        };
+        match read() {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupEntry {
+    relative_path: String,
+    original_hash: Option<String>,
+    applied_hash: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PatchApplyResult {
+    backup_id: String,
+    applied_files: Vec<String>,
+    created_files: Vec<String>,
+}
+
+fn digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+struct Change {
+    path: PathBuf,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+impl Change {
+    fn write(&self, root: &Directory, reverse: bool) -> io::Result<()> {
+        let (expected, value) = if reverse {
+            (&self.after, &self.before)
+        } else {
+            (&self.before, &self.after)
+        };
+        let dir = root.parent_for(&self.path, value.is_some())?;
+        let target = dir.access_path().join(self.path.file_name().unwrap());
+        let mut temp = None;
+        if let Some(content) = value {
+            let mut file = tempfile::NamedTempFile::new_in(dir.access_path())?;
+            file.write_all(content.as_bytes())?;
+            if expected.is_some() {
+                let meta = fs::symlink_metadata(&target)?;
+                if !meta.is_file()
+                    || crate::storage::is_link(&meta)
+                    || meta.permissions().readonly()
+                {
+                    return Err(io::Error::other("Unsafe or read-only target"));
+                }
+                file.as_file().set_permissions(meta.permissions())?;
+            }
+            file.as_file().sync_all()?;
+            temp = Some(file);
+        }
+        if root.text(&self.path)? != *expected {
+            return Err(io::Error::other(
+                "設定ファイルが変更されました。再スキャンしてください。",
+            ));
+        }
+        dir.check_location()?;
+        match temp {
+            None => fs::remove_file(target)?,
+            Some(file) if expected.is_none() => {
+                file.persist_noclobber(target)?;
+            }
+            Some(file) => {
+                file.persist(target)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn commit_changes(root: &Directory, changes: &[Change], id: &str) -> io::Result<()> {
+    for (index, change) in changes.iter().enumerate() {
+        if let Err(err) = change.write(root, false) {
+            let mut failed = Vec::new();
+            for previous in changes[..index].iter().rev() {
+                if previous.write(root, true).is_err() {
+                    failed.push(&previous.path);
+                }
+            }
+            return Err(io::Error::other(format!(
+                "{err} (backup: {id}, 復旧失敗: {failed:?})"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn apply(
+    root: &Directory,
+    files: Vec<ExportFile>,
+    expected: Option<Vec<Option<String>>>,
+) -> io::Result<PatchApplyResult> {
+    if files.is_empty()
+        || files.len() > 64
+        || expected.as_ref().is_some_and(|v| v.len() != files.len())
+    {
+        return Err(io::Error::other("Invalid patch size"));
+    }
+    let mut entries = Vec::new();
+    let mut copies = Vec::new();
+    let mut changes = Vec::<Change>::new();
+    let mut created_files = Vec::new();
+    let mut applied_files = Vec::new();
+    let mut paths = HashSet::<PathBuf>::new();
+    for (i, file) in files.into_iter().enumerate() {
+        let path = patch_write_path(&file.relative_path)?;
+        let key = PathBuf::from(path.to_string_lossy().to_lowercase());
+        if paths
+            .iter()
+            .any(|p| key.starts_with(p) || p.starts_with(&key))
+            || file.content.len() as u64 > CONFIG_LIMIT
+            || file.content.contains('\0')
+        {
+            return Err(io::Error::other("Conflicting or invalid patch file"));
+        }
+        paths.insert(key);
+        let before = root.text(&path)?;
+        if expected.as_ref().is_some_and(|v| v[i] != before) {
+            return Err(io::Error::other(
+                "プレビュー後に変更されました。再スキャンしてください。",
+            ));
+        }
+        entries.push(BackupEntry {
+            relative_path: file.relative_path.clone(),
+            original_hash: before.as_deref().map(digest),
+            applied_hash: digest(&file.content),
+        });
+        if let Some(content) = &before {
+            copies.push(ExportFile {
+                relative_path: format!("original/{i}"),
+                content: content.clone(),
+            });
+        } else {
+            created_files.push(file.relative_path.clone());
+        }
+        applied_files.push(file.relative_path);
+        changes.push(Change {
+            path,
+            before,
+            after: Some(file.content),
+        });
+    }
+    let manifest = serde_json::to_string(&entries)?;
+    let backups = root.child(BACKUPS.as_ref(), true)?;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_nanos();
+    let backup_id = format!("{nonce}-{}", digest(&manifest));
+    backups.check_location()?;
+    fs::create_dir(backups.access_path().join(&backup_id))?;
+    let backup = backups.child(backup_id.as_ref(), false)?;
+    // Publish the manifest last, after all originals are synced and persisted.
+    copies.push(ExportFile {
+        relative_path: "manifest.json".into(),
+        content: manifest,
+    });
+    write_files(&backup, copies).map_err(io::Error::other)?;
+    backup.check_location()?;
+    commit_changes(root, &changes, &backup_id)?;
+    Ok(PatchApplyResult {
+        backup_id,
+        applied_files,
+        created_files,
+    })
+}
+
+fn backup_id_parts(id: &str) -> Option<(u128, &str)> {
+    let (timestamp, hash) = id.split_once('-')?;
+    if timestamp.is_empty()
+        || !timestamp.bytes().all(|c| c.is_ascii_digit())
+        || hash.len() != 64
+        || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some((timestamp.parse().ok()?, hash))
+}
+
+fn list_backups(root: &Directory) -> io::Result<Vec<String>> {
+    root.check_location()?;
+    let backups = match root.child(BACKUPS.as_ref(), false) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut ids = Vec::new();
+    for entry in fs::read_dir(backups.access_path())? {
+        let entry = entry?;
+        let Ok(id) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some((timestamp, _)) = backup_id_parts(&id) else {
+            continue;
+        };
+        let meta = fs::symlink_metadata(entry.path())?;
+        if !meta.is_dir() || crate::storage::is_link(&meta) {
+            continue;
+        }
+        let backup = backups.child(id.as_ref(), false)?;
+        if backup.text(Path::new(ROLLED_BACK))?.is_none()
+            && backup.text(Path::new("manifest.json"))?.is_some()
+        {
+            ids.push((timestamp, id));
+        }
+    }
+    backups.check_location()?;
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(ids.into_iter().map(|(_, id)| id).collect())
+}
+
+fn rollback(root: &Directory, id: &str) -> io::Result<Vec<String>> {
+    let (_, hash) = backup_id_parts(id).ok_or(io::Error::other("Invalid backup ID"))?;
+    root.check_location()?;
+    let backup = root
+        .child(BACKUPS.as_ref(), false)?
+        .child(id.as_ref(), false)?;
+    if backup.text(Path::new(ROLLED_BACK))?.is_some() {
+        return Ok(Vec::new());
+    }
+    let manifest = backup
+        .text(Path::new("manifest.json"))?
+        .ok_or(io::Error::other("Missing manifest"))?;
+    if hash != digest(&manifest) {
+        return Err(io::Error::other("Backup manifest changed"));
+    }
+    let entries: Vec<BackupEntry> = serde_json::from_str(&manifest)?;
+    if entries.is_empty() || entries.len() > 64 {
+        return Err(io::Error::other("Invalid manifest"));
+    }
+    let mut changes = Vec::new();
+    let mut restored = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        let path = patch_write_path(&entry.relative_path)?;
+        let before = root.text(&path)?;
+        let current_hash = before.as_deref().map(digest);
+        if current_hash == entry.original_hash {
+            continue;
+        }
+        if current_hash.as_deref() != Some(entry.applied_hash.as_str()) {
+            return Err(io::Error::other(
+                "適用後に変更されたファイルがあります。復元を中止しました。",
+            ));
+        }
+        let after = if entry.original_hash.is_some() {
+            backup.text(Path::new(&format!("original/{i}")))?
+        } else {
+            None
+        };
+        if after.as_deref().map(digest) != entry.original_hash {
+            return Err(io::Error::other("Backup content changed"));
+        }
+        changes.push(Change {
+            path,
+            before,
+            after,
+        });
+        restored.push(entry.relative_path);
+    }
+    commit_changes(root, &changes, id)?;
+    Change {
+        path: PathBuf::from(ROLLED_BACK),
+        before: None,
+        after: Some(String::new()),
+    }
+    .write(&backup, false)?;
+    Ok(restored)
+}
+
+async fn with_project<T: Send + 'static>(
+    selection: State<'_, ProjectSelection>,
+    path: String,
+    action: impl FnOnce(&Directory) -> io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    let state = selection.inner().audit.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = state.lock().map_err(|e| e.to_string())?;
+        let dir = guard
+            .as_ref()
+            .filter(|d| d.path == Path::new(&path))
+            .ok_or("監査するフォルダを再選択してください。")?;
+        dir.check_location().map_err(|e| e.to_string())?;
+        action(dir).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn read_project_text_file(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    relative_path: String,
+) -> Result<Option<String>, String> {
+    with_project(selection, root_path, move |dir| dir.read_patch_text(&relative_path)).await
+}
+
+#[tauri::command]
+pub(crate) async fn apply_project_patch(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    files: Vec<ExportFile>,
+    expected: Option<Vec<Option<String>>>,
+) -> Result<PatchApplyResult, String> {
+    with_project(selection, root_path, move |dir| apply(dir, files, expected)).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_project_patch_backups(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+) -> Result<Vec<String>, String> {
+    with_project(selection, root_path, list_backups).await
+}
+
+#[tauri::command]
+pub(crate) async fn rollback_project_patch(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    backup_id: String,
+) -> Result<Vec<String>, String> {
+    with_project(selection, root_path, move |dir| rollback(dir, &backup_id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_project_zip(
+    app: AppHandle,
+    name: String,
+    data: Vec<u8>,
+) -> Result<Option<String>, String> {
+    if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        || name.is_empty()
+        || name.len() > 64
+        || !data.starts_with(b"PK\x03\x04")
+        || data.len() > CONFIG_LIMIT as usize
+    {
+        return Err("Invalid project ZIP".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(format!("{name}.zip"))
+            .add_filter("ZIP", &["zip"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let mut path = file.into_path().map_err(|e| e.to_string())?;
+        if path.extension().is_none() {
+            path.set_extension("zip");
+        }
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        {
+            return Err("拡張子に .zip を指定してください。".into());
+        }
+        crate::storage::write_atomically(&path, &data).map_err(|e| e.to_string())?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scans_godot_and_android_xr() {
+        let root = tempfile::tempdir().unwrap();
+        fixture(root.path(),"project.godot","[xr]\nopenxr/enabled=true\nshaders/enabled=false\n[rendering]\nrenderer/rendering_method=\"mobile\"");
+        fixture(
+            root.path(),
+            "Assets/Plugins/Android/AndroidManifest.xml",
+            r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <!-- <uses-feature android:name="oculus.fake"/> -->
+            <uses-feature android:name="android.hardware.vr.headtracking"/>
+            <uses-feature android:required="false" android:name="oculus.software.handtracking"/>
+            <uses-permission android:name="com.oculus.permission.HAND_TRACKING"/>
+        </manifest>"#,
+        );
+        let report = scan(root.path(), SCAN_LIMIT, SCAN_TIME, |_| true).unwrap();
+        assert_eq!(report.engines, ["Unity", "Godot"]);
+        assert_eq!(report.godot_settings["xr/openxr/enabled"], "true");
+        assert_eq!(report.godot_settings["xr/shaders/enabled"], "false");
+        assert_eq!(
+            report.godot_settings["rendering/renderer/rendering_method"],
+            "mobile"
+        );
+        assert_eq!(report.unity_settings.len(), 3);
+        assert_eq!(
+            report.unity_settings["android.hardware.vr.headtracking"],
+            "true"
+        );
+        assert_eq!(
+            report.unity_settings["oculus.software.handtracking"],
+            "false"
+        );
+        assert_eq!(
+            report.unity_settings["com.oculus.permission.HAND_TRACKING"],
+            "true"
+        );
+    }
+
+    fn patch(name: &str) -> ExportFile {
+        ExportFile {
+            relative_path: name.into(),
+            content: "changed".into(),
+        }
+    }
+
+    #[test]
+    fn reads_only_supported_patch_targets() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        for name in [
+            "Config/DefaultEngine.ini",
+            "project.godot",
+            "Assets/Plugins/Android/AndroidManifest.xml",
+        ] {
+            assert_eq!(dir.read_patch_text(name).unwrap(), None);
+            fixture(root.path(), name, name);
+            assert_eq!(dir.read_patch_text(name).unwrap().as_deref(), Some(name));
+        }
+        fixture(root.path(), "Packages/manifest.json", "{}");
+        for name in [
+            "Packages/manifest.json",
+            "./project.godot",
+            "../project.godot",
+        ] {
+            let error = dir.read_patch_text(name).unwrap_err();
+            assert_eq!(error.to_string(), "Unsupported patch target");
+        }
+    }
+
+    #[test]
+    fn restores_original_bytes_and_removes_created_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let old = "\u{feff}[xr]\r\n; 既存";
+        fixture(root.path(), "project.godot", old);
+        assert!(apply(&dir, vec![patch("project.godot")], Some(vec![None])).is_err());
+        let result = apply(
+            &dir,
+            vec![patch("project.godot"), patch("Config/DefaultEngine.ini")],
+            None,
+        )
+        .unwrap();
+        assert_eq!(result.created_files, ["Config/DefaultEngine.ini"]);
+        assert_eq!(
+            dir.text(Path::new("project.godot")).unwrap().unwrap(),
+            "changed"
+        );
+        assert_eq!(
+            scan(root.path(), SCAN_LIMIT, SCAN_TIME, |_| true)
+                .unwrap()
+                .files_scanned,
+            2
+        );
+        fixture(root.path(), "Config/DefaultEngine.ini", "edited");
+        assert!(rollback(&dir, &result.backup_id).is_err());
+        assert_eq!(
+            dir.text(Path::new("project.godot")).unwrap().unwrap(),
+            "changed"
+        );
+        fixture(root.path(), "Config/DefaultEngine.ini", "changed");
+        assert_eq!(
+            rollback(&dir, &result.backup_id).unwrap(),
+            result.applied_files
+        );
+        assert_eq!(
+            fs::read(root.path().join("project.godot")).unwrap(),
+            old.as_bytes()
+        );
+        assert!(!root.path().join("Config/DefaultEngine.ini").exists());
+    }
+
+    #[test]
+    fn rollback_skips_already_restored_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let a = "project.godot";
+        let b = "Config/DefaultEngine.ini";
+        fixture(root.path(), a, "original a");
+        fixture(root.path(), b, "original b");
+        let result = apply(&dir, vec![patch(a), patch(b)], None).unwrap();
+        fixture(root.path(), b, "original b");
+        assert_eq!(rollback(&dir, &result.backup_id).unwrap(), [a]);
+        assert_eq!(
+            fs::read_to_string(root.path().join(a)).unwrap(),
+            "original a"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join(b)).unwrap(),
+            "original b"
+        );
+    }
+
+    #[test]
+    fn rollback_skips_missing_created_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let a = "project.godot";
+        let b = "Config/DefaultEngine.ini";
+        fixture(root.path(), a, "original");
+        let result = apply(&dir, vec![patch(a), patch(b)], None).unwrap();
+        fs::remove_file(root.path().join(b)).unwrap();
+        assert_eq!(rollback(&dir, &result.backup_id).unwrap(), [a]);
+        assert_eq!(fs::read_to_string(root.path().join(a)).unwrap(), "original");
+        assert!(!root.path().join(b).exists());
+    }
+
+    #[test]
+    fn lists_pending_backups_after_reopening_and_rolls_back_newest_first() {
+        let root = tempfile::tempdir().unwrap();
+        let path = "project.godot";
+        fixture(root.path(), path, "original");
+        let dir = Directory::open_tree(root.path()).unwrap();
+        assert!(list_backups(&dir).unwrap().is_empty());
+        let first = apply(&dir, vec![patch(path)], None).unwrap().backup_id;
+        let second = apply(
+            &dir,
+            vec![ExportFile {
+                relative_path: path.into(),
+                content: "latest".into(),
+            }],
+            None,
+        )
+        .unwrap()
+        .backup_id;
+        let incomplete = format!("{}-{}", u128::MAX, digest(""));
+        fs::create_dir(root.path().join(BACKUPS).join(incomplete)).unwrap();
+        drop(dir);
+
+        let dir = Directory::open_tree(root.path()).unwrap();
+        assert_eq!(list_backups(&dir).unwrap(), [second.clone(), first.clone()]);
+        assert_eq!(rollback(&dir, &second).unwrap(), [path]);
+        assert_eq!(
+            fs::read_to_string(root.path().join(path)).unwrap(),
+            "changed"
+        );
+        drop(dir);
+
+        let dir = Directory::open_tree(root.path()).unwrap();
+        assert_eq!(list_backups(&dir).unwrap(), [first.clone()]);
+        assert_eq!(rollback(&dir, &first).unwrap(), [path]);
+        assert_eq!(
+            fs::read_to_string(root.path().join(path)).unwrap(),
+            "original"
+        );
+        assert!(list_backups(&dir).unwrap().is_empty());
+        assert!(rollback(&dir, &second).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_modified_backup_before_restoring_any_file() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let new = "Config/DefaultEngine.ini";
+        let existing = "project.godot";
+        fixture(root.path(), existing, "original");
+        let result = apply(&dir, vec![patch(new), patch(existing)], None).unwrap();
+        let backup = root.path().join(BACKUPS).join(&result.backup_id);
+        fixture(&backup, "original/1", "corrupt");
+        assert!(rollback(&dir, &result.backup_id).is_err());
+        fixture(&backup, "original/1", "original");
+        fixture(&backup, "manifest.json", "[]");
+        assert!(rollback(&dir, &result.backup_id).is_err());
+        assert_eq!(
+            fs::read_to_string(root.path().join(new)).unwrap(),
+            "changed"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join(existing)).unwrap(),
+            "changed"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_patches_before_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let hook = ".git/hooks/pre-commit";
+        fixture(root.path(), hook, "original hook");
+        for name in [
+            "../escape",
+            "dir\\..\\file",
+            "/tmp/test",
+            ".VR-FORGE-BACKUPS/data",
+            "C:\\outside",
+            hook,
+            "Config/unrelated.ini",
+        ] {
+            assert!(apply(&dir, vec![patch("project.godot"), patch(name)], None).is_err());
+            assert!(rollback(&dir, name).is_err());
+        }
+        assert!(!root.path().join("project.godot").exists());
+        assert!(!root.path().join(BACKUPS).exists());
+        assert_eq!(
+            fs::read_to_string(root.path().join(hook)).unwrap(),
+            "original hook"
+        );
+        fixture(root.path(), "large", &"a".repeat(CONFIG_LIMIT as usize + 1));
+        assert!(dir.text(Path::new("large")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_rollback_after_target_becomes_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        let result = apply(&dir, vec![patch("project.godot")], None).unwrap();
+        let target = root.path().join("project.godot");
+        fs::remove_file(&target).unwrap();
+        fixture(root.path(), "other", "changed");
+        std::os::unix::fs::symlink("other", &target).unwrap();
+        assert!(rollback(&dir, &result.backup_id).is_err());
+        assert!(target.is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_patch_and_backup_links() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        fixture(outside.path(), "DefaultEngine.ini", "safe");
+        symlink(outside.path(), root.path().join("Config")).unwrap();
+        let target = root.path().join("project.godot");
+        symlink(outside.path().join("DefaultEngine.ini"), &target).unwrap();
+        for name in ["Config/DefaultEngine.ini", "project.godot"] {
+            assert!(dir.text(Path::new(name)).is_err());
+            assert!(apply(&dir, vec![patch(name)], None).is_err());
+        }
+        fs::remove_file(&target).unwrap();
+        symlink(outside.path(), root.path().join(BACKUPS)).unwrap();
+        assert!(apply(&dir, vec![patch("project.godot")], None).is_err());
+        assert!(!target.exists());
+        assert_eq!(
+            fs::read_to_string(outside.path().join("DefaultEngine.ini")).unwrap(),
+            "safe"
+        );
+    }
 
     fn fixture(root: &Path, path: &str, content: &str) {
         let target = root.join(path);

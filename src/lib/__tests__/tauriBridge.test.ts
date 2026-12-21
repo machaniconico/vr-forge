@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle,
+import { aiChat, aiDetectProviders, aiListLocalModels, oscSend, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
   exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -99,4 +99,26 @@ it('aborts an in-flight browser chat', async () => {
   await expect(cancelAiChat(99)).resolves.toBe(true)
   await result
   await expect(cancelAiChat(99)).resolves.toBe(false)
+})
+
+it('passes a readable project ZIP to the native save dialog', async () => {
+  vi.stubGlobal('window', {})
+  const relativePath = 'Demo/README.md'
+  await exportProjectZip('Demo', [{ relativePath, content: '設定手順' }])
+  expect(invoke).toHaveBeenCalledWith('save_project_zip', { name: 'Demo', data: expect.any(Array) })
+  const data = vi.mocked(invoke).mock.calls[0][1] as { data: number[] }
+  expect(strFromU8(unzipSync(new Uint8Array(data.data))[relativePath])).toBe('設定手順')
+})
+
+it('sends the selected root, exact preview snapshot and backup ID to the patch commands', async () => {
+  vi.stubGlobal('window', {})
+  const rootPath = '/projects/example'
+  const relativePath = 'project.godot'
+  const files = [{ relativePath, content: '[xr]\nopenxr/enabled=true' }]
+  await readProjectTextFile(rootPath, relativePath)
+  await applyProjectPatch(rootPath, files, [null])
+  await rollbackProjectPatch(rootPath, 'backup-1')
+  expect(invoke).toHaveBeenCalledWith('read_project_text_file', { rootPath, relativePath })
+  expect(invoke).toHaveBeenCalledWith('apply_project_patch', { rootPath, files, expected: [null] })
+  expect(invoke).toHaveBeenCalledWith('rollback_project_patch', { rootPath, backupId: 'backup-1' })
 })

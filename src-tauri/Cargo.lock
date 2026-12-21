@@ -3591,6 +3591,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
+ "quick-xml",
  "rosc",
  "serde",
  "serde_json",

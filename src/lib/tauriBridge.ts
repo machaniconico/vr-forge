@@ -72,13 +72,14 @@ export interface SystemTelemetry {
 
 export interface ProjectAuditReport {
   projectName: string
-  engines: ('Unity' | 'Unreal' | 'Blender')[]
+  engines: ('Unity' | 'Unreal' | 'Godot' | 'Blender')[]
   filesScanned: number
   limit: 'files' | 'time' | 'canceled' | null
   skippedEntries: number
   unityPackages: Record<string, string>
   unitySettings: Record<string, string>
   unrealSettings: Record<string, string>
+  godotSettings?: Record<string, string>
   blendFiles: number
   textureCount: number
   largeTextureCount: number
@@ -369,3 +370,20 @@ export const adbStopLogcat = async () => { if (inTauri()) await invoke<void>('ad
 export const inspectOpenXrDiagnostics = async (): Promise<OpenXrDiagnostics> => inTauri()
   ? invoke('inspect_openxr_diagnostics')
   : { active: await inspectOpenXrRuntime(), candidates: [], layers: [], advice: [] }
+
+export interface PatchApplyResult { backupId: string; appliedFiles: string[]; createdFiles: string[] }
+export const readProjectTextFile = (rootPath: string, relativePath: string) =>
+  desktopInvoke<string | null>('read_project_text_file', { rootPath, relativePath })
+export const applyProjectPatch = (rootPath: string, files: readonly ExportFile[], expected?: readonly (string | null)[]) =>
+  desktopInvoke<PatchApplyResult>('apply_project_patch', { rootPath, files, expected })
+export const listProjectPatchBackups = (rootPath: string) =>
+  desktopInvoke<string[]>('list_project_patch_backups', { rootPath })
+export const rollbackProjectPatch = (rootPath: string, backupId: string) =>
+  desktopInvoke<string[]>('rollback_project_patch', { rootPath, backupId })
+
+export async function exportProjectZip(name: string, files: readonly ExportFile[]) {
+  const data = new Uint8Array(zipBundle(files.map(file => ({ ...file, isBase64: false }))))
+  return inTauri()
+    ? invoke<string | null>('save_project_zip', { name, data: Array.from(data) })
+    : download(name + '.zip', new Blob([data], { type: 'application/zip' }))
+}
