@@ -24,3 +24,9 @@ export function errorMessage(error: unknown, fallback = '処理に失敗しま�
     .trim()
   return (/[ぁ-んァ-ン一-龯]/.test(first) ? first : fallback) + '。'
 }
+
+export function formatBytes(value: number) {
+  const format = (n: number) => n.toLocaleString('ja-JP', { maximumFractionDigits: 2 })
+  return value < 1024 ? format(value) + ' B' :
+    value < 1024 ** 2 ? format(value / 1024) + ' KiB' : format(value / 1024 ** 2) + ' MiB'
+}

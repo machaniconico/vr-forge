@@ -222,3 +222,13 @@ export function focusWorkspaceTarget() {
   }
   requestAnimationFrame(tick)
 }
+
+/** クリップボード API が無い環境や拒否された場合も例外にせず、失敗を toast で知らせる */
+export async function copyCode(code: string) {
+  try {
+    await navigator.clipboard.writeText(code)
+    toast('コードをコピーしました')
+  } catch {
+    app().pushToast({ level: 'error', message: 'コピーできませんでした。コードを選択して手動でコピーしてください。' })
+  }
+}

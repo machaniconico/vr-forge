@@ -1,10 +1,11 @@
+import { AssetOptimizerPanel } from './AssetOptimizerPanel'
 import type { Mesh } from 'three'
 import { PreviewPanel } from './PreviewPanel'
 import { useMemo, useEffect, useRef, useState } from 'react'
 import { Check, Save, TriangleAlert } from 'lucide-react'
 import { FileDrop } from '@/components/ui/FileDrop'
 import { app, fail, toast } from '@/components/ui/common'
-import { errorMessage } from '@/core/display'
+import { errorMessage, formatBytes } from '@/core/display'
 import { morphEntries, auditModel, performanceRanks, type PerformanceRank } from '@/core/vrmAudit'
 import { createAuditSample, loadAuditModel, type AuditedModel } from './modelAuditScene'
 
@@ -39,10 +40,8 @@ function ModelDetails({ model, invalidate }: { model: AuditedModel; invalidate: 
     return entries
   }, [model])
   const limit = 64
-  const bytes = (value: number) => value < 1024 ? format(value) + ' B' :
-    value < 1024 ** 2 ? format(value / 1024) + ' KiB' : format(value / 1024 ** 2) + ' MiB'
   const cells = (row: NonNullable<typeof textureTotals>) =>
-    [row.rgba8Bytes, row.bc7Bytes, row.astc4x4Bytes, row.astc6x6Bytes].map((value, i) => <td key={i}>{bytes(value)}</td>)
+    [row.rgba8Bytes, row.bc7Bytes, row.astc4x4Bytes, row.astc6x6Bytes].map((value, i) => <td key={i}>{formatBytes(value)}</td>)
   return <div className="text-sm wrap-anywhere">
     <details><summary>テクスチャ別 VRAM 推定（{model.stats.textures}）</summary>
       {textureDetails?.length ? <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="推定容量">
@@ -208,6 +207,8 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
             <li key={advice}>{advice}</li>)}
         </ul> : <p>確認できたすべての項目が Excellent の範囲内です。</p>}
       <a className="text-sm underline" href={sourceUrl} target="_blank" rel="noreferrer">VRChat 公式 Performance Rank 表</a>
+      {model.bytes && <AssetOptimizerPanel key={"optimizer-" + model.scene.uuid} audit={model.stats}
+        fileName={model.name} bytes={model.bytes} disabled={loading || recording} />}
     </>}
   </section>
 }

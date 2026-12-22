@@ -1,3 +1,4 @@
+import { readGlbJson } from '@/core/glb'
 import {
   Bone, Box3, BufferGeometry, CapsuleGeometry, Color, Float32BufferAttribute, Group, LoadingManager, MeshStandardMaterial,
   Skeleton, SkinnedMesh, Sphere, SphereGeometry, Uint16BufferAttribute, Vector3,
@@ -27,6 +28,7 @@ export interface AuditedModel {
   scene: Object3D
   preview: Group
   stats: ModelStats
+  bytes?: Uint8Array
   file?: File
   sample: boolean
   release: () => void
@@ -132,18 +134,8 @@ export async function loadAuditModel(file: File): Promise<AuditedModel> {
   if (!/\.(glb|vrm)$/i.test(file.name)) throw new Error('.glb または .vrm を選んでください。')
   if (file.size > MAX_MODEL_BYTES) throw new Error('モデルは 100 MB 以下にしてください。')
   const data = await file.arrayBuffer()
-  const header = new DataView(data)
-  if (header.byteLength < 20 || header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 ||
-    header.getUint32(8, true) !== header.byteLength || header.getUint32(16, true) !== 0x4e4f534a ||
-    header.getUint32(12, true) > header.byteLength - 20) throw new Error('GLB 2.0 / VRM のファイルヘッダーが無効です。')
-  let metadata: unknown
-  try {
-    metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(
-      new Uint8Array(data, 20, header.getUint32(12, true)),
-    ))
-  } catch {
-    throw new Error('GLB の JSON チャンクを読み取れませんでした。')
-  }
+  const bytes = new Uint8Array(data)
+  const { metadata } = readGlbJson(bytes)
   validateModelMetadata(metadata)
   const manager = new LoadingManager()
   manager.setURLModifier(url => {
@@ -159,7 +151,7 @@ export async function loadAuditModel(file: File): Promise<AuditedModel> {
     releaseModels(scenes)
     throw new Error('埋め込まれた画像またはバッファを読み込めませんでした。')
   }
-  return prepare(gltf.scene, scenes, file.name, file, metadata)
+  return { ...prepare(gltf.scene, scenes, file.name, file, metadata), bytes }
 }
 
 export function createAuditSample() {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Copy, TriangleAlert } from 'lucide-react'
-import { app, digits, openGlossaryDrawer, toast } from '@/components/ui/common'
+import { copyCode, digits, openGlossaryDrawer } from '@/components/ui/common'
 import { findGuideModule, GUIDE_MODULES, GUIDE_PART_LABELS, type GuideModule, type GuidePart } from '@/data/beginnerHardwareGuide'
 import { findGlossaryEntry } from '@/data/glossary'
 import { CodeHighlight } from '@/features/studio/CodeHighlight'
@@ -9,15 +9,7 @@ import { AcademyLink } from './AcademyLink'
 
 const parts: GuidePart[] = ['software', 'hardware']
 
-/** クリップボード API が無い環境や拒否された場合も例外にせず、失敗を toast で知らせる */
-export async function copyCode(code: string) {
-  try {
-    await navigator.clipboard.writeText(code)
-    toast('コードをコピーしました')
-  } catch {
-    app().pushToast({ level: 'error', message: 'コピーできませんでした。コードを選択して手動でコピーしてください。' })
-  }
-}
+export { copyCode }
 
 function ModuleArticle({ module, headingRef }: { module: GuideModule; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const tables = module.comparisonTable ?? []

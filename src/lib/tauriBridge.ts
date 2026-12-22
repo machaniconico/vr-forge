@@ -171,7 +171,7 @@ export async function saveWorkspaceData(data: object): Promise<void> {
   globalThis.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(data))
 }
 
-function download(name: string, blob: Blob) {
+export function download(name: string, blob: Blob) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
