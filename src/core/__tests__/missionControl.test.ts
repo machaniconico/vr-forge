@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GUIDE_MODULES } from '../../data/beginnerHardwareGuide'
 import { LESSONS, type DeepLink } from '../../data/curriculum'
 import { INTERVIEW_DRILLS, QUIZZES } from '../../data/drills'
@@ -8,8 +8,11 @@ import { GLOSSARY } from '../../data/glossary'
 import { SAMPLE_ARTIFACT } from '../../data/samplePortfolio'
 import { CUSTOM_HEADSET } from '../headsets'
 import CalculatorsView from '../../features/calculators/CalculatorsView'
+import { LauncherRail } from '../../features/dashboard/LauncherRail'
+import DevicesView from '../../features/devices/DevicesView'
 import { shouldRunHero } from '../../features/dashboard/heroMotion'
 import PortfolioView from '../../features/portfolio/PortfolioView'
+import { DesktopEnvironmentContext } from '../../lib/desktopEnvironment'
 import { useAppStore } from '../../store/useAppStore'
 import { buildCommands, COMMAND_GROUPS, filterCommands } from '../commands'
 import { dailyChallenge } from '../dailyChallenge'
@@ -47,6 +50,44 @@ describe('command palette index', () => {
     expect(GUIDE_MODULES).toHaveLength(8)
     expect(count(COMMAND_GROUPS.guide)).toBe(GUIDE_MODULES.length)
     expect(new Set(commands.map((command) => command.id)).size).toBe(commands.length)
+  })
+
+  it.each([
+    ['Unity WebXR template', 'studio', 'scaffold'],
+    ['6DoF VMC モック', 'studio', 'virtual-input'],
+    ['ADB ログ Android', 'devices', 'logcat'],
+    ['SteamVR API layer', 'devices', 'openxr'],
+  ])('finds the DevKit destination for %s', (query, targetTab, panel) => {
+    expect(filterCommands(commands, query)[0]).toMatchObject({
+      id: targetTab + ':' + panel,
+      group: COMMAND_GROUPS.action,
+      run: { type: 'link', link: { targetTab, presetParams: { panel } } },
+    })
+  })
+
+  it('shows Devices between Tool Studio and Academy in the six-workspace launcher', () => {
+    const html = renderToStaticMarkup(createElement(LauncherRail, { checklist: [] }))
+    expect(html.match(/<button/g)).toHaveLength(6)
+    expect(html).toMatch(/Tool Studio.*Devices.*Web プレビュー.*デスクトップ版のみ.*Academy/)
+    expect(html).not.toContain('OpenXR 未確認')
+  })
+
+  it('distinguishes detected and unavailable OpenXR runtimes in the launcher', () => {
+    const render = (name: string | null) => renderToStaticMarkup(createElement(
+      DesktopEnvironmentContext,
+      { value: { runtime: {
+        name, status: name ? 'available' : 'unavailable', manifestPath: null, source: null, steamVrDetected: !!name,
+      } } },
+      createElement(LauncherRail, { checklist: [] }),
+    ))
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('isTauri', true)
+    try {
+      expect(render('SteamVR')).toContain('OpenXR 検出')
+      expect(render(null)).toContain('OpenXR 未検出')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('finds guide modules and the glossary drawer action', () => {
@@ -168,7 +209,7 @@ describe('hero motion gate', () => {
   })
 })
 
-describe('non-string presetParams', () => {
+describe('deep link rendering', () => {
   const broken = { toString: 0 }
 
   function render(link: DeepLink, view: typeof CalculatorsView) {
@@ -186,6 +227,16 @@ describe('non-string presetParams', () => {
   }
   const link = (targetTab: DeepLink['targetTab'], params: Record<string, unknown>) =>
     ({ targetTab, presetParams: params }) as DeepLink
+
+  it.each([
+    ['devices', '実機と APK'],
+    ['logcat', 'Logcat'],
+    ['openxr', 'OpenXR 診断'],
+  ])('selects the Devices tab for %s', (panel, name) => {
+    const html = render(link('devices', { panel }), DevicesView)
+    expect(html).toContain('aria-selected="true"')
+    expect(html.match(/<button[^>]*aria-selected="true"[^>]*>([^<]+)/)?.[1]).toBe(name)
+  })
 
   it('ignores them in the calculators', () => {
     expect(() => render(link('calculators', { panel: broken }), CalculatorsView)).not.toThrow()

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { Tabs } from '@/components/ui/common'
+import { useAppStore } from '@/store/useAppStore'
+import { app, Tabs } from '@/components/ui/common'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { InlineError } from '@/components/ui/InlineError'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -18,7 +19,13 @@ async function discover() {
 }
 
 export default function DevicesView() {
-  const [tab, setTab] = useState(0)
+  const link = useAppStore(s => s.deepLinkPayload)
+  const panel = link?.targetTab === 'devices' ? link.presetParams.panel : undefined
+  const [tab, setTab] = useState(panel === 'logcat' ? 1 : panel === 'openxr' ? 2 : 0)
+  useEffect(() => {
+    if (link?.targetTab === 'devices') app().clearDeepLink()
+  }, [link])
+
   const [selected, setSelected] = useState('')
   const desktop = getPlatformCapabilities().adbDeviceHub
   const { data, loading, refresh, error } = useResource(discover)

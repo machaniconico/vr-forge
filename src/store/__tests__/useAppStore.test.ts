@@ -170,6 +170,26 @@ it('applies studio deep links to the session and remounts on each link', async (
   expect(useAppStore.getState().navSeq).toBe(before + 2)
 })
 
+it('routes successive DevKit links and keeps the Studio session while inspecting devices', async () => {
+  const { useAppStore } = await import('../useAppStore')
+  const app = useAppStore.getState()
+  for (const [targetTab, panel, tab] of [
+    ['studio', 'scaffold', 2],
+    ['studio', 'virtual-input', 3],
+    ['devices', 'logcat', 3],
+    ['devices', 'openxr', 3],
+  ] as const) {
+    const link = { targetTab, presetParams: { panel } }
+    const previous = useAppStore.getState().navSeq
+    app.openDeepLink(link)
+    expect(useAppStore.getState()).toMatchObject({
+      activeTab: targetTab, deepLinkPayload: link, navSeq: previous + 1, studio: { tab },
+    })
+    app.clearDeepLink()
+    expect(useAppStore.getState().deepLinkPayload).toBeNull()
+  }
+})
+
 it('does not mark the workspace unsaved for a no-op edit', async () => {
   mockStorage(null)
   const { useAppStore } = await import('../useAppStore')

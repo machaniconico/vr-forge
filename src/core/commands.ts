@@ -50,6 +50,34 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
         run: { type: 'tab', tab: item.id },
       }),
     ),
+    {
+      id: 'studio:scaffold',
+      group: COMMAND_GROUPS.action,
+      label: 'プロジェクト生成 / Scaffold を開く',
+      keywords: 'scaffold template プロジェクト生成 Unity Unreal Godot WebXR',
+      run: link('studio', { panel: 'scaffold' }),
+    },
+    {
+      id: 'studio:virtual-input',
+      group: COMMAND_GROUPS.action,
+      label: '仮想入力 / VMC ハーネスを開く',
+      keywords: 'virtual input 6dof vmc vrchat osc シナリオ モック',
+      run: link('studio', { panel: 'virtual-input' }),
+    },
+    {
+      id: 'devices:logcat',
+      group: COMMAND_GROUPS.action,
+      label: '実機 Logcat ビューアを開く',
+      keywords: 'adb logcat ログ quest android',
+      run: link('devices', { panel: 'logcat' }),
+    },
+    {
+      id: 'devices:openxr',
+      group: COMMAND_GROUPS.action,
+      label: 'OpenXR 診断を開く',
+      keywords: 'openxr runtime api layer steamvr 診断',
+      run: link('devices', { panel: 'openxr' }),
+    },
     action('capture', '3D Lab で撮影する', 'capture screenshot png スクリーンショット'),
     ...(native
       ? [action('toggle-osc', oscListening ? 'OSC の待受を停止する' : 'OSC の待受を開始する', 'udp listen vrchat')]

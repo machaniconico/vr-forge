@@ -158,7 +158,9 @@ function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   return {
     ...studio,
     ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
-    tab: generator || panel === 'code' ? 1 : 0,
+    tab: generator || panel === 'code' ? 1
+      : panel === 'scaffold' ? 2
+      : panel === 'virtual-input' ? 3 : 0,
     ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : xriVariant === 'comfort-vignette' ? 2 : 0 } : {}),
   }
 }

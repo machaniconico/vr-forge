@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { BookOpen, Box, BriefcaseBusiness, Calculator, Terminal } from 'lucide-react'
+import { useContext, type ReactNode } from 'react'
+import { BookOpen, Box, BriefcaseBusiness, Calculator, Smartphone, Terminal } from 'lucide-react'
+import { DesktopEnvironmentContext } from '@/lib/desktopEnvironment'
 import { getPlatformCapabilities } from '@/lib/tauriBridge'
 import { useShallow } from 'zustand/react/shallow'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
@@ -29,7 +30,8 @@ export function LauncherRail({ checklist }: { checklist: readonly SubmissionChec
       recent: state.recent,
     })),
   )
-  const native = getPlatformCapabilities().oscUdp
+  const { runtime } = useContext(DesktopEnvironmentContext)
+  const { oscUdp: native, adbDeviceHub } = getPlatformCapabilities()
   const panel =
     CALCULATOR_PANELS.find((item) => item.id === s.recent.calculatorsPanel) ?? CALCULATOR_PANELS[0]
   const shots = s.snapshots.filter((shot) => shot.sceneId !== 'external')
@@ -66,6 +68,18 @@ export function LauncherRail({ checklist }: { checklist: readonly SubmissionChec
         </StatusIndicator>
       ),
       detail: native ? 'UDP 送受信' : 'デスクトップ版で UDP',
+    },
+    {
+      link: { targetTab: 'devices', presetParams: {} },
+      icon: Smartphone,
+      state: (
+        <StatusIndicator tone={adbDeviceHub && runtime?.name ? 'ok' : 'off'}>
+          {adbDeviceHub
+            ? `OpenXR ${runtime?.name ? '検出' : runtime === undefined ? '未確認' : '未検出'}`
+            : 'Web プレビュー'}
+        </StatusIndicator>
+      ),
+      detail: adbDeviceHub ? '実機操作対応（ADB）' : 'デスクトップ版のみ',
     },
     {
       link: { targetTab: 'academy', presetParams: lesson ? { lesson: lesson.id } : {} },
