@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Activity, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { app, Tabs } from '@/components/ui/common'
@@ -6,6 +6,7 @@ import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { InlineError } from '@/components/ui/InlineError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { adbListDevices, detectAdb, getPlatformCapabilities } from '@/lib/tauriBridge'
+import { DevicePerfPanel } from './DevicePerfPanel'
 import { DeviceActions } from './DeviceActions'
 import { LogcatViewer } from './LogcatViewer'
 import { OpenXrDiagnostics } from './OpenXrDiagnostics'
@@ -21,22 +22,35 @@ async function discover() {
 export default function DevicesView() {
   const link = useAppStore(s => s.deepLinkPayload)
   const panel = link?.targetTab === 'devices' ? link.presetParams.panel : undefined
-  const [tab, setTab] = useState(panel === 'logcat' ? 1 : panel === 'openxr' ? 2 : 0)
+  const target = panel === 'perf' ? 1 : panel === 'logcat' ? 2 : panel === 'openxr' ? 3 : 0
+  const [tab, setTab] = useState(target)
+  const [logSerial, setLogSerial] = useState('')
+  function change(index: number) {
+    setLogSerial('')
+    setTab(index)
+  }
   useEffect(() => {
-    if (link?.targetTab === 'devices') app().clearDeepLink()
-  }, [link])
+    if (link?.targetTab === 'devices') {
+      change(target)
+      app().clearDeepLink()
+    }
+  }, [link, target])
 
   const [selected, setSelected] = useState('')
   const desktop = getPlatformCapabilities().adbDeviceHub
   const { data, loading, refresh, error } = useResource(discover)
   const devices = data?.devices ?? []
   const device = devices.find(d => d.serial === selected) ?? devices.find(d => d.state === 'device') ?? devices[0]
+  const [perfDevice, setPerfDevice] = useState(device?.serial)
+  if (device && device.serial !== perfDevice) setPerfDevice(device.serial)
   const connected = device?.state === 'device'
+  const autoStartLogs = connected && logSerial === device.serial
   const deviceName = [device?.manufacturer, device?.model].filter(Boolean).join(' ')
   return (
-    <Tabs names={['実機と APK', 'Logcat', 'OpenXR 診断']} index={tab} change={setTab}>
+    <Tabs names={['実機と APK', '性能とチューニング', 'Logcat', 'OpenXR 診断']} index={tab} change={change}>
       <div className="scroll [overflow-wrap:anywhere]">
-        {tab === 2 ? <OpenXrDiagnostics /> :
+        {tab === 3 && <OpenXrDiagnostics />}
+        <Activity mode={tab === 3 ? 'hidden' : 'visible'}>
           <div className="stack">
             <section className="panel pad stack" aria-label="実機接続">
               <div className="spread flex-wrap">
@@ -56,7 +70,7 @@ export default function DevicesView() {
                 </> : device ? <>
                   <div className="spread flex-wrap">
                     <label className="min-w-0">操作端末
-                      <select className="min-w-0" value={device.serial} onChange={e => setSelected(e.target.value)}>
+                      <select className="min-w-0" value={device.serial} onChange={e => { setSelected(e.target.value); setLogSerial('') }}>
                         {devices.map(d => <option value={d.serial} key={d.serial}>{[d.model, d.serial].filter(Boolean).join(' / ')} ({d.connection})</option>)}
                       </select>
                     </label>
@@ -74,13 +88,22 @@ export default function DevicesView() {
                 <p className="num whitespace-pre-wrap">{data.adb.version}</p><p className="num">{data.adb.path}</p>
               </details>}
             </section>
-            {tab === 1 ? <LogcatViewer key={connected ? device.serial : undefined} serial={connected ? device.serial : undefined} /> :
-              connected ? <DeviceActions key={device.serial} device={device} /> :
+            {tab === 2 && <LogcatViewer key={connected ? device.serial + '/' + autoStartLogs : undefined}
+              serial={connected ? device.serial : undefined} autoStart={autoStartLogs} />}
+            <Activity mode={tab === 1 ? 'visible' : 'hidden'}>
+              <DevicePerfPanel key={perfDevice} serial={connected ? device.serial : undefined} />
+            </Activity>
+            {connected ? <Activity mode={tab === 0 ? 'visible' : 'hidden'}>
+              <DeviceActions key={device.serial} device={device}
+                reconnect={serial => { setSelected(serial); refresh() }}
+                startLogs={() => { setLogSerial(device.serial); setTab(2) }} />
+            </Activity> : tab === 0 &&
               <section className="panel pad stack">
                 <h2>APK 管理と実機撮影</h2>
                 <p>接続後にアプリのインストール・起動・削除、スクリーンショットの Portfolio 添付、最長 60 秒の録画ができます。</p>
               </section>}
-          </div>}
+          </div>
+        </Activity>
       </div>
     </Tabs>
   )

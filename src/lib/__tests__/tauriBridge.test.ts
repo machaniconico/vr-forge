@@ -1,3 +1,5 @@
+import { adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
+  adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
@@ -141,4 +143,32 @@ it('prevents bundle and mock IPC in Web preview', async () => {
   await expect(oscSetMockRules([])).rejects.toThrow('デスクトップ')
   await expect(oscGetMockRules()).rejects.toThrow('デスクトップ')
   expect(invoke).not.toHaveBeenCalled()
+})
+
+it('guards device operations on Web and maps desktop payloads', async () => {
+  const serial = 'ABC', endpoint = '192.168.0.1:5555', apkPath = '/a b.apk', packageName = 'test.xr'
+  const request = { refreshRate: 90, cpuLevel: 0 } as const
+  const preset = { mode: 'full', maxFps: 60, bitRateMbps: 8 } as const
+  const calls = [
+    [() => adbEnableWireless(serial), 'adb_enable_wireless', { serial, port: null }],
+    [() => adbDisconnectWireless(endpoint), 'adb_disconnect_wireless', { endpoint }],
+    [() => adbApplyQuestTuning(serial, request), 'adb_apply_quest_tuning', { serial, request }],
+    [() => adbSampleDevicePerf(serial), 'adb_sample_device_perf', { serial }],
+    [() => adbInspectApk(apkPath), 'adb_inspect_apk', { apkPath }],
+    [() => adbDeployAndLaunch(serial, apkPath, packageName), 'adb_deploy_and_launch', { serial, apkPath, packageName }],
+    [() => launchScrcpy(serial, preset), 'launch_scrcpy', { serial, preset }],
+  ] as const
+  for (const [call] of calls) await expect(call()).rejects.toThrow('デスクトップ')
+  expect(await detectScrcpy()).toMatchObject({ available: false })
+  await stopScrcpy()
+  expect(invoke).not.toHaveBeenCalled()
+  vi.stubGlobal('window', {})
+  for (const [call, name, payload] of calls) {
+    await call()
+    expect(invoke).toHaveBeenLastCalledWith(name, payload)
+  }
+  await detectScrcpy()
+  expect(invoke).toHaveBeenLastCalledWith('detect_scrcpy')
+  await stopScrcpy()
+  expect(invoke).toHaveBeenLastCalledWith('stop_scrcpy')
 })

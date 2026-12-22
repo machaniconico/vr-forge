@@ -8,8 +8,8 @@ const labels: Record<LogcatPreset, string> = {
   all: 'すべて', unity: 'Unity', unreal: 'Unreal', openxr: 'OpenXR', errors: 'エラー',
 }
 
-export function LogcatViewer({ serial }: { serial?: string }) {
-  const [running, setRunning] = useState(false)
+export function LogcatViewer({ serial, autoStart = false }: { serial?: string; autoStart?: boolean }) {
+  const [running, setRunning] = useState(autoStart)
   const [preset, setPreset] = useState<LogcatPreset>('all')
   const [custom, setCustom] = useState('')
   const [query, setQuery] = useState('')

@@ -65,6 +65,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'virtual-input' }),
     },
     {
+      id: 'devices:perf',
+      group: COMMAND_GROUPS.action,
+      label: '実機性能とチューニングを開く',
+      keywords: 'quest fps perf tuning 性能 計測',
+      run: link('devices', { panel: 'perf' }),
+    },
+    {
       id: 'devices:logcat',
       group: COMMAND_GROUPS.action,
       label: '実機 Logcat ビューアを開く',

@@ -5,13 +5,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { InlineError } from '@/components/ui/InlineError'
 import type { Snapshot } from '@/core/portfolioBuilder'
 import { createExternalScreenshot } from '@/core/snapshots'
-import { adbCaptureScreenshot, adbInstallApk, adbLaunchPackage, adbListPackages, adbPickApkFile,
-  adbRecordScreen, adbUninstallPackage, exportPngFile, type AdbDevice } from '@/lib/tauriBridge'
+import { adbCaptureScreenshot, adbLaunchPackage, adbListPackages,
+  adbRecordScreen, adbUninstallPackage, exportPngFile } from '@/lib/tauriBridge'
 import { useAppStore } from '@/store/useAppStore'
 import { filterText } from './devicesUtils'
 import { useResource } from './useResource'
+import { DeviceDeployPanel, type DeployProps } from './DeviceDeployPanel'
 
-export function DeviceActions({ device }: { device: AdbDevice }) {
+export function DeviceActions({ device, reconnect, startLogs }: DeployProps) {
   const { serial, model } = device
   const [busy, setBusy] = useState('')
   const [remove, setRemove] = useState('')
@@ -48,6 +49,8 @@ export function DeviceActions({ device }: { device: AdbDevice }) {
   }
   return (
     <>
+      <DeviceDeployPanel device={device} reconnect={reconnect} startLogs={startLogs}
+        installed={() => { setQuery(''); packages.refresh() }} />
       {busy && <p role="status">{busy}</p>}
       <section className="panel pad stack">
         <div className="spread flex-wrap">
@@ -81,17 +84,7 @@ export function DeviceActions({ device }: { device: AdbDevice }) {
         </>}
       </section>
       <section className="panel pad stack" aria-label="APK 管理">
-        <div className="spread flex-wrap">
-          <h2>ユーザー導入アプリ</h2>
-          <button className="primary" disabled={!!busy} onClick={() => perform('APK を選択してインストール中', async () => {
-            const path = await adbPickApkFile()
-            if (!path) return
-            await adbInstallApk(serial, path)
-            setQuery('')
-            packages.refresh()
-            toast('APK をインストールしました')
-          })}>APK を選んでインストール</button>
-        </div>
+        <h2>ユーザー導入アプリ</h2>
         <div className="row flex-wrap">
           <label>パッケージ検索<input type="search" value={query} onChange={e => setQuery(e.target.value)} /></label>
           <button disabled={packages.loading || !!busy} onClick={packages.refresh}>一覧を更新</button>

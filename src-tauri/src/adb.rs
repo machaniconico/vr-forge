@@ -2,6 +2,7 @@ use crate::program::{find_executable, path_entries};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     env,
     io::{BufRead, BufReader, Read, Seek},
     path::{Path, PathBuf},
@@ -358,7 +359,7 @@ fn has_extension(p: &Path, ext: &str) -> bool {
 pub(crate) async fn adb_install_apk(serial: String, apk_path: String) -> Response<String> {
     worker(move || {
         let p = Path::new(&apk_path);
-        if !has_extension(p, "apk") || !p.is_file() {
+        if !inspect_apk(p)?.exists {
             return Err("有効な APK ファイルを選択してください".into());
         }
         run(device(&serial)?.args(["install", "-r"]).arg(p), 180)
@@ -424,16 +425,16 @@ pub(crate) async fn adb_capture_screenshot(serial: String) -> Response<String> {
 }
 
 #[derive(Default)]
-pub(crate) struct AdbRecordingState(Mutex<RecordingProcess>);
+pub(crate) struct AdbRecordingState(Mutex<ManagedProcess>);
 
 #[derive(Default)]
-struct RecordingProcess {
+struct ManagedProcess {
     exiting: bool,
     child: Option<Arc<Mutex<Child>>>,
 }
 
 impl AdbRecordingState {
-    fn lock(&self) -> std::sync::MutexGuard<'_, RecordingProcess> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ManagedProcess> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -671,9 +672,864 @@ pub(crate) fn adb_start_logcat(
     Ok(())
 }
 
+fn ipv4(raw: &str) -> Option<std::net::Ipv4Addr> {
+    raw.parse::<std::net::Ipv4Addr>()
+        .ok()
+        .filter(|ip| !ip.is_loopback() && (1..224).contains(&ip.octets()[0]))
+}
+
+fn wlan_ip(raw: &str) -> Option<std::net::Ipv4Addr> {
+    raw.lines().find_map(|line| {
+        let words: Vec<_> = line.split_whitespace().collect();
+        if words.first() == Some(&"inet") {
+            let (addr, prefix) = words.get(1)?.split_once('/')?;
+            if !prefix.bytes().all(|b| b.is_ascii_digit()) || prefix.parse::<u8>().ok()? > 32 {
+                return None;
+            }
+            return ipv4(addr);
+        }
+        if !words.windows(2).any(|pair| pair == ["dev", "wlan0"]) {
+            return None;
+        }
+        ipv4(words.windows(2).find(|pair| pair[0] == "src")?[1])
+    })
+}
+
+fn validate_endpoint(endpoint: &str) -> Response<()> {
+    if let Some((address, number)) = endpoint.split_once(':') {
+        if ipv4(address).is_some()
+            && number
+                .parse::<u16>()
+                .is_ok_and(|p| p >= 1024 && p.to_string() == number)
+        {
+            return Ok(());
+        }
+    }
+    Err("IPv4 アドレスとポート番号が無効です".into())
+}
+
+#[derive(Serialize)]
+pub(crate) struct WirelessAdbResult {
+    endpoint: String,
+    ip: String,
+    port: u16,
+    message: String,
+}
+
+fn enable_wireless(
+    port: u16,
+    mut invoke: impl FnMut(bool, &[&str], u64) -> Response<String>,
+) -> Response<WirelessAdbResult> {
+    let ip = invoke(true, &["shell", "ip", "route"], 3)
+        .ok()
+        .and_then(|raw| wlan_ip(&raw))
+        .or_else(|| {
+            wlan_ip(&invoke(true, &["shell", "ip", "addr", "show", "wlan0"], 3).ok()?)
+        })
+        .ok_or("端末の Wi-Fi 接続を確認してください")?
+        .to_string();
+    invoke(true, &["tcpip", &port.to_string()], 8)?;
+    // adbd restarts when switching transports.
+    invoke(true, &["wait-for-device"], 8)?;
+    let endpoint = format!("{ip}:{port}");
+    let message = invoke(false, &["connect", &endpoint], 10)?;
+    if message != format!("connected to {endpoint}")
+        && message != format!("already connected to {endpoint}")
+    {
+        return Err(format!("Wi-Fi 接続に失敗しました。{message}"));
+    }
+    Ok(WirelessAdbResult {
+        endpoint,
+        ip,
+        port,
+        message,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn adb_enable_wireless(
+    serial: String,
+    port: Option<u16>,
+) -> Response<WirelessAdbResult> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let port = port.unwrap_or(5555);
+        if port < 1024 {
+            return Err("ポートは 1024〜65535 で指定してください".into());
+        }
+        if serial.contains(':')
+            || serial.contains("_adb-tls-connect")
+            || serial.starts_with("emulator-")
+        {
+            return Err("USB 接続の端末を選択してください".into());
+        }
+        let adb = adb_path()?;
+        enable_wireless(port, |target_device, args, seconds| {
+            run(
+                command(&adb, target_device.then_some(serial.as_str()))?.args(args),
+                seconds,
+            )
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn adb_disconnect_wireless(endpoint: String) -> Response<String> {
+    worker(move || {
+        validate_endpoint(&endpoint)?;
+        let message = run(
+            command(&adb_path()?, None)?.args(["disconnect", &endpoint]),
+            8,
+        )?;
+        if !message.starts_with("disconnected") {
+            return Err(format!("切断できませんでした。{message}"));
+        }
+        Ok(message)
+    })
+    .await
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct QuestTuningRequest {
+    refresh_rate: Option<u16>,
+    foveation_level: Option<u8>,
+    cpu_level: Option<u8>,
+    gpu_level: Option<u8>,
+    texture_width: Option<u32>,
+    texture_height: Option<u32>,
+}
+
+impl QuestTuningRequest {
+    fn properties(&self) -> Response<Vec<(&'static str, u32)>> {
+        if self
+            .refresh_rate
+            .is_some_and(|n| !matches!(n, 72 | 80 | 90 | 120))
+            || [self.foveation_level, self.cpu_level, self.gpu_level]
+                .into_iter()
+                .flatten()
+                .any(|n| n > 4)
+            || [self.texture_width, self.texture_height]
+                .into_iter()
+                .flatten()
+                .any(|n| !(1024..=3072).contains(&n) || n % 64 != 0)
+        {
+            return Err("Quest の設定値が範囲外です".into());
+        }
+        let values: Vec<_> = [
+            ("debug.oculus.refreshRate", self.refresh_rate.map(u32::from)),
+            (
+                "debug.oculus.foveation.level",
+                self.foveation_level.map(u32::from),
+            ),
+            ("debug.oculus.cpuLevel", self.cpu_level.map(u32::from)),
+            ("debug.oculus.gpuLevel", self.gpu_level.map(u32::from)),
+            ("debug.oculus.textureWidth", self.texture_width),
+            ("debug.oculus.textureHeight", self.texture_height),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value?)))
+        .collect();
+        if values.is_empty() {
+            return Err("設定を選択してください".into());
+        }
+        Ok(values)
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn adb_apply_quest_tuning(
+    serial: String,
+    request: QuestTuningRequest,
+) -> Response<Vec<String>> {
+    worker(move || {
+        let mut applied = Vec::new();
+        for (key, value) in request.properties()? {
+            run(
+                device(&serial)?.args(["shell", "setprop", key, &value.to_string()]),
+                5,
+            )
+            .map_err(|e| {
+                format!(
+                    "{} 件を適用後、{key} の設定に失敗しました。{e}",
+                    applied.len()
+                )
+            })?;
+            applied.push(format!("{key}={value}"));
+        }
+        Ok(applied)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevicePerfSample {
+    timestamp_ms: u64,
+    fps: Option<f64>,
+    frame_ms: Option<f64>,
+    memory_used_mb: Option<u64>,
+    memory_total_mb: Option<u64>,
+    battery_percent: Option<u8>,
+    temperature_c: Option<f32>,
+}
+
+fn millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+// SurfaceFlinger --latency: refresh period, then desired/actual/ready times in ns.
+// The period alone is a display capability, not measured frame throughput.
+fn surface_flinger_latency(raw: &str) -> Option<(i64, Option<f64>)> {
+    let mut stamps: Vec<_> = raw
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut columns = line.split_whitespace();
+            columns.next()?.parse::<i64>().ok()?;
+            let stamp = columns.next()?.parse::<i64>().ok()?;
+            columns.next()?.parse::<i64>().ok()?;
+            (stamp > 0 && stamp < i64::MAX).then_some(stamp)
+        })
+        .collect();
+    stamps.sort_unstable();
+    stamps.dedup();
+    let last_present_ns = *stamps.last()?;
+    let gaps: Vec<_> = stamps
+        .windows(2)
+        .rev()
+        .map(|s| s[1] - s[0])
+        .take_while(|gap| *gap <= 1_000_000_000)
+        .take(120)
+        .collect();
+    let frame_ms =
+        (!gaps.is_empty()).then(|| gaps.iter().sum::<i64>() as f64 / (gaps.len() as f64 * 1e6));
+    Some((last_present_ns, frame_ms))
+}
+
+#[derive(Default)]
+struct PresentHistory(Mutex<HashMap<String, (i64, Instant)>>);
+
+impl PresentHistory {
+    fn frame_interval(&self, serial: &str, latency: &str) -> Option<f64> {
+        self.frame_interval_at(serial, latency, Instant::now())
+    }
+
+    fn frame_interval_at(&self, serial: &str, latency: &str, now: Instant) -> Option<f64> {
+        let (last_present_ns, frame_ms) = surface_flinger_latency(latency)?;
+        let (prev_stamp, observed_at) = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(serial.to_owned(), (last_present_ns, now))?;
+        frame_ms.filter(|_| {
+            last_present_ns != prev_stamp
+                && now.duration_since(observed_at) <= Duration::from_secs(10)
+        })
+    }
+}
+
+fn vrapi_fps(raw: &str) -> Option<f64> {
+    // Read logcat and the epoch clock on the device to avoid host clock skew.
+    let (logs, clock) = raw.trim_end().rsplit_once('\n')?;
+    let now = clock.trim().parse::<u64>().ok()? as f64;
+    const MAX_AGE_SECS: f64 = 3.0;
+    logs.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let timestamp = words.next()?.parse::<f64>().ok()?;
+            // date +%s truncates the current second.
+            if !(now - MAX_AGE_SECS..now + 1.0).contains(&timestamp) {
+                return None;
+            }
+            let field = words.find_map(|word| word.strip_prefix("FPS="))?;
+            let fps = field.split([',', '/']).next()?.parse::<f64>().ok()?;
+            (fps.is_finite() && fps >= 0.0).then_some((timestamp, fps))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, fps)| fps)
+}
+
+fn parse_perf(
+    battery: &str,
+    memory: &str,
+    vrapi_fps: Option<f64>,
+    surface_frame_ms: Option<f64>,
+) -> DevicePerfSample {
+    let (battery_percent, temperature_c) = parse_battery_dumpsys(battery);
+    let kb = |key: &str| {
+        memory.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix(key)?
+                .trim()
+                .strip_suffix("kB")?
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+    };
+    let total = kb("MemTotal:").filter(|n| *n > 0);
+    let (fps, frame_ms) = match vrapi_fps {
+        Some(fps) => (Some(fps), (fps > 0.0).then(|| 1000.0 / fps)),
+        None => (surface_frame_ms.map(|ms| 1000.0 / ms), surface_frame_ms),
+    };
+    DevicePerfSample {
+        timestamp_ms: millis(SystemTime::now()),
+        battery_percent,
+        temperature_c,
+        memory_total_mb: total.map(|n| n / 1024),
+        memory_used_mb: total
+            .and_then(|n| n.checked_sub(kb("MemAvailable:")?))
+            .map(|n| n / 1024),
+        frame_ms,
+        fps,
+    }
+}
+
+fn present_history() -> &'static PresentHistory {
+    static HISTORY: std::sync::OnceLock<PresentHistory> = std::sync::OnceLock::new();
+    HISTORY.get_or_init(PresentHistory::default)
+}
+
+#[tauri::command]
+pub(crate) async fn adb_sample_device_perf(serial: String) -> Response<DevicePerfSample> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let path = adb_path()?;
+        let read = |args: &[&str]| run(command(&path, Some(&serial))?.arg("shell").args(args), 3);
+        let battery = read(&["dumpsys", "battery"]);
+        let memory = read(&["cat", "/proc/meminfo"]);
+        let latency = read(&["dumpsys", "SurfaceFlinger", "--latency"]);
+        let vrapi = read(&["logcat -d -v epoch -t 1000 -s VrApi; date +%s"])
+            .ok()
+            .and_then(|raw| vrapi_fps(&raw));
+        if battery.is_err() && memory.is_err() && latency.is_err() && vrapi.is_none() {
+            return Err("端末に接続できません。接続を確認してください".into());
+        }
+        let surface_frame_ms = latency
+            .ok()
+            .and_then(|raw| present_history().frame_interval(&serial, &raw));
+        Ok(parse_perf(
+            &battery.unwrap_or_default(),
+            &memory.unwrap_or_default(),
+            vrapi,
+            surface_frame_ms,
+        ))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ApkFileInfo {
+    exists: bool,
+    size_bytes: u64,
+    modified_ms: u64,
+}
+
+fn inspect_apk(p: &Path) -> Response<ApkFileInfo> {
+    if !has_extension(p, "apk") {
+        return Err("APK ファイルを選択してください".into());
+    }
+    match p.metadata() {
+        Ok(m) if m.is_file() => Ok(ApkFileInfo {
+            exists: true,
+            size_bytes: m.len(),
+            modified_ms: millis(m.modified().map_err(|e| e.to_string())?),
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ApkFileInfo {
+            exists: false,
+            size_bytes: 0,
+            modified_ms: 0,
+        }),
+        _ => Err("APK ファイルを確認できません".into()),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn adb_inspect_apk(apk_path: String) -> Response<ApkFileInfo> {
+    worker(move || inspect_apk(Path::new(&apk_path))).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeployResult {
+    install_message: String,
+    launch_message: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn adb_deploy_and_launch(
+    serial: String,
+    apk_path: String,
+    package_name: Option<String>,
+) -> Response<DeployResult> {
+    if let Some(name) = &package_name {
+        validate_package_name(name)?;
+        if name.split('.').any(|part| {
+            part.is_empty()
+                || !part.as_bytes()[0].is_ascii_alphabetic()
+                || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        }) {
+            return Err("パッケージ名が無効です".into());
+        }
+    }
+    let install_message = adb_install_apk(serial.clone(), apk_path).await?;
+    let launch_message = match package_name {
+        Some(name) => Some(
+            adb_launch_package(serial, name)
+                .await
+                .map_err(|e| format!("インストール済みですが起動に失敗しました。{e}"))?,
+        ),
+        None => None,
+    };
+    Ok(DeployResult {
+        install_message,
+        launch_message,
+    })
+}
+
+fn scrcpy_path() -> Option<PathBuf> {
+    let mut paths = path_entries();
+    #[cfg(unix)]
+    paths.extend(
+        [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/snap/bin",
+        ]
+        .map(PathBuf::from),
+    );
+    #[cfg(windows)]
+    for (var, dir) in [
+        ("ProgramFiles", "scrcpy"),
+        ("LOCALAPPDATA", "Programs/scrcpy"),
+        ("LOCALAPPDATA", "Microsoft/WinGet/Links"),
+        ("USERPROFILE", "scoop/shims"),
+        ("ProgramData", "chocolatey/bin"),
+    ] {
+        if let Some(root) = env::var_os(var) {
+            paths.push(PathBuf::from(root).join(dir));
+        }
+    }
+    paths.retain(|p| p.is_absolute());
+    find_executable(&paths, "scrcpy")
+}
+
+pub(crate) type ScrcpyStatus = AdbStatus;
+
+#[tauri::command]
+pub(crate) async fn detect_scrcpy() -> Response<ScrcpyStatus> {
+    worker(|| {
+        let path = scrcpy_path();
+        let version = path
+            .as_ref()
+            .and_then(|p| run(command(p, None).ok()?.arg("--version"), 4).ok())
+            .and_then(|s| s.lines().next().map(str::to_owned));
+        Ok(ScrcpyStatus {
+            available: version.is_some(),
+            path,
+            version,
+        })
+    })
+    .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ScrcpyPreset {
+    mode: String,
+    max_fps: u8,
+    bit_rate_mbps: u8,
+}
+
+fn scrcpy_args(serial: &str, preset: &ScrcpyPreset, size: Option<&str>) -> Response<Vec<String>> {
+    validate_serial(serial)?;
+    if !matches!(preset.max_fps, 30 | 60 | 90) || !(4..=20).contains(&preset.bit_rate_mbps) {
+        return Err("映像設定が無効です".into());
+    }
+    let mut args = vec![
+        "--serial".into(),
+        serial.into(),
+        format!("--max-fps={}", preset.max_fps),
+        format!("--video-bit-rate={}M", preset.bit_rate_mbps),
+    ];
+    match preset.mode.as_str() {
+        "full" => (),
+        "quest-left-eye" | "quest-right-eye" => {
+            let (w, h) = size
+                .and_then(|s| s.split_once('x'))
+                .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                .filter(|(w, h)| *w >= 2 && *h > 0)
+                .ok_or("解像度を取得できません。全画面を選択してください")?;
+            let x = if preset.mode == "quest-right-eye" {
+                w / 2
+            } else {
+                0
+            };
+            args.push(format!("--crop={}:{}:{}:0", w / 2, h, x));
+        }
+        _ => return Err("ミラーリング範囲が無効です".into()),
+    }
+    Ok(args)
+}
+
+#[derive(Default)]
+pub(crate) struct ScrcpyState(Mutex<ManagedProcess>);
+impl ScrcpyState {
+    pub(crate) fn stop(&self, exiting: bool) {
+        let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        active.exiting |= exiting;
+        if let Some(child) = active.child.take() {
+            terminate(&child);
+        }
+    }
+}
+impl Drop for ScrcpyState {
+    fn drop(&mut self) {
+        self.stop(true)
+    }
+}
+
+#[tauri::command]
+pub(crate) fn stop_scrcpy(state: State<'_, ScrcpyState>) {
+    state.stop(false);
+}
+
+#[tauri::command]
+pub(crate) async fn launch_scrcpy(
+    app: AppHandle,
+    serial: String,
+    preset: ScrcpyPreset,
+) -> Response<String> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let path = scrcpy_path().ok_or("scrcpy が見つかりません")?;
+        let adb = adb_path()?;
+        let size = if matches!(preset.mode.as_str(), "quest-left-eye" | "quest-right-eye") {
+            parse_wm_size(&run(
+                command(&adb, Some(&serial))?.args(["shell", "wm", "size"]),
+                4,
+            )?)
+        } else {
+            None
+        };
+        let mut cmd = command(&path, None)?;
+        cmd.args(scrcpy_args(&serial, &preset, size.as_deref())?)
+            .env("ADB", adb)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let state = app.state::<ScrcpyState>();
+        let mut active = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        if active.exiting {
+            return Err("アプリを終了しています".into());
+        }
+        if let Some(old) = active.child.take() {
+            terminate(&old);
+        }
+        let child = Arc::new(Mutex::new(cmd.spawn().map_err(|e| format!("scrcpy: {e}"))?));
+        active.child = Some(child.clone());
+        drop(active);
+        thread::sleep(Duration::from_millis(400));
+        let running = |child: &Mutex<Child>| {
+            matches!(
+                child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(),
+                Ok(None)
+            )
+        };
+        if !running(&child) {
+            return Err("scrcpy が終了しました。バージョンと端末の接続を確認してください".into());
+        }
+        thread::spawn(move || {
+            while running(&child) {
+                thread::sleep(Duration::from_millis(500));
+            }
+        });
+        Ok(format!("{serial} のミラーリングを開始しました"))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn apk_inspection_checks_path_and_tracks_rebuilds() {
+        let dir = tempfile::tempdir().unwrap();
+        let apk = dir.path().join("a build.APK");
+        assert!(!inspect_apk(&apk).unwrap().exists);
+        assert!(inspect_apk(Path::new("relative.apk")).is_err());
+        assert!(inspect_apk(&apk.with_extension("exe")).is_err());
+        std::fs::write(&apk, b"build").unwrap();
+        let info = inspect_apk(&apk).unwrap();
+        assert!(info.exists && info.modified_ms > 0);
+        assert_eq!(info.size_bytes, 5);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mirror_stop_reaps_child_and_shutdown_is_final() {
+        let child = Arc::new(Mutex::new(Command::new("sleep").arg("20").spawn().unwrap()));
+        let state = ScrcpyState::default();
+        state.0.lock().unwrap().child = Some(child.clone());
+        state.stop(false);
+        assert!(child.lock().unwrap().try_wait().unwrap().is_some());
+        assert!(!state.0.lock().unwrap().exiting);
+        state.stop(true);
+        state.stop(false);
+        assert!(state.0.lock().unwrap().exiting);
+    }
+
+    #[test]
+    fn wireless_addresses() {
+        assert_eq!(wlan_ip("default via 10.0.0.1 dev wlan0\n10.0.0.0/24 dev wlan0 proto kernel scope link src 10.0.0.5").unwrap().to_string(),"10.0.0.5");
+        assert_eq!(
+            wlan_ip(" inet 192.168.1.2/24 brd 192.168.1.255")
+                .unwrap()
+                .to_string(),
+            "192.168.1.2"
+        );
+        for raw in [
+            "dev wlan0 src 999.1.1.1",
+            "dev wlan0 src 1.2.3.4;",
+            "inet 127.0.0.1/8",
+            "dev tun0 src 10.1.1.1",
+            "default via 10.0.0.1 dev wlan0",
+        ] {
+            assert!(wlan_ip(raw).is_none());
+        }
+        for good in ["10.0.0.1:1024", "192.168.0.5:65535"] {
+            assert!(validate_endpoint(good).is_ok());
+        }
+        for bad in [
+            "host:5555",
+            "10.0.0.1:1023",
+            "10.0.0.1:65536",
+            "10.0.0.1:+5555",
+            "10.0.0.1:5555 ",
+            "10.0.0.1:5555:1",
+            "::1:5555",
+            "256.0.0.1:5555",
+        ] {
+            assert!(validate_endpoint(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn wireless_validates_wifi_address_before_restarting_adbd() {
+        for address in ["inet 192.168.1.2/24", "inet 127.0.0.1/8"] {
+            let mut calls = Vec::new();
+            let result = enable_wireless(5555, |target, args, _| {
+                let command = args.join(" ");
+                calls.push((target, command.clone()));
+                Ok(match command.as_str() {
+                    "shell ip route" => "default via 10.0.0.1 dev eth0",
+                    "shell ip addr show wlan0" => address,
+                    "connect 192.168.1.2:5555" => "connected to 192.168.1.2:5555",
+                    _ => "",
+                }
+                .to_owned())
+            });
+            let mut expected = vec![
+                (true, "shell ip route".into()),
+                (true, "shell ip addr show wlan0".into()),
+            ];
+            if address.contains("192.168") {
+                assert_eq!(result.unwrap().endpoint, "192.168.1.2:5555");
+                expected.extend([
+                    (true, "tcpip 5555".into()),
+                    (true, "wait-for-device".into()),
+                    (false, "connect 192.168.1.2:5555".into()),
+                ]);
+            } else {
+                assert_eq!(
+                    result.err().as_deref(),
+                    Some("端末の Wi-Fi 接続を確認してください")
+                );
+            }
+            assert_eq!(calls, expected);
+        }
+    }
+
+    #[test]
+    fn quest_limits() {
+        let mut req = QuestTuningRequest::default();
+        assert!(req.properties().is_err());
+        req.refresh_rate = Some(90);
+        req.cpu_level = Some(0);
+        req.gpu_level = Some(4);
+        req.foveation_level = Some(2);
+        req.texture_width = Some(1024);
+        req.texture_height = Some(3072);
+        assert_eq!(req.properties().unwrap().len(), 6);
+        for bad in [
+            QuestTuningRequest {
+                refresh_rate: Some(75),
+                ..req
+            },
+            QuestTuningRequest {
+                cpu_level: Some(5),
+                ..req
+            },
+            QuestTuningRequest {
+                gpu_level: Some(5),
+                ..req
+            },
+            QuestTuningRequest {
+                foveation_level: Some(5),
+                ..req
+            },
+            QuestTuningRequest {
+                texture_height: Some(1025),
+                ..req
+            },
+            QuestTuningRequest {
+                texture_width: Some(960),
+                ..req
+            },
+            QuestTuningRequest {
+                texture_width: Some(3136),
+                ..req
+            },
+        ] {
+            assert!(bad.properties().is_err());
+        }
+    }
+
+    #[test]
+    fn perf_missing_and_valid() {
+        let history = PresentHistory::default();
+        assert_eq!(
+            history.frame_interval("quest", "11111111\n0 10000000 1"),
+            None
+        );
+        let p = parse_perf(
+            "level: 0\ntemperature: 321",
+            "MemTotal: 8192 kB\nMemAvailable: 2048 kB",
+            None,
+            history.frame_interval(
+                "quest",
+                "11111111\n0 10000000 1\n0 20000000 2\n0 9223372036854775807 0",
+            ),
+        );
+        assert_eq!(
+            (
+                p.memory_total_mb,
+                p.memory_used_mb,
+                p.battery_percent,
+                p.temperature_c
+            ),
+            (Some(8), Some(6), Some(0), Some(32.1))
+        );
+        assert_eq!((p.fps, p.frame_ms), (Some(100.0), Some(10.0)));
+        let p = parse_perf(
+            "",
+            "",
+            None,
+            history.frame_interval("quest", "11111111\n0 0 0"),
+        );
+        assert!(
+            p.fps.is_none()
+                && p.frame_ms.is_none()
+                && p.temperature_c.is_none()
+                && p.battery_percent.is_none()
+                && p.memory_used_mb.is_none()
+                && p.memory_total_mb.is_none()
+        );
+    }
+
+    #[test]
+    fn perf_ignores_unchanged_surface_flinger_timestamps_per_device() {
+        let history = PresentHistory::default();
+        let latency = "11111111\n0 10000000 1\n0 20000000 2";
+        let sample =
+            |serial, latency| parse_perf("", "", None, history.frame_interval(serial, latency));
+        assert_eq!(sample("quest", latency).fps, None);
+        assert_eq!(sample("quest", latency).fps, None);
+        let resumed = "11111111\n0 20000000 2\n0 30000000 3";
+        assert_eq!(sample("other-quest", resumed).fps, None);
+        assert_eq!(sample("quest", resumed).fps, Some(100.0));
+    }
+
+    #[test]
+    fn perf_requires_recent_surface_flinger_observations() {
+        let history = PresentHistory::default();
+        let start = Instant::now();
+        let sample = |secs, stamp| {
+            let latency = format!("11111111\n0 {} 1\n0 {stamp} 2", stamp - 10_000_000);
+            history.frame_interval_at("quest", &latency, start + Duration::from_secs(secs))
+        };
+        assert_eq!(sample(0, 20_000_000), None);
+        assert_eq!(sample(5, 20_000_000), None);
+        assert_eq!(sample(15, 30_000_000), Some(10.0));
+        assert_eq!(sample(26, 40_000_000), None);
+        assert_eq!(sample(27, 50_000_000), Some(10.0));
+    }
+
+    #[test]
+    fn perf_prefers_latest_fresh_vrapi_fps() {
+        let raw = concat!(
+            "1000.000 42 73 I VrApi: FPS=90/90,Prd=30ms\n",
+            "1004.125 42 73 I VrApi: FPS=72.5/90,Prd=31ms\n",
+            "1005.000 42 73 I VrApi: thermal update\n",
+            "1005.100 42 73 I VrApi: FPS=NaN\n",
+            "1005"
+        );
+        let fps = vrapi_fps(raw);
+        assert_eq!(fps, Some(72.5));
+        let sample = parse_perf("", "", fps, Some(10.0));
+        assert_eq!((sample.fps, sample.frame_ms), (fps, Some(1000.0 / 72.5)));
+        assert_eq!(vrapi_fps("1000.000 42 73 I VrApi: FPS=90\n1005"), None);
+    }
+
+    #[test]
+    fn mirror_arguments() {
+        let mut preset = ScrcpyPreset {
+            mode: "quest-right-eye".into(),
+            max_fps: 60,
+            bit_rate_mbps: 8,
+        };
+        assert_eq!(
+            scrcpy_args("abc", &preset, Some("4000x2000")).unwrap(),
+            [
+                "--serial",
+                "abc",
+                "--max-fps=60",
+                "--video-bit-rate=8M",
+                "--crop=2000:2000:2000:0"
+            ]
+        );
+        preset.mode = "quest-left-eye".into();
+        assert_eq!(
+            scrcpy_args("abc", &preset, Some("4000x2000")).unwrap()[4],
+            "--crop=2000:2000:0:0"
+        );
+        preset.mode = "full".into();
+        assert_eq!(scrcpy_args("abc", &preset, None).unwrap().len(), 4);
+        assert!(scrcpy_args("-d", &preset, None).is_err());
+        for bad in [
+            ScrcpyPreset {
+                mode: "--help".into(),
+                ..preset
+            },
+            ScrcpyPreset {
+                max_fps: 45,
+                mode: "full".into(),
+                ..preset
+            },
+            ScrcpyPreset {
+                bit_rate_mbps: 21,
+                ..preset
+            },
+        ] {
+            assert!(scrcpy_args("abc", &bad, None).is_err());
+        }
+    }
+
     #[test]
     fn devices() {
         let list = parse_devices_output("* daemon started successfully *\nList of devices attached\nABC device usb:1 model:Quest_3\r\n10.0.0.1:5555 offline\nadb-x._adb-tls-connect._tcp unauthorized\n-invalid device");

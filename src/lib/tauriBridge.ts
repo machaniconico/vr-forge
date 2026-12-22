@@ -428,3 +428,46 @@ export const previewServerStop = async () => { if (inTauri()) await invoke<void>
 export const previewServerStatus = (): Promise<PreviewServerInfo> => inTauri()
   ? invoke('preview_server_status')
   : Promise.resolve({ running: false, port: 0, localUrl: '', lanUrl: null, allowLan: false, hasModel: false })
+
+export interface WirelessAdbResult { endpoint: string; ip: string; port: number; message: string }
+export interface QuestTuningRequest {
+  refreshRate?: 72 | 80 | 90 | 120
+  foveationLevel?: number
+  cpuLevel?: number
+  gpuLevel?: number
+  textureWidth?: number
+  textureHeight?: number
+}
+export interface DevicePerfSample {
+  timestampMs: number
+  fps: number | null
+  frameMs: number | null
+  memoryUsedMb: number | null
+  memoryTotalMb: number | null
+  batteryPercent: number | null
+  temperatureC: number | null
+}
+export interface ApkFileInfo { exists: boolean; sizeBytes: number; modifiedMs: number }
+export interface DeployResult { installMessage: string; launchMessage: string | null }
+export type ScrcpyStatus = AdbStatus
+export interface ScrcpyPreset {
+  mode: 'quest-left-eye' | 'quest-right-eye' | 'full'
+  maxFps: 30 | 60 | 90
+  bitRateMbps: number
+}
+export const adbEnableWireless = (serial: string, port?: number) =>
+  desktopInvoke<WirelessAdbResult>('adb_enable_wireless', { serial, port: port ?? null })
+export const adbDisconnectWireless = (endpoint: string) =>
+  desktopInvoke<string>('adb_disconnect_wireless', { endpoint })
+export const adbApplyQuestTuning = (serial: string, request: QuestTuningRequest) =>
+  desktopInvoke<string[]>('adb_apply_quest_tuning', { serial, request })
+export const adbSampleDevicePerf = (serial: string) =>
+  desktopInvoke<DevicePerfSample>('adb_sample_device_perf', { serial })
+export const adbInspectApk = (apkPath: string) => desktopInvoke<ApkFileInfo>('adb_inspect_apk', { apkPath })
+export const adbDeployAndLaunch = (serial: string, apkPath: string, packageName?: string) =>
+  desktopInvoke<DeployResult>('adb_deploy_and_launch', { serial, apkPath, packageName: packageName ?? null })
+export const detectScrcpy = (): Promise<ScrcpyStatus> => inTauri()
+  ? invoke('detect_scrcpy') : Promise.resolve({ available: false, path: null, version: null })
+export const launchScrcpy = (serial: string, preset: ScrcpyPreset) =>
+  desktopInvoke<string>('launch_scrcpy', { serial, preset })
+export const stopScrcpy = async () => { if (inTauri()) await invoke<void>('stop_scrcpy') }

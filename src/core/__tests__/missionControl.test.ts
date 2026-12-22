@@ -230,6 +230,7 @@ describe('deep link rendering', () => {
 
   it.each([
     ['devices', '実機と APK'],
+    ['perf', '性能とチューニング'],
     ['logcat', 'Logcat'],
     ['openxr', 'OpenXR 診断'],
   ])('selects the Devices tab for %s', (panel, name) => {

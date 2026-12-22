@@ -13,6 +13,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(adb::ScrcpyState::default())
         .manage(adb::AdbLogcatState::default())
         .manage(adb::AdbRecordingState::default())
         .manage(osc::OscListenerState::default())
@@ -56,6 +57,16 @@ pub fn run() {
             project::list_project_patch_backups,
             project::rollback_project_patch,
             adb::detect_adb,
+            adb::adb_enable_wireless,
+            adb::adb_disconnect_wireless,
+            adb::adb_apply_quest_tuning,
+            adb::adb_sample_device_perf,
+            adb::adb_inspect_apk,
+            adb::adb_deploy_and_launch,
+            adb::detect_scrcpy,
+            adb::launch_scrcpy,
+            adb::stop_scrcpy,
+
             adb::adb_list_devices,
             adb::adb_list_packages,
             adb::adb_pick_apk_file,
@@ -82,6 +93,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<preview_server::PreviewServerState>().shutdown();
+                app.state::<adb::ScrcpyState>().stop(true);
                 app.state::<adb::AdbRecordingState>().stop();
                 app.state::<adb::AdbLogcatState>().stop();
                 window_state::save(app);
