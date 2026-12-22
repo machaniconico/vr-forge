@@ -18,7 +18,7 @@ const bases: Record<CoordinateSystem, { basis: Basis; determinant: number }> = {
   blender: { basis: [['x', 1], ['z', -1], ['y', 1]], determinant: 1 },
 }
 const rad = Math.PI / 180
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 function transformBasis(value: Vector3, from: CoordinateSystem, to: CoordinateSystem, scale: number): Vector3 {
   const canonical = { x: 0, y: 0, z: 0 }

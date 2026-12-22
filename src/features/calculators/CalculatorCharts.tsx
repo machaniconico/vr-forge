@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { HEADSETS, type HeadsetProfile } from '@/core/headsets'
-import { binocularField, calculatePpd } from '@/core/optics'
+import { binocularField, headsetPpd } from '@/core/optics'
 import { benchmarkSourceLabels, metricDeltas } from '@/core/benchmarks'
 import { auditMetricLabels } from '@/core/comfort'
 import { useAppStore } from '@/store/useAppStore'
@@ -20,8 +20,7 @@ export function OpticsCharts({ horizontal, separation, selected }: {
   const custom = useAppStore((s) => s.customHeadset)
   const profiles: readonly HeadsetProfile[] = HEADSETS.map((h) => h.id === selected.id ? selected : h.id === 'custom' && custom ? custom : h)
   const rows = profiles.map((h) => ({
-    ...h, ppd: h.width && h.height && h.fovHorizontal && h.fovVertical
-      ? calculatePpd(h.width, h.height, h.fovHorizontal, h.fovVertical).average : 0,
+    ...h, ppd: headsetPpd(h),
     pixels: h.width * h.height,
   }))
   const maxPpd = Math.max(1, ...rows.map((h) => h.ppd))

@@ -1,3 +1,4 @@
+import { SpatialUiChecker, spatialFields } from './SpatialUiChecker'
 import ProfilerLogCompare from './ProfilerLogCompare'
 import { HeadsetDetails } from './HeadsetDetails'
 import { LocalProjectAudit } from './LocalProjectAudit'
@@ -56,6 +57,7 @@ export function calculatorFields(index: number, v: Values): Field[] {
     ['cpuMs', 'CPU ms', 3, 0, 1000, 0.1],
     ['gpuMs', 'GPU ms', 7, 0, 1000, 0.1],
   ]
+  if (ids[index] === 'spatial-ui') return spatialFields.map(field => [...field])
   switch (index) {
     case 0:
       return [
@@ -288,9 +290,12 @@ export default function CalculatorsView() {
     preset = app().deepLinkPayload?.presetParams ?? {}
   const [index, setIndex] = useState(Math.max(0, ids.indexOf(typeof preset.panel === 'string' ? preset.panel : '')))
   useEffect(() => app().remember({ calculatorsPanel: ids[index] }), [index])
+  const h = headset()
   return (
     <Tabs names={names} index={index} change={setIndex}>
-      {ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
+      {ids[index] === 'spatial-ui' ?
+        <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
+        ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
         <section className="panel scroll pad"><SavedBenchmarks category={MODEL_AUDIT_CATEGORY} /></section> :
         <Calculator key={id + index} index={index} preset={preset} />}
     </Tabs>

@@ -4,7 +4,7 @@ VR 開発会社への就職レベル到達と、学んだ知識・制作した V
 
 ## DevKit の使い方
 
-Dashboard のランチャーから6つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断` を検索して Enter で対象タブを開けます。
+Dashboard のランチャーから6つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断`、`VAC` を検索して Enter で対象タブを開けます。
 
 - **プロジェクト生成**（Tool Studio）では Unity 6（URP・OpenXR・XRI）、Unreal Engine 5（OpenXR）、Godot 4（OpenXR）、WebXR（Three.js・A-Frame）の雛形とセットアップ手順を生成します。ZIP でダウンロードでき、デスクトップ版ではフォルダにも書き出せます。
 - **ローカルプロジェクト監査**（Calculators）では Godot の OpenXR・XR シェーダー設定と Unity Android の頭部トラッキング設定を確認できます。推奨パッチは差分を確認して適用し、直前の変更は `.vr-forge-backups/` からロールバックできます。
@@ -13,9 +13,17 @@ Dashboard のランチャーから6つのワークスペースへ移動できま
 
 ローカル監査・パッチ、WebXR 配信、UDP 送信・モック応答、実機操作、OpenXR 診断にはデスクトップ版が必要です。Quest / Android XR の実機操作には Android SDK Platform-Tools と端末側の USB デバッグ許可も必要です。
 
+## Phase 6〜9 の追加機能
+
+- **Devices → 実機と APK** ではワイヤレス ADB 接続、APK の 1 クリックデプロイ、起動と Logcat の自動開始、scrcpy による画面ミラーリングができます。起動にはパッケージ名を指定し、ミラーリングには scrcpy を PATH に追加してください。
+- **Devices → 性能とチューニング** では Quest の更新頻度などを調整し、実機の FPS やフレーム時間をライブグラフで確認できます。端末を切り替える前に Profiler CSV を保存してください。
+- **Tool Studio → Action Map** では OpenXR のアクションとコントローラー入力の割り当てを編集し、互換性を確認して Unity 用の `.inputactions` などを書き出せます。
+- **3D Lab** では GLB / VRM の埋め込みテクスチャを縮小し、軽量化したモデルを別ファイルに書き出せます。変換前後の容量やメモリ使用量の目安を比較できます。
+- **Calculators → 空間 UI 可読性** は `Ctrl+K` → `VAC` で開けます。手元 HUD、作業パネル、シアター UI、ワールド看板から選び、距離や文字サイズを調整します。選択中の HMD の平均 PPD から文字の実効ピクセル数を推定し、視角と合わせて可読性を判定します。推奨最小サイズを適用し、輻輳調節矛盾（VAC）の距離図で快適範囲（1.2〜3 m）を確認できます。
+
 ## 主な機能（7 ワークスペース）
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
-2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換。
+2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、プロファイラ CSV 比較、GLB / VRM 監査記録。
 3. **3D Lab**: Three.js の基本4シーン（Stereo Frustum / 4 座標系 & Quaternion / Locomotion & Vignette / GPU Profiler & Overdraw）、計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）と作品添付。
 4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）＆ 8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）。
 5. **Devices**（`Ctrl+5`）で Meta Quest / Android XR の接続確認、APK 管理、Logcat の絞り込みと保存、スクリーンショットの作品添付、MP4 録画ができます。PCVR の OpenXR 診断ではランタイム候補と API レイヤーを確認できます。
@@ -31,6 +39,8 @@ pnpm tauri dev        # Tauri v2 デスクトップ起動
 pnpm typecheck        # TypeScript 型チェック
 pnpm test             # Vitest 単体テスト
 pnpm build            # Frontend 本番ビルド
+pnpm verify:ui        # UI トークン・コントラストの検証
+pnpm verify:bundle    # ビルド後のバンドル検証
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 

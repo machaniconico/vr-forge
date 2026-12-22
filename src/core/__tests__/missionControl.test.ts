@@ -42,7 +42,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(6)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(7)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -229,6 +229,38 @@ describe('deep link rendering', () => {
   }
   const link = (targetTab: DeepLink['targetTab'], params: Record<string, unknown>) =>
     ({ targetTab, presetParams: params }) as DeepLink
+
+  it.each(['空間 UI 可読性', 'VAC', 'spatial-ui'])('opens the spatial UI checker via %s', query => {
+    const commands = buildCommands({ native: false, oscListening: false })
+    const command = filterCommands(commands, query)[0]
+    expect(command).toMatchObject({
+      id: 'calculator:spatial-ui', group: COMMAND_GROUPS.calculator,
+      run: { type: 'link', link: { targetTab: 'calculators', presetParams: { panel: 'spatial-ui' } } },
+    })
+    if (command.run.type !== 'link') throw new Error('リンクが必要です')
+    const html = render(command.run.link, CalculatorsView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>空間 UI 可読性</)
+    expect(html.match(/type="range"/g)).toHaveLength(4)
+    expect(html.match(/type="number"/g)).toHaveLength(4)
+    expect(html).toContain('aria-label="VAC 距離図')
+    expect(html).toContain('推奨値を適用')
+  })
+
+  it('guides an unconfigured custom headset to the optics panel', () => {
+    useAppStore.setState({ selectedHeadsetId: 'custom', customHeadset: null })
+    const html = render(link('calculators', { panel: 'spatial-ui' }), CalculatorsView)
+    expect(html).toContain('PPD を計算できません')
+    expect(html).not.toContain('推奨値を適用')
+  })
+
+  it('uses the selected headset average PPD for spatial text', () => {
+    useAppStore.setState({ selectedHeadsetId: 'custom', customHeadset: {
+      ...CUSTOM_HEADSET, width: 2000, height: 1800, fovHorizontal: 100, fovVertical: 100,
+    } })
+    const html = render(link('calculators', { panel: 'spatial-ui' }), CalculatorsView)
+    expect(html).toContain('19.00 PPD')
+    expect(html).toContain('12.10 px')
+  })
 
   it('opens the Action Map editor with the command link', () => {
     const html = render(link('studio', { panel: 'action-map' }), StudioView)

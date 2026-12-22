@@ -118,8 +118,8 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       (panel): Command => ({
         id: 'calculator:' + panel.id,
         group: COMMAND_GROUPS.calculator,
-        label: panel.name,
-        keywords: panel.id + ' calculator 計算',
+        label: 'commandLabel' in panel ? panel.commandLabel : panel.name,
+        keywords: [panel.id, 'calculator 計算', 'keywords' in panel ? panel.keywords : ''].join(' '),
         run: link('calculators', { panel: panel.id }),
       }),
     ),

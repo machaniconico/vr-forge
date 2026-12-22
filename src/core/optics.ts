@@ -1,4 +1,4 @@
-import type { GpuArchitecture } from './headsets'
+import type { GpuArchitecture, HeadsetProfile } from './headsets'
 
 export const REFRESH_RATES = [72, 80, 90, 120, 144] as const
 
@@ -11,6 +11,11 @@ export function calculatePpd(width: number, height: number, fovHorizontal: numbe
   const horizontal = positive(width, '幅') / positive(fovHorizontal, '水平 FOV')
   const vertical = positive(height, '高さ') / positive(fovVertical, '垂直 FOV')
   return { horizontal, vertical, average: (horizontal + vertical) / 2 }
+}
+
+export function headsetPpd({ width, height, fovHorizontal, fovVertical }: HeadsetProfile) {
+  if (![width, height, fovHorizontal, fovVertical].every(n => Number.isFinite(n) && n > 0)) return 0
+  return calculatePpd(width, height, fovHorizontal, fovVertical).average
 }
 
 /** Linear scale per axis. 1.2x produces approximately 1.44x as many pixels. */
