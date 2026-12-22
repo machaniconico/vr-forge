@@ -65,6 +65,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'virtual-input' }),
     },
     {
+      id: 'studio:action-map',
+      group: COMMAND_GROUPS.action,
+      label: 'OpenXR Action Map 設計を開く',
+      keywords: 'action map openxr controller input bindings quest index pico vive コントローラ 入力',
+      run: link('studio', { panel: 'action-map' }),
+    },
+    {
       id: 'devices:perf',
       group: COMMAND_GROUPS.action,
       label: '実機性能とチューニングを開く',

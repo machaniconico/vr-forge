@@ -10,6 +10,7 @@ import { CUSTOM_HEADSET } from '../headsets'
 import CalculatorsView from '../../features/calculators/CalculatorsView'
 import { LauncherRail } from '../../features/dashboard/LauncherRail'
 import DevicesView from '../../features/devices/DevicesView'
+import StudioView from '../../features/studio/StudioView'
 import { shouldRunHero } from '../../features/dashboard/heroMotion'
 import PortfolioView from '../../features/portfolio/PortfolioView'
 import { DesktopEnvironmentContext } from '../../lib/desktopEnvironment'
@@ -54,6 +55,7 @@ describe('command palette index', () => {
 
   it.each([
     ['Unity WebXR template', 'studio', 'scaffold'],
+    ['OpenXR controller 入力 bindings', 'studio', 'action-map'],
     ['6DoF VMC モック', 'studio', 'virtual-input'],
     ['ADB ログ Android', 'devices', 'logcat'],
     ['SteamVR API layer', 'devices', 'openxr'],
@@ -227,6 +229,13 @@ describe('deep link rendering', () => {
   }
   const link = (targetTab: DeepLink['targetTab'], params: Record<string, unknown>) =>
     ({ targetTab, presetParams: params }) as DeepLink
+
+  it('opens the Action Map editor with the command link', () => {
+    const html = render(link('studio', { panel: 'action-map' }), StudioView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>Action Map</)
+    expect(html).toContain('互換性診断')
+    expect(html).toContain('Gameplay.inputactions')
+  })
 
   it.each([
     ['devices', '実機と APK'],

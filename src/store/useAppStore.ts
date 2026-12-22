@@ -1,3 +1,4 @@
+import type { Action, Engine, PresetId, ProfileId } from '../core/actionMap'
 import { create } from 'zustand'
 import { initialWorkspaceTab, pushWorkspaceTab } from './workspaceRoute'
 import { CUSTOM_HEADSET, HEADSETS, type HeadsetId, type HeadsetProfile } from '../core/headsets'
@@ -29,7 +30,15 @@ interface WorkspaceData {
 }
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
-  tab: 0 | 1 | 2 | 3
+  tab: 0 | 1 | 2 | 3 | 4
+  actionMap?: {
+    preset: PresetId
+    drafts: Partial<Record<PresetId, Action[]>>
+    selected: number
+    targets: ProfileId[]
+    engine: Engine
+    name: string
+  }
   generatorId: GeneratorId
   fileIndex: number
   unrealTarget: NonNullable<GeneratorOptions['unrealTarget']>
@@ -158,7 +167,8 @@ function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   return {
     ...studio,
     ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
-    tab: generator || panel === 'code' ? 1
+    tab: panel === 'action-map' ? 4
+      : generator || panel === 'code' ? 1
       : panel === 'scaffold' ? 2
       : panel === 'virtual-input' ? 3 : 0,
     ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : xriVariant === 'comfort-vignette' ? 2 : 0 } : {}),

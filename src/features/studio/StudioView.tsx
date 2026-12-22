@@ -1,5 +1,6 @@
 import { argsOf } from '@/core/virtualInput'
 import { VirtualInputHarness } from './VirtualInputHarness'
+import { ActionMapBuilder } from './ActionMapBuilder'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
@@ -722,11 +723,21 @@ function Code() {
     </div>
   )
 }
+const studioTabs = [
+  ['OSC テスター', Osc],
+  ['コード生成器', Code],
+  ['プロジェクト生成', ScaffoldBuilder],
+  ['仮想入力 / VMC', VirtualInputHarness],
+  ['Action Map', ActionMapBuilder],
+] as const
+
 export default function StudioView() {
-  const i = useAppStore((s) => s.studio.tab)
+  const index = useAppStore(s => s.studio.tab)
+  const Panel = studioTabs[index][1]
   return (
-    <Tabs names={['OSC テスター', 'コード生成器', 'プロジェクト生成', '仮想入力 / VMC']} index={i} change={(tab) => app().setStudio({ tab: tab === 3 || tab === 2 || tab === 1 ? tab : 0 })}>
-      {i === 3 ? <VirtualInputHarness /> : i === 2 ? <ScaffoldBuilder /> : i ? <Code /> : <Osc />}
+    <Tabs names={studioTabs.map(([label]) => label)} index={index}
+      change={tab => app().setStudio({ tab: tab as typeof index })}>
+      <Panel />
     </Tabs>
   )
 }

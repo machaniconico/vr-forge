@@ -51,7 +51,7 @@ it('uses class-only syntax highlighting and renders generator verification instr
 it('renders the third tab with the project guide and Web ZIP action', () => {
   initial.studio = { ...studio, tab: 2 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html.match(/role="tab"/g)).toHaveLength(5)
   expect(html).toContain('プロジェクト生成')
   expect(html).toContain('README.md')
   expect(html).toContain('Assets/VRForge/RigSetup.cs')
@@ -63,7 +63,7 @@ it('renders the third tab with the project guide and Web ZIP action', () => {
 it('renders the fourth tab with offline preview and recording exports', () => {
   initial.studio = { ...studio, tab: 3 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html.match(/role="tab"/g)).toHaveLength(5)
   expect(html).toContain('仮想入力 / VMC')
   expect(html).toContain('/VMC/Ext/Root/Pos')
   expect(buttonTag(html, '1 回送信')).toContain('disabled')

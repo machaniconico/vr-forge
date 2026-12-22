@@ -1,3 +1,4 @@
+import { safeName } from './safeName'
 import type { ExportFile } from '@/lib/tauriBridge'
 import type { HeadsetProfile } from './headsets'
 import { generateCode } from './generators'
@@ -16,12 +17,6 @@ export interface ScaffoldOptions {
   headset: HeadsetProfile
   target?: 'quest' | 'pcvr'
   refreshRate?: number
-}
-
-function safeName(input: string) {
-  const name = input.normalize('NFKC').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48)
-  if (!name) return 'ForgeXR'
-  return /^(?:\d|(?:con|aux|prn|nul|com\d|lpt\d)$)/i.test(name) ? 'XR_' + name : name
 }
 
 export function buildProjectScaffold({ id, projectName, headset: h, target, refreshRate }: ScaffoldOptions) {
