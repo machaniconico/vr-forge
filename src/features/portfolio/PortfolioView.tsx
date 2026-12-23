@@ -70,7 +70,7 @@ function Preview({ input }: { input: PortfolioInput }) {
   useEffect(() => {
     busy(true)
     const timer = setTimeout(() => {
-      const doc = buildStandalonePortfolioHtml(input)
+      const doc = buildStandalonePortfolioHtml(input, { preview: true })
       set(print ? doc.replace('@media print', '@media all') : doc)
       busy(false)
     }, 300)
@@ -78,10 +78,10 @@ function Preview({ input }: { input: PortfolioInput }) {
   }, [input, print])
   return (
     <>
-      <div className="spread p-3">
+      <div className="spread px-3 py-2">
         <h2>プレビュー</h2>
         {loading && <small role="status">更新中</small>}
-        <div className="row">
+        <div className="segmented" role="group" aria-label="プレビュー形式">
           <button aria-pressed={!print} onClick={() => toggle(false)}>
             画面
           </button>
@@ -468,7 +468,7 @@ export default function PortfolioView() {
       </details>
       <div className="portfolio-layout flex gap-3 flex-1 min-h-0">
         <aside className="panel column w-[260px] shrink-0">
-          <div className="spread p-3">
+          <div className="spread px-3 py-2">
             <h2>マイ作品</h2>
             <button
               onClick={() => {
@@ -531,7 +531,7 @@ export default function PortfolioView() {
               </details>
             )}
             {!s.artifacts.some((a) => !a.isSample) && (
-              <div className="stack p-3 border-t">
+              <div className="flex flex-wrap gap-2 p-2 border-t">
                 {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (
                   <button key={tab} onClick={() => s.setActiveTab(tab)}>
                     {['3D Lab', 'Calculators', 'Tool Studio'][i]}

@@ -16,7 +16,10 @@ function patternsFor(language: string) {
   return { comment: language === 'python' || language === 'gdscript' ? hashComments : slashComments, ...common, keyword: keywords }
 }
 
+const isMarkdown = (language: string) => language === 'md' || language === 'markdown'
+
 export function highlightTokens(code: string, language: string) {
+  if (isMarkdown(language)) return [{ text: code, kind: undefined }]
   const entries = Object.entries(patternsFor(language))
   const regex = new RegExp(entries.map(([name, pattern]) => `(?<${name}>${pattern.source})`).join('|'), 'gm')
   const pieces: { text: string; kind?: string }[] = []
@@ -35,7 +38,7 @@ export function CodeHighlight({ code, language, label = 'シンタックス付�
   language: string
   label?: string
 }) {
-  return <pre className="code-highlight num" tabIndex={0} aria-label={label}><code>
+  return <pre className="code-highlight num" data-markdown={isMarkdown(language)} tabIndex={0} aria-label={label}><code>
     {highlightTokens(code, language).map(({ text, kind }, i) => kind ? <span key={i} className={'syntax-' + kind}>{text}</span> : text)}
   </code></pre>
 }

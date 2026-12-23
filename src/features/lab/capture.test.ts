@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { PerspectiveCamera, Scene, Vector3, type Vector2, type WebGLRenderer } from 'three'
+import { Mesh, PerspectiveCamera, Scene, Vector3, type Vector2, type WebGLRenderer } from 'three'
 import { capture, group, corners } from './capture'
 import { axesOf, dispose, read, type Params } from './scenes/types'
 import { stereo } from './scenes/StereoFrustumScene'
@@ -41,7 +41,7 @@ it('provides valid defaults and pauses both demos under reduced motion', () => {
 
 it('updates geometry, controls and measurement modes without replacing scene objects', () => {
   vi.stubGlobal('document', { createElement: () => ({
-    width: 0, height: 0, getContext: () => ({ fillText: vi.fn() }),
+    width: 0, height: 0, getContext: () => ({ fillText: vi.fn(), fillRect: vi.fn(), measureText: () => ({ width: 120 }) }),
   }) })
   try {
     const h = HEADSETS[0]
@@ -80,9 +80,42 @@ it('updates geometry, controls and measurement modes without replacing scene obj
   }
 })
 
+it('keeps default bench frusta clear of the top and bottom instrument bands', () => {
+  vi.stubGlobal('document', { createElement: () => ({
+    getContext: () => ({ fillText() {}, fillRect() {}, measureText: () => ({ width: 120 }) }),
+  }) })
+  try {
+    const h = HEADSETS[0]
+    const params = Object.fromEntries(stereo.controls(h).map(([k, , value]) => [k, typeof value === 'object' ? value[0] : value]))
+    const bench = stereo.create(params, h)
+    try {
+      for (const [w, height] of [[640, 480], [890, 640]]) {
+        const camera = new PerspectiveCamera(48, w / height, 0.01, 150)
+        camera.position.copy(bench.eye)
+        camera.lookAt(bench.target)
+        camera.updateMatrixWorld()
+        const volumes = bench.scene.children.filter(child => child instanceof Mesh && child.geometry.attributes.position.count === 36)
+        expect(volumes).toHaveLength(2)
+        for (const volume of volumes) {
+          const vertices = (volume as Mesh).geometry.attributes.position
+          for (let i = 0; i < vertices.count; i++) {
+            const point = new Vector3().fromBufferAttribute(vertices, i).project(camera)
+            expect(Math.abs(point.x)).toBeLessThan(1)
+            expect((1 - Math.abs(point.y)) * height / 2).toBeGreaterThan(70)
+          }
+        }
+      }
+    } finally {
+      dispose(bench.scene)
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('keeps both eye frustum angles below 89 degrees at maximum FOV and offset', () => {
   vi.stubGlobal('document', { createElement: () => ({
-    width: 0, height: 0, getContext: () => ({ fillText: vi.fn() }),
+    width: 0, height: 0, getContext: () => ({ fillText: vi.fn(), fillRect: vi.fn(), measureText: () => ({ width: 120 }) }),
   }) })
   try {
     const h = HEADSETS[0]

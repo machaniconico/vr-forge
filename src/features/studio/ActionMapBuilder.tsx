@@ -135,6 +135,10 @@ export function ActionMapBuilder() {
             <figcaption className="text-center text-accent">{hands[action.hand]} · {slots[action.slot].label}</figcaption>
           </figure>
           <div className="grid flex-1 min-w-56 gap-3">
+            <div className="spread">
+              <h3 className="wrap-anywhere">{action.name || '未入力のアクション'}</h3>
+              <button className="destructive" onClick={remove}><Trash2 />削除</button>
+            </div>
             <label className="field">アクション名
               <input ref={nameInput} className="num" value={action.name} maxLength={64}
                 aria-invalid={issues.some(i => i.index === selected && i.kind === 'name')}
@@ -159,7 +163,6 @@ export function ActionMapBuilder() {
                 {Object.entries(slots).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
               </select>
             </label>
-            <button className="destructive justify-self-end" onClick={remove}><Trash2 />削除</button>
           </div>
         </div> : <p>「追加」で最初のアクションを作成してください。</p>}
         <section id="map-diagnostics" className="border-y py-3">
@@ -194,7 +197,7 @@ export function ActionMapBuilder() {
         </div>
         <p className="text-muted-foreground">{notes[engine]}</p>
         <h3 className="num break-all">{file.filename}</h3>
-        <div className="column h-80 shrink-0">
+        <div className="column h-80 max-h-[40vh] shrink-0 mb-2">
           <CodeHighlight key={engine} code={file.content} language={file.language} label={file.filename} />
         </div>
       </div>

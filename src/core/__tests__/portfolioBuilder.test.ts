@@ -58,3 +58,11 @@ it('normalizes both codepoints in all portfolio formats and safely fences code i
     ...buildGithubPortfolioBundle(input).flatMap((file) => [file.relativePath, file.content])]
   for (const output of outputs) expect(output).not.toMatch(/[\u2014\u2015]/u)
 })
+
+it('shows selection guidance only in an empty preview', () => {
+  const empty = { ...input, artifacts: [] }
+  const hint = '「マイ作品」で提出する作品にチェック'
+  expect(buildStandalonePortfolioHtml(empty, { preview: true })).toContain(hint)
+  expect(buildStandalonePortfolioHtml(empty)).not.toContain(hint)
+  expect(buildStandalonePortfolioHtml(input, { preview: true })).not.toContain(hint)
+})

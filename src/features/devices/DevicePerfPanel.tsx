@@ -125,7 +125,7 @@ export function DevicePerfPanel({ serial }: { serial?: string }) {
         <h2>実機ライブ性能</h2>
         <div className="actions">
           <StatusIndicator tone={running ? 'ok' : 'off'}>{running ? '計測中' : '停止中'}</StatusIndicator>
-          <button className="primary" disabled={!serial} onClick={() => {
+          <button className="primary" title={serial ? undefined : '実機を接続すると計測できます'} disabled={!serial} onClick={() => {
             setError('')
             setRunning(!running)
           }}>{running ? '計測停止' : '計測開始'}</button>
@@ -135,7 +135,7 @@ export function DevicePerfPanel({ serial }: { serial?: string }) {
       </div>
       {error && (serial ? <InlineError message={error} retry={() => { setError(''); setRunning(true) }} /> :
         <p role="alert" className="text-destructive">{error}</p>)}
-      {!serial && <p>端末を接続すると性能の計測と Quest の設定ができます。</p>}
+      {!serial && <p>接続後は FPS、フレーム時間、温度の推移を計測し、Profiler 用の CSV に保存できます。Quest の設定も変更できます。</p>}
       {(serial || latest) && <>
         <FpsChart samples={samples} running={running} />
         {latest && <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">

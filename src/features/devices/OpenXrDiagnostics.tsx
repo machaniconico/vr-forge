@@ -7,12 +7,13 @@ export function OpenXrDiagnostics() {
   const desktop = getPlatformCapabilities().openXrRuntime
   const { data, loading, error, refresh } = useResource(inspectOpenXrDiagnostics)
   const active = data?.active
+  const unavailable = !desktop && <span className="measure-tag text-muted-foreground">デスクトップ版専用 / 未取得</span>
   return (
     <div className="stack [overflow-wrap:anywhere]">
       <section className="panel pad stack" aria-label="OpenXR 診断">
         <div className="spread flex-wrap">
           <h2>アクティブランタイム</h2>
-          <button disabled={!desktop || loading} onClick={refresh}>再診断</button>
+          <button disabled={!desktop || loading} title={desktop ? undefined : '診断はデスクトップ版専用です'} onClick={refresh}>再診断</button>
         </div>
         {error ? <InlineError message={error} retry={refresh} /> :
           <div role="status">
@@ -24,7 +25,7 @@ export function OpenXrDiagnostics() {
         {!!data?.advice.length && <ul className="list-disc pl-5 space-y-1">{data.advice.map(note => <li key={note}>{note}</li>)}</ul>}
       </section>
       <section className="panel pad stack">
-        <h2>ランタイム候補</h2>
+        <div className="spread flex-wrap"><h2>ランタイム候補</h2>{unavailable}</div>
         {data?.candidates.map(item => <div key={item.manifestPath}>
           <strong>{item.name}</strong>
           <p className="num text-muted-foreground">{item.manifestPath}</p>
@@ -33,7 +34,7 @@ export function OpenXrDiagnostics() {
         {!desktop && <p>SteamVR、Meta Quest Link、VDXR、Monado などの設定ファイルを確認します。</p>}
       </section>
       <section className="panel pad stack">
-        <h2>OpenXR API Layer</h2>
+        <div className="spread flex-wrap"><h2>OpenXR API Layer</h2>{unavailable}</div>
         <p className="text-muted-foreground">登録されたマニフェストを表示します。アプリで実際に読み込まれるレイヤーは設定によって異なります。</p>
         {data?.layers.map(layer => <div key={layer.manifestPath} className="border-t pt-3">
           <div className="spread flex-wrap">

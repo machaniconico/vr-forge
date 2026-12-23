@@ -20,6 +20,7 @@ it.each(Object.keys(expected) as ScaffoldId[])('builds a safe %s project for the
     if (relativePath.endsWith('.json')) expect(JSON.parse(content)).toBeTruthy()
   }
   expect(result.guide).toContain('Quest 3')
+  expect(result.guide).not.toContain('Quest 3 · Quest')
   expect(result.guide).toContain('2064 × 2208 · 120 Hz · FOV 104° × 96°')
   expect(result.files.some(f => f.relativePath !== 'README.md' && f.content.includes('120'))).toBe(true)
   const pc = buildProjectScaffold({ id, projectName: 'PC', headset: HEADSETS[2] })

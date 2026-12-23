@@ -723,7 +723,16 @@ function Experiment({ spec }: { spec: LabScene }) {
               <progress />
             </div>
           ) : (
-            visible && (!auditing || modelReady) && <Overlay rows={rows} />
+            auditing && !modelReady ? (
+              <div className="absolute inset-0 grid place-items-center pointer-events-none">
+                <div className="text-center bg-surface-1 rounded-control p-4" role="status">
+                  {modelLoading ? 'モデルを読み込み中' : <>
+                    <h3>GLB / VRM 監査</h3>
+                    <p className="text-muted-foreground">「監査するモデル」にファイルをドロップするか、選択してください。</p>
+                  </>}
+                </div>
+              </div>
+            ) : visible && <Overlay rows={rows} />
           )}
           <div
             className="lab-flash absolute inset-0 pointer-events-none border-2 border-foreground"
@@ -840,7 +849,7 @@ function Experiment({ spec }: { spec: LabScene }) {
           }}
         >
           <Images />
-          スナップショット <span className="num">{snapshots.length}</span>
+          保存済み <span className="num">{snapshots.length}</span>
         </button>
         <button
           aria-label="撮影設定"
@@ -853,11 +862,11 @@ function Experiment({ spec }: { spec: LabScene }) {
           <Settings2 />
           <span className="num">{factor}x</span>
         </button>
-        <button className="primary" title="Ctrl+Shift+S" disabled={!captureReady || progress !== undefined} onClick={snap}>
+        <button className="primary" title={auditing && !modelReady ? 'モデルを読み込むと撮影できます' : 'Ctrl+Shift+S'} disabled={!captureReady || progress !== undefined} onClick={snap}>
           <Camera />
-          {busy ? '撮影中' : '撮影'}
+          {busy ? '撮影中' : '1 枚撮影'}
         </button>
-        <label className="row text-sm">録画時間
+        <label className="row text-sm border-l border-border-strong pl-3">録画時間
           <select aria-label="WebM の録画時間" disabled={!videoSupported || progress !== undefined} value={duration}
             onChange={event => setDuration(Number(event.target.value) === 5 ? 5 : 3)}>
             <option value="3">3 秒</option><option value="5">5 秒</option>

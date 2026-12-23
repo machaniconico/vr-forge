@@ -29,16 +29,20 @@ export function OpticsCharts({ horizontal, separation, selected }: {
     <>
       <figure className="chart-section">
         <figcaption>水平視野と両眼の重複</figcaption>
-        <svg className="fov-chart" viewBox="0 0 360 230" role="img"
+        <svg className="fov-chart" viewBox={horizontal + separation <= 180 ? '60 14 240 132' : '60 14 240 210'} role="img"
           aria-label={`片眼 ${horizontal} 度、両眼重複 ${fov.overlapDegrees} 度`}>
-          <line x1="180" x2="180" y1="13" y2="210" className="chart-axis" />
+          <line x1="180" x2="180" y1="16" y2="142" className="chart-axis" />
           <path d={sector(fov.left, 106)} className="fov-left" />
           <path d={sector(fov.right, 111)} className="fov-right" />
           {fov.overlap && <path d={sector(fov.overlap, 91)} className="fov-overlap" />}
-          <text x="56" y="220">左眼</text>
-          <text x="180" y="220" textAnchor="middle">{fov.overlapDegrees.toFixed(1)}° 重複</text>
-          <text x="276" y="220">右眼</text>
         </svg>
+        <div className="flex justify-center gap-4 text-sm flex-wrap">
+          {[['左眼', 'fov-left'], ['右眼', 'fov-right'], ['両眼重複 ' + fov.overlapDegrees.toFixed(1) + '°', 'fov-overlap']].map(([name, style]) =>
+            <span className="inline-flex items-center gap-1" key={name}>
+              <svg width="20" height="12" aria-hidden><rect x="1" y="1" width="18" height="10"
+                className={style} /></svg>{name}
+            </span>)}
+        </div>
         <small>片眼 {horizontal}°、眼軸の開き {separation}° のモデル</small>
       </figure>
       <section className="chart-section">

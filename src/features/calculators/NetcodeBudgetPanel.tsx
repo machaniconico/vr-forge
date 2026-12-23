@@ -90,7 +90,7 @@ export function NetcodeBudgetPanel() {
         })}
       </div>
     </section>
-    <section className="panel scroll pad" aria-label="帯域と同期遅延" tabIndex={0}>
+    <section className="panel scroll pad netcode-results" aria-label="帯域と同期遅延" tabIndex={0}>
       <div className="stack">
         <div role="status" aria-atomic="true">
           <div className="spread flex-wrap"><h2>クライアント下り</h2><StatusIndicator tone={tone}>{status}</StatusIndicator></div>
@@ -98,7 +98,7 @@ export function NetcodeBudgetPanel() {
           <div className="spread flex-wrap">
             <span>体感モーション遅延 <strong className="num">{result.motionLatencyMs} ms</strong></span>
             <StatusIndicator tone={result.mtuExceeded ? 'warn' : 'ok'}>
-              {result.mtuExceeded ? digits(`MTU 超過・${result.packetsPerTick} 分割`) : 'MTU 内'}
+              {result.mtuExceeded ? digits(`MTU 超過 ・ ${result.packetsPerTick} 分割`) : 'MTU 内'}
             </StatusIndicator>
           </div>
         </div>

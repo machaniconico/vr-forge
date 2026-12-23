@@ -170,6 +170,11 @@ interface Result {
   before?: Record<string, number>
   detail?: string
 }
+function displayMetric(label: string, value: number) {
+  if (label.endsWith('MPix/s') || label.endsWith('Hz')) return value.toFixed(1)
+  if (label.endsWith('PPD') || label.endsWith('ms')) return value.toFixed(2)
+  return round(value)
+}
 const round = (n: number) => Number(n.toFixed(4))
 function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Result {
   const n = v as Record<string, number>
@@ -394,7 +399,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
     timer.current = window.setTimeout(() => setSaved(''), 2000)
   }
   return (
-    <div className="split">
+    <div className={index === 0 ? 'split optics' : 'split'}>
       <div className="panel scroll pad">
         <div className="stack">
           <h2>{digits(h.name)}</h2>
@@ -521,15 +526,16 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
             {result && (
               <>
                 <div className="row">
-                  {index !== 1 && <div className="flex-1 bg-border h-2">
+                  {index !== 1 && <div className="relative flex-1 bg-border h-2">
                     <div
                       className={'h-full ' + (result.pass ? 'bg-success' : 'bg-warning')}
-                      style={{ width: Math.min(100, Math.abs(result.value / result.limit) * 100) + '%' }}
+                      style={{ width: Math.min(100, Math.abs(result.value / result.limit) * (index === 0 ? 80 : 100)) + '%' }}
                     />
+                    {index === 0 && <span aria-hidden className="absolute left-4/5 -top-1 h-4 w-0.5 bg-foreground" />}
                   </div>}
                   <small className="num">
                     {index === 1 ? '目標予算 ' : '目安 '}{index === 3 ? '±' : ''}
-                    {round(result.limit)} {result.unit}
+                    {index === 1 ? result.limit.toFixed(2) : round(result.limit)} {result.unit}
                   </small>
                 </div>
                 {index === 1 && <FrameCharts cpu={Number(values.cpuMs)} gpu={result.value} compositor={Number(values.compositorMs)} budget={result.limit} />}
@@ -561,7 +567,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
                         <th scope="row" className="num">
                           {k}
                         </th>
-                        <td className="num text-right">{round(n)}</td>
+                        <td className="num text-right">{index <= 1 ? displayMetric(k, n) : round(n)}</td>
                       </tr>
                     ))}
                   </tbody>

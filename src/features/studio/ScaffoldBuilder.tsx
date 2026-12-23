@@ -22,7 +22,7 @@ export function ScaffoldBuilder() {
   const [path, preview] = useState('README.md')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const { name, profile, files } = buildProjectScaffold({ id, projectName, headset: h, target, refreshRate })
+  const { name, displayProfile, files } = buildProjectScaffold({ id, projectName, headset: h, target, refreshRate })
   const file = files.find(f => f.relativePath === path) ?? files[0]
   const ext = file.relativePath.split('.').pop()!
   const desktop = getPlatformCapabilities().directProjectExport
@@ -76,13 +76,21 @@ export function ScaffoldBuilder() {
           </label>
         </div>
         <div className="border-t pt-3"><h3>生成ファイル ({files.length})</h3>
-          {files.map(f => <button key={f.relativePath} className="list num min-h-11" aria-current={path === f.relativePath}
-            onClick={() => preview(f.relativePath)}><span className="break-all whitespace-normal">{f.relativePath}</span></button>)}
+          {files.map(({ relativePath }) => {
+            const start = relativePath.lastIndexOf('/') + 1
+            return <button key={relativePath} className="list num min-h-11" title={relativePath}
+              aria-current={file.relativePath === relativePath} onClick={() => preview(relativePath)}>
+              <span className="min-w-0">
+                {start > 0 && <small className="block truncate text-muted-foreground">{relativePath.slice(0, start)}</small>}
+                <span className="block truncate wrap-normal">{relativePath.slice(start)}</span>
+              </span>
+            </button>
+          })}
         </div>
       </div>
     </aside>
     <section className="panel column gap-3 p-4 overflow-auto">
-      <div><h3 className="break-words">{h.name}</h3><p className="num text-muted-foreground">{profile}</p></div>
+      <div><h3 className="break-words">{h.name}</h3><p className="num text-muted-foreground">{displayProfile}</p></div>
       <h3 className="num break-all">{file.relativePath}</h3>
       <CodeHighlight key={path} code={file.content} language={languages[ext] ?? ext} label={file.relativePath} />
       {error && <InlineError message={error} label="閉じる" retry={() => setError('')} />}

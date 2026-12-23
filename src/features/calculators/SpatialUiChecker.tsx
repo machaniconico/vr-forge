@@ -18,7 +18,7 @@ export const spatialFields = (Object.keys(labels) as (keyof Settings)[]).map(key
 })
 
 const ranks = {
-  optimal: ['最適', 'ok'], readable: ['読める', 'ok'], marginal: ['やや小さい', 'warn'], 'too-small': ['小さすぎる', 'error'],
+  optimal: ['最適', 'ok'], readable: ['読める（最適未満）', 'warn'], marginal: ['やや小さい', 'warn'], 'too-small': ['小さすぎる', 'error'],
 } as const
 const zones = {
   danger: ['危険', 'error', '眼精疲労や二重像のリスクが高い距離です。'],
@@ -42,11 +42,14 @@ function VacScale({ distance, zone }: { distance: number; zone: keyof typeof zon
       {Object.values(zones).map(([name, tone], index) => (
         <g key={name} transform={`translate(${20 + index * 84} 0)`}>
           <text x="42" y="16" textAnchor="middle" className="fill-foreground">{name}</text>
-          <rect y="32" width="83" height="8" className={colors[tone]} />
+          <rect y="32" width="84" height="8" className={colors[tone]} />
         </g>
       ))}
       {ticks.map((tick, index) => (
-        <text key={tick} x={20 + index * 84} y="64" textAnchor="middle" className="fill-muted-foreground num">{tick}</text>
+        <g key={tick} transform={`translate(${20 + index * 84} 0)`}>
+          <path d="M0 40V48" className="stroke-muted-foreground" />
+          <text y="64" textAnchor="middle" className="fill-muted-foreground num">{tick}</text>
+        </g>
       ))}
       <path d="M-5 22H5L0 29Z M-1 29H1V46H-1Z" transform={`translate(${x} 0)`}
         className="fill-foreground stroke-surface-2" />

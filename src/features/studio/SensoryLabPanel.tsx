@@ -75,7 +75,7 @@ function ExportPanel({ file, name, rename, children, note, blocked }: {
     {blocked ? <p role="status">異なる時刻にキーフレームを2つ以上設定してください。</p> : <>
       <p className="text-muted-foreground">{note}</p>
       <h3 className="num break-all">{file.filename}</h3>
-      <div className="column h-80 shrink-0"><CodeHighlight key={file.language} code={file.content}
+      <div className="column h-80 max-h-[40vh] shrink-0 mb-2"><CodeHighlight key={file.language} code={file.content}
         language={file.language} label={file.filename} /></div>
     </>}
   </section>
@@ -126,13 +126,15 @@ function Audition({ params }: { params: SpatialAudioParams }) {
 
 function Radar({ x, z, move }: { x: number; z: number; move: (x: number, z: number) => void }) {
   function point(e: PointerEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    move((e.clientX - rect.left) / rect.width * 24 - 12, (e.clientY - rect.top) / rect.height * 24 - 12)
+    const transform = e.currentTarget.getScreenCTM()
+    if (!transform) return
+    const local = new DOMPoint(e.clientX, e.clientY).matrixTransform(transform.inverse())
+    move(local.x / 10, local.y / 10)
   }
   return <figure className="text-center">
-    <svg viewBox="-120 -120 240 240" tabIndex={0} role="application"
+    <svg viewBox="-144 -144 288 288" tabIndex={0} role="application"
       aria-label="音源の上面図。矢印キーで移動" aria-describedby="radar-values"
-      className="mx-auto block w-full max-w-80 touch-none cursor-crosshair select-none bg-surface-0"
+      className="mx-auto block w-full max-w-80 touch-none cursor-crosshair select-none bg-surface-1"
       onPointerDown={e => {
         if (e.button !== 0 || !e.isPrimary) return
         e.currentTarget.focus()
@@ -152,8 +154,8 @@ function Radar({ x, z, move }: { x: number; z: number; move: (x: number, z: numb
         {[25, 50, 75, 100].map(r => <circle key={r} r={r} />)}
       </g>
       <g className="fill-muted-foreground text-xs" textAnchor="middle">
-        <text y="-105">前 −Z</text><text y="115">後 +Z</text><text x="105" y="-5">+X</text>
-        <text x="-105" y="-5">−X</text><text x="74" y="91">10 m</text>
+        <text y="-116">前 −Z</text><text y="124">後 +Z</text><text x="121" y="4">+X</text>
+        <text x="-121" y="4">−X</text><text x="78" y="99">10 m</text>
       </g>
       <line x2={x * 10} y2={z * 10} stroke="var(--color-accent)" strokeWidth="2" />
       <path d="M0 -9L7 6L0 3L-7 6Z" className="fill-foreground" />
@@ -165,13 +167,18 @@ function Radar({ x, z, move }: { x: number; z: number; move: (x: number, z: numb
   </figure>
 }
 
-function Plot({ label, end, children }: { label: string; end: string; children: ReactNode }) {
+function Plot({ label, end, unit, children }: { label: string; end: number; unit: string; children: ReactNode }) {
   return <figure>
-    <svg role="img" aria-label={label} viewBox="-3 -5 406 110" preserveAspectRatio="none" className="block w-full h-32 bg-surface-0">
+    <svg role="img" aria-label={label} viewBox="-54 -16 490 148" className="block w-full max-h-48 bg-surface-1">
+      <g className="num fill-muted-foreground text-sm">
+        {[100, 50, 0].map(value => <text key={value} x="-10" y={105 - value} textAnchor="end">{value}%</text>)}
+        {[0, 1, 2, 3, 4].map(i => <text key={i} x={100 * i} y="122" textAnchor={i === 4 ? 'end' : 'middle'}>
+          {Number((end * i / 4).toFixed(3))}{i === 4 && ' ' + unit}
+        </text>)}
+      </g>
       <path d="M0 0H400M0 50H400M0 100H400M100 0V100M200 0V100M300 0V100" className="stroke-border-strong" strokeDasharray="2 4" />
       <g fill="none" strokeWidth="2">{children}</g>
     </svg>
-    <figcaption className="spread num text-muted-foreground"><span>0</span><span>{end}</span></figcaption>
   </figure>
 }
 
@@ -210,13 +217,16 @@ function AudioEditor({ draft: { params: p, engine, audioName }, update }: Editor
               {Object.entries(distanceModelLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-          {field('refDistance')}{field('maxDistance')}{field('rolloffFactor')}{field('occlusionDb')}
+          {field('refDistance')}{field('maxDistance')}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {field('rolloffFactor')}{field('occlusionDb')}
         </div>
         <p className="text-muted-foreground">{p.distanceModel === 'linear' ? '線形の減衰係数は最大 1 です。' : '最大距離を超えても減衰が続きます。'}</p>
         <div className="spread flex-wrap"><h3>距離減衰カーブ</h3>
           <span className="num">{distance.toFixed(2)} m　ゲイン {(gain * 100).toFixed(1)}%</span>
         </div>
-        <Plot label={plotLabel} end={p.maxDistance + ' m'}>
+        <Plot label={plotLabel} end={p.maxDistance} unit="m">
           <polyline points={points.join(' ')} vectorEffect="non-scaling-stroke" className="stroke-accent" />
           {distance <= p.maxDistance && <circle cx={400 * distance / p.maxDistance} cy={100 - gain * 100} r="4" className="fill-foreground" />}
         </Plot>
@@ -264,7 +274,7 @@ function HapticEditor({ draft: { preset, drafts, format, clipName }, update }: E
     <div className="flex flex-wrap gap-5">
       <div className="stack flex-1 basis-80">
         <div className="spread flex-wrap"><h3>振動エンベロープ</h3><span className="num">{durationMs} ms</span></div>
-        <Plot label="振幅と周波数の時間変化" end={durationMs + ' ms'}>
+        <Plot label="振幅と周波数の時間変化" end={durationMs} unit="ms">
           <polyline points={points(k => k.amplitude)} vectorEffect="non-scaling-stroke" className="stroke-accent" />
           <polyline points={points(k => (k.frequencyHz - 40) / 280)} vectorEffect="non-scaling-stroke"
             strokeDasharray="6 4" className="stroke-foreground" />
@@ -313,7 +323,7 @@ export function SensoryLabPanel() {
   const Editor = draft.mode === 'audio' ? AudioEditor : HapticEditor
   return <section className="panel scroll p-4">
     <div className="stack">
-      <div role="group" aria-label="編集対象" className="row flex-wrap border-b pb-3">
+      <div role="group" aria-label="編集対象" className="segmented">
         <button aria-pressed={draft.mode === 'audio'} onClick={() => update({ mode: 'audio' })}>空間オーディオ</button>
         <button aria-pressed={draft.mode === 'haptics'} onClick={() => update({ mode: 'haptics' })}>ハプティクス</button>
       </div>

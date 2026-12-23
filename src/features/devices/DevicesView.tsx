@@ -58,7 +58,7 @@ export default function DevicesView() {
   const deviceName = [device?.manufacturer, device?.model].filter(Boolean).join(' ')
   return (
     <Tabs names={Object.values(panelNames)} index={panels.indexOf(tab)} change={index => change(panels[index])}>
-      <div className="scroll [overflow-wrap:anywhere]">
+      <div className={'scroll [overflow-wrap:anywhere]' + (desktop ? '' : ' w-full max-w-[920px] mx-auto')}>
         {tab === 'openxr' && <OpenXrDiagnostics />}
         <Activity mode={tab === 'openxr' ? 'hidden' : 'visible'}>
           <div className="stack">
@@ -70,8 +70,16 @@ export default function DevicesView() {
                 </button>}
               </div>
               {!desktop ? <>
-                <StatusIndicator tone="off">Web プレビュー</StatusIndicator>
-                <p>実機操作はデスクトップ版で利用できます。SDK Platform-Tools をインストールし、開発者モードを有効にした端末を接続してください。</p>
+                <p className="text-muted-foreground"><span className="measure-tag mr-2">Web プレビュー</span>実機操作はデスクトップ版で利用できます。</p>
+                <div className="border-t pt-3">
+                  <h3>接続前の確認</h3>
+                  <ol className="list-decimal pl-5 mt-2 space-y-2">
+                    <li>PC に Android SDK Platform-Tools をインストールします。</li>
+                    <li>ヘッドセットの開発者モードを有効にします。</li>
+                    <li>データ通信対応の USB ケーブルで接続し、端末で USB デバッグを許可します。</li>
+                  </ol>
+                  <p className="mt-3 text-muted-foreground"><code>adb devices</code> で端末の状態が <code>device</code> になれば接続完了です。</p>
+                </div>
               </> : error ? <InlineError message={error} retry={refresh} /> :
                 data && !data.adb.available ? <>
                   <StatusIndicator tone="warn">ADB を実行できません</StatusIndicator>

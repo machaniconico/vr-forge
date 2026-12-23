@@ -49,13 +49,15 @@ function segments(points: T.Vector3[], color: T.Color, opacity = 1) {
 }
 const loop = (points: T.Vector3[]) => points.flatMap((point, i) => [point, points[(i + 1) % points.length]])
 
-function label(text: string, color: T.Color, at: T.Vector3) {
+function label(text: string, color: T.Color, background: T.Color, at: T.Vector3) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 64
   const context = canvas.getContext('2d')!
   context.font = '500 44px "JetBrains Mono", monospace'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
+  context.fillStyle = background.getStyle()
+  context.fillRect(6, 4, 52, 56)
   context.fillStyle = '#' + color.getHexString()
   context.fillText(text, 32, 34)
   const map = new T.CanvasTexture(canvas)
@@ -107,7 +109,7 @@ function frusta({ fovHorizontal, fovVertical }: HeroOptics, c: Palette) {
         }),
       ),
     )
-    group.add(label(sign < 0 ? 'L' : 'R', color, new T.Vector3(x + sign * 0.06, LENS + 0.3, 0)))
+    group.add(label(sign < 0 ? 'L' : 'R', color, c.space, new T.Vector3(x + sign * 0.06, LENS + 0.3, 0)))
   }
   const w = tanH * CONVERGENCE
   const h = tanV * CONVERGENCE

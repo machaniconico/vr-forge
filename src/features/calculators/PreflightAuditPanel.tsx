@@ -67,6 +67,8 @@ export function PreflightAuditPanel() {
   const [error, setError] = useState('')
   const report = evaluateStorePreflight(target, { apk, benchmarks, checklistOverrides: checked[target] })
   const { summary, status } = report
+  const automatic = report.checks.filter(c => !c.manual)
+  const pendingApk = automatic.filter(c => target === 'meta-horizon' && !apk && c.id !== 'performance')
 
   async function inspect() {
     setBusy('APK を選択中')
@@ -97,7 +99,7 @@ export function PreflightAuditPanel() {
   }
 
   return <section className="panel scroll pad flex-1 min-h-0" aria-label="ストア審査プリフライト">
-    <div className="stack">
+    <div className="stack max-w-[920px] mx-auto !gap-2">
       <div className="spread flex-wrap gap-2">
         <label className="flex-wrap min-w-0">提出先
           <select className="max-w-full" value={target} disabled={!!busy} onChange={e => setTarget(e.target.value as StoreTarget)}>
@@ -126,9 +128,18 @@ export function PreflightAuditPanel() {
       <p className="text-muted-foreground">最新の実測記録を使います。FPS 不足・フレーム時間超過は 5% 以内なら注意、5% を超えると不合格です。</p>
       {target === 'vrchat' && <p className="text-muted-foreground">推定ランクは Good 以上で合格、Medium・Poor は注意、Very Poor は不合格です。</p>}
       <ul className="divide-y divide-border">
-        {report.checks.filter(c => !c.manual).map(c => <li key={c.id} className="flex items-baseline gap-4 py-2">
+        {pendingApk.length > 0 && <li className="flex items-baseline gap-4 py-2">
+          <span className="w-20 shrink-0"><StatusIndicator tone="off">未確認</StatusIndicator></span>
+          <div>
+            <h3>APK の解析が必要な項目（{pendingApk.length} 件）</h3>
+            <ul className="grid sm:grid-cols-2 gap-1 mt-2 text-muted-foreground">
+              {pendingApk.map(c => <li key={c.id}>{c.label}</li>)}
+            </ul>
+          </div>
+        </li>}
+        {automatic.filter(c => !pendingApk.includes(c)).map(c => <li key={c.id} className="flex items-baseline gap-4 py-1.5">
           <span className="w-20 shrink-0"><StatusIndicator tone={tones[c.status]}>{statusLabels[c.status]}</StatusIndicator></span>
-          <div className="flex flex-1 flex-wrap justify-between gap-x-3 wrap-anywhere">
+          <div className="grid flex-1 sm:grid-cols-[minmax(12rem,40%)_1fr] gap-x-3 wrap-anywhere">
             <span>{c.label}</span><span className="text-muted-foreground">{c.detail}</span>
           </div>
         </li>)}

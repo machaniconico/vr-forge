@@ -76,6 +76,9 @@ export function label(scene: T.Object3D, text: string, at: T.Vector3, color = c.
   const ctx = canvas.getContext('2d')!
   ctx.font = '500 42px "JetBrains Mono", monospace'
   ctx.textAlign = 'center'
+  ctx.fillStyle = c.space
+  const width = ctx.measureText(text).width + 24
+  ctx.fillRect(256 - width / 2, 0, width, 64)
   ctx.fillStyle = color
   ctx.fillText(text, 256, 48)
   const map = new T.CanvasTexture(canvas)

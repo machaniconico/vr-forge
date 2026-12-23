@@ -23,7 +23,9 @@ export function buildProjectScaffold({ id, projectName, headset: h, target, refr
   const name = safeName(projectName)
   const quest = target ? target === 'quest' : h.id.startsWith('quest')
   const hz = Math.round(refreshRate ?? (h.refreshRates.includes(90) ? 90 : h.refreshRates[0] || 90))
-  const profile = `${quest ? 'Quest' : 'PCVR'} · 片眼 ${h.width} × ${h.height} · ${hz} Hz · FOV ${h.fovHorizontal}° × ${h.fovVertical}°`
+  const specs = `片眼 ${h.width} × ${h.height} · ${hz} Hz · FOV ${h.fovHorizontal}° × ${h.fovVertical}°`
+  const profile = `${quest ? 'Quest' : 'PCVR'} · ${specs}`
+  const displayProfile = quest && h.id.startsWith('quest') ? specs : profile
   const files: ExportFile[] = []
   function add(relativePath: string, content: string) {
     files.push({ relativePath, content: content.trim() + '\n' })
@@ -202,7 +204,7 @@ renderer.setAnimationLoop(() => renderer.render(scene, camera))`)
         'localhost または HTTPS で開き、START XR から入り、立方体に向けてトリガーを押します。',
         'A-Frame 版は /aframe.html で開きます。npm run build で両ページを出力します。']
   }
-  const guide = `# ${name} / ${scaffoldLabels[id]}\n\n${h.name} · ${profile}\n\n解像度・視野角・周波数は設計目標です。実際の両眼投影と表示モードはランタイムで確認してください。\n\n## セットアップ\n\n${setup.map((step, i) => `${i + 1}. ${step}`).join('\n')}\n`
+  const guide = `# ${name} / ${scaffoldLabels[id]}\n\n${h.name} · ${displayProfile}\n\n解像度・視野角・周波数は設計目標です。実際の両眼投影と表示モードはランタイムで確認してください。\n\n## セットアップ\n\n${setup.map((step, i) => `${i + 1}. ${step}`).join('\n')}\n`
   add('README.md', guide)
-  return { name, files, guide, profile }
+  return { name, files, guide, profile, displayProfile }
 }

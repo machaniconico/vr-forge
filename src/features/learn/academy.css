@@ -4,10 +4,6 @@
   min-height: 0;
 }
 
-.academy [role='tablist'] {
-  flex-wrap: wrap;
-}
-
 .academy-layout {
   display: grid;
   grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
@@ -19,7 +15,7 @@
 .academy-article {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1rem;
   width: min(100%, 44rem);
   margin-inline: auto;
   padding: clamp(1rem, 3vw, 2rem);

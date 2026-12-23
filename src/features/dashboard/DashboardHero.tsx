@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { ArrowRight, Box, RotateCcw } from 'lucide-react'
 import { NumericReadout } from '@/components/instruments/NumericReadout'
 import { TemperGauge } from '@/components/instruments/TemperGauge'
-import { app, digits, palette } from '@/components/ui/common'
+import { app, digits } from '@/components/ui/common'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { getHeadset } from '@/core/headsets'
 import type { NextAction } from '@/core/nextAction'
@@ -164,9 +164,6 @@ function CommandCenter({
             <button className="primary flex-1 !min-h-[40px] !text-[14px]" onClick={run}>
               {action.kind === 'retry-save' ? <RotateCcw /> : <ArrowRight />}
               {action.actionLabel}
-            </button>
-            <button className="!min-h-[40px]" aria-label="検索と操作を開く" onClick={() => palette()}>
-              <kbd>Ctrl+K</kbd>
             </button>
           </div>
         </>

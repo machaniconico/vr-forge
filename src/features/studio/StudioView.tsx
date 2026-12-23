@@ -269,7 +269,7 @@ function Osc() {
             Args (JSON)
             <textarea className="num" value={text} onChange={(e) => setText(e.target.value)} />
           </label>
-          <button disabled={!native || sending} className="primary">
+          <button disabled={!native || sending} title={native ? undefined : 'UDP 送信はデスクトップ版専用です'} className="primary">
             {sending ? '送信中' : '送信 (Ctrl+Enter)'}
           </button>
           <label className="field">
@@ -394,7 +394,7 @@ function Osc() {
         <div className="spread px-4 pb-3">
           <h2>{source === 'capture' ? '録画リプレイ' : source === 'sample' ? '同梱サンプル' : 'OSC ログ'}</h2>
           {!replay && <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
-            {paused ? 'ログ再開 (Resume)' : 'ログ一時停止 (Pause)'}
+            {paused ? 'ログ再開' : 'ログ一時停止'}
           </button>}
           {!replay && <button
             onClick={() => {
@@ -418,7 +418,8 @@ function Osc() {
         </div>
         <div className="scroll">
           <OscMonitor key={source} logs={logs} />
-          <table className="num table-fixed">
+          <table className="osc-log num table-fixed">
+            <colgroup><col className="w-28" /><col className="w-16" /><col className="w-[32%]" /><col /></colgroup>
             <thead>
               <tr>
                 {['時刻', '方向', 'Address', 'Args'].map((h) => (
@@ -452,7 +453,7 @@ function Osc() {
             </tbody>
           </table>
           {!logs.length && (
-            <div className="p-5 text-muted-foreground num">
+            <div className="p-5 text-muted-foreground" role="status">
               {filter.trim()
                 ? '一致するログはありません'
                 : replay ? (playing ? '再生中のメッセージを待っています' : '再生を開始するとログが表示されます')
@@ -460,7 +461,11 @@ function Osc() {
                   ? '一時停止中'
                   : oscListening
                     ? '受信待ち :' + receive
-                    : '待受停止中'}
+                    : !native ? <>
+                      <h3 className="text-foreground">OSC の送受信はデスクトップ版専用です</h3>
+                      <p>「同梱サンプル」を選んで再生すると、アドレスごとの値の変化を波形とログで確認できます。</p>
+                      <p className="num mt-3">入力例　/input/Vertical　Float 0.68</p>
+                    </> : '待受停止中'}
             </div>
           )}
         </div>

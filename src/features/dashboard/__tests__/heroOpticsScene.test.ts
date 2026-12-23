@@ -19,7 +19,7 @@ vi.mock('three', async (importOriginal) => ({
   },
 }))
 
-const canvas = { setAttribute() {}, addEventListener() {}, removeEventListener() {}, remove: vi.fn(), getContext: () => ({ fillText() {} }) }
+const canvas = { setAttribute() {}, addEventListener() {}, removeEventListener() {}, remove: vi.fn(), getContext: () => ({ fillText() {}, fillRect() {} }) }
 const observer = { observe: vi.fn(), disconnect: vi.fn() }
 const host = () => ({ clientWidth: 640, clientHeight: 360, dataset: {} as DOMStringMap, append: vi.fn() })
 

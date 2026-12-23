@@ -45,7 +45,7 @@ export function TemperGauge({ score }: { score: number }) {
               className={lit && animate ? 'temper-ignite' : undefined}
               style={
                 {
-                  fill: lit ? fill[rankOf(point)] : 'var(--color-border)',
+                  fill: lit ? fill[rankOf(point)] : 'var(--color-border-strong)',
                   '--tick': i,
                 } as React.CSSProperties
               }
@@ -57,7 +57,7 @@ export function TemperGauge({ score }: { score: number }) {
         {RANKS.map((step, i) => (
           <span
             key={step.rank}
-            className={step.rank === rank ? 'text-foreground font-medium' : 'text-text-tertiary'}
+            className={step.rank === rank ? 'text-foreground font-medium' : 'text-muted-foreground'}
             style={{ width: (RANKS[i + 1]?.min ?? 100) - step.min + '%' }}
           >
             {step.rank}

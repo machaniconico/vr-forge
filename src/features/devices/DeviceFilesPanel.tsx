@@ -16,7 +16,10 @@ export function DeviceFilesPanel({ serial }: { serial?: string }) {
     <section className="panel pad stack [overflow-wrap:anywhere]" aria-label="実機ファイル管理">
       <h2>ファイル管理</h2>
       {serial ? <Explorer key={serial} serial={serial} /> :
-        <p>端末を接続し、USB デバッグを許可すると、/sdcard 内のファイルを PC と送受信できます。</p>}
+        <>
+          <p>端末で USB デバッグを許可すると、<code>/sdcard</code> 内のファイルを PC と送受信できます。</p>
+          <p className="text-muted-foreground">保存先の例　動画は <code>Movies</code>、画像は <code>Pictures</code> を開きます。</p>
+        </>}
     </section>
   )
 }

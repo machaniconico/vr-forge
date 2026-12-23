@@ -221,11 +221,11 @@ ${demo ? `<p><a href="${h(demo)}">デモ動画</a></p>` : ''}
 ${artifact.code ? `<h4>コード <small>${h(artifact.language)}</small></h4><pre><code>${h(artifact.code)}</code></pre>` : ''}</article>`
 }
 
-export function buildStandalonePortfolioHtml(input: PortfolioInput): string {
-  return renderHtml({ ...input, ...normalizePortfolio(input) })
+export function buildStandalonePortfolioHtml(input: PortfolioInput, { preview = false } = {}): string {
+  return renderHtml({ ...input, ...normalizePortfolio(input) }, preview)
 }
 
-function renderHtml(input: PortfolioInput) {
+function renderHtml(input: PortfolioInput, preview = false) {
   const { profile } = input
   const theme = input.theme && Object.hasOwn(portfolioThemes, input.theme) ? input.theme : 'client'
   const enhancedCompare = input.artifacts.some((artifact) => orderedShots(artifact, input.snapshots ?? []).filter(pngData).length >= 2)
@@ -272,7 +272,7 @@ ${compareRules}
 <header><h1>${h(profile.name || 'XR ポートフォリオ')}</h1><p>${h(profile.targetRole)}${profile.focus ? ` / ${h(profile.focus)}` : ''}</p>
 <p>${h(profile.bio)}</p>${links.length ? `<nav aria-label="プロフィールリンク">${links.join('')}</nav>` : ''}</header>
 <main><section><h2>スキルマトリクス</h2>${radar(input)}</section>
-<section><h2>作品</h2>${input.artifacts.map((artifact, index) => artifactHtml(artifact, input, index)).join('')}</section>
+<section><h2>作品</h2>${preview && !input.artifacts.length ? '<p><small>「マイ作品」で提出する作品にチェックを入れると、ここに表示されます。</small></p>' : ''}${input.artifacts.map((artifact, index) => artifactHtml(artifact, input, index)).join('')}</section>
 ${profile.setupSteps ? `<section><h2>起動手順</h2><p>${h(profile.setupSteps)}</p></section>` : ''}
 ${profile.knownLimitations ? `<section><h2>既知の制約</h2><p>${h(profile.knownLimitations)}</p></section>` : ''}
 </main>${enhancedCompare ? `<script>${compareScript}</script>` : ''}</body></html>`

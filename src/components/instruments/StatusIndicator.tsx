@@ -22,7 +22,7 @@ export function StatusIndicator({ tone, children }: { tone: StatusTone; children
           }
         />
       )}
-      {children}
+      <span>{children}</span>
     </span>
   )
 }

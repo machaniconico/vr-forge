@@ -75,6 +75,9 @@ export function Tabs({
   children: ReactNode
 }) {
   const id = useId()
+  useLayoutEffect(() => {
+    document.getElementById(id + index)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [id, index])
   return (
     <>
       <div role="tablist" aria-label={names.join(' / ')}>

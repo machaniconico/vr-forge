@@ -44,7 +44,7 @@ export const stereo: LabScene = {
     const eyes = [-1, 1].map((sign) => {
       const color = sign < 0 ? c.left : c.right
       const eye = solid(scene, new T.SphereGeometry(0.028, 20, 12), color, new V())
-      const tag = label(scene, sign < 0 ? 'LEFT' : 'RIGHT', new V(sign * 0.65, 0.49, 0.31), color)
+      const tag = label(scene, sign < 0 ? 'LEFT' : 'RIGHT', new V(sign * 0.85, 0.85, 0.38), color, 0.38)
       const volume = new T.Mesh(vertexBuffer(faces.length), opticalGlass(color, 0.11))
       const edges = new T.LineSegments(vertexBuffer(edgeOrder.length), new T.LineBasicMaterial({ color, transparent: true, opacity: 0.8 }))
       const ray = new T.Line(vertexBuffer(2), new T.LineBasicMaterial({ color }))
@@ -139,7 +139,8 @@ export const stereo: LabScene = {
         glow.visible = bench
         mark.position.set(0, v * distanceM + 0.18, -distanceM)
         mark.visible = bench
-        const size = Math.max(2, far, far * v / 1.25, far * horizontalSlope(horizontal / 2 + Math.abs(offset)) / 1.6, distanceM)
+        // 計器が重なる上下の余白を初期のベンチ視点に確保する。
+        const size = 1.7 * Math.max(2, far, far * v / 1.25, far * horizontalSlope(horizontal / 2 + Math.abs(offset)) / 1.6, distanceM)
         controller.eye.set(bench ? 2.25 * size : selected * ipdMm / 2000, bench ? 1.19 * size : 0, bench ? size : 0)
         controller.target.set(0, 0, bench ? -far * 0.55 : -distanceM)
         controller.view = bench ? view : [view, ipdMm, distanceM, vertical, horizontal, offset].join('/')
