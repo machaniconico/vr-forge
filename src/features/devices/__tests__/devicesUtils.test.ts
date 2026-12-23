@@ -20,7 +20,7 @@ it('distinguishes unavailable telemetry from zero and indicates authorization re
     .toEqual(['0%', '30.0 ℃', '1200 × 900', '不明'])
 })
 
-it('keeps all four tabs available in Web preview without native IPC', async () => {
+it('keeps all five tabs available in Web preview without native IPC', async () => {
   expect(getPlatformCapabilities().adbDeviceHub).toBe(false)
   expect(await detectAdb()).toMatchObject({ available: false })
   expect(await adbListDevices()).toEqual([])
@@ -31,7 +31,7 @@ it('keeps all four tabs available in Web preview without native IPC', async () =
   await adbStopLogcat()
   const html = renderToStaticMarkup(createElement(DevicesView))
   expect(html).toContain('Web プレビュー')
-  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html.match(/role="tab"/g)).toHaveLength(5)
 })
 
 it('forwards desktop command arguments and delivers ordered Logcat batches', async () => {

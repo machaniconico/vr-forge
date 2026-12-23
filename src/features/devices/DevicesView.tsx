@@ -6,12 +6,22 @@ import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { InlineError } from '@/components/ui/InlineError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { adbListDevices, detectAdb, getPlatformCapabilities } from '@/lib/tauriBridge'
+import { DeviceFilesPanel } from './DeviceFilesPanel'
 import { DevicePerfPanel } from './DevicePerfPanel'
 import { DeviceActions } from './DeviceActions'
 import { LogcatViewer } from './LogcatViewer'
 import { OpenXrDiagnostics } from './OpenXrDiagnostics'
 import { deviceState, metrics } from './devicesUtils'
 import { useResource } from './useResource'
+
+const panelNames = {
+  devices: '実機と APK',
+  perf: '性能とチューニング',
+  files: 'ファイル管理',
+  logcat: 'Logcat',
+  openxr: 'OpenXR 診断',
+}
+const panels = Object.keys(panelNames)
 
 async function discover() {
   const adb = await detectAdb()
@@ -22,12 +32,12 @@ async function discover() {
 export default function DevicesView() {
   const link = useAppStore(s => s.deepLinkPayload)
   const panel = link?.targetTab === 'devices' ? link.presetParams.panel : undefined
-  const target = panel === 'perf' ? 1 : panel === 'logcat' ? 2 : panel === 'openxr' ? 3 : 0
+  const target = panels.find(id => id === panel) ?? 'devices'
   const [tab, setTab] = useState(target)
   const [logSerial, setLogSerial] = useState('')
-  function change(index: number) {
+  function change(id: string) {
     setLogSerial('')
-    setTab(index)
+    setTab(id)
   }
   useEffect(() => {
     if (link?.targetTab === 'devices') {
@@ -47,10 +57,10 @@ export default function DevicesView() {
   const autoStartLogs = connected && logSerial === device.serial
   const deviceName = [device?.manufacturer, device?.model].filter(Boolean).join(' ')
   return (
-    <Tabs names={['実機と APK', '性能とチューニング', 'Logcat', 'OpenXR 診断']} index={tab} change={change}>
+    <Tabs names={Object.values(panelNames)} index={panels.indexOf(tab)} change={index => change(panels[index])}>
       <div className="scroll [overflow-wrap:anywhere]">
-        {tab === 3 && <OpenXrDiagnostics />}
-        <Activity mode={tab === 3 ? 'hidden' : 'visible'}>
+        {tab === 'openxr' && <OpenXrDiagnostics />}
+        <Activity mode={tab === 'openxr' ? 'hidden' : 'visible'}>
           <div className="stack">
             <section className="panel pad stack" aria-label="実機接続">
               <div className="spread flex-wrap">
@@ -88,16 +98,19 @@ export default function DevicesView() {
                 <p className="num whitespace-pre-wrap">{data.adb.version}</p><p className="num">{data.adb.path}</p>
               </details>}
             </section>
-            {tab === 2 && <LogcatViewer key={connected ? device.serial + '/' + autoStartLogs : undefined}
+            <Activity mode={tab === 'files' ? 'visible' : 'hidden'}>
+              <DeviceFilesPanel serial={connected ? device.serial : undefined} />
+            </Activity>
+            {tab === 'logcat' && <LogcatViewer key={connected ? device.serial + '/' + autoStartLogs : undefined}
               serial={connected ? device.serial : undefined} autoStart={autoStartLogs} />}
-            <Activity mode={tab === 1 ? 'visible' : 'hidden'}>
+            <Activity mode={tab === 'perf' ? 'visible' : 'hidden'}>
               <DevicePerfPanel key={perfDevice} serial={connected ? device.serial : undefined} />
             </Activity>
-            {connected ? <Activity mode={tab === 0 ? 'visible' : 'hidden'}>
+            {connected ? <Activity mode={tab === 'devices' ? 'visible' : 'hidden'}>
               <DeviceActions key={device.serial} device={device}
                 reconnect={serial => { setSelected(serial); refresh() }}
-                startLogs={() => { setLogSerial(device.serial); setTab(2) }} />
-            </Activity> : tab === 0 &&
+                startLogs={() => { setLogSerial(device.serial); setTab('logcat') }} />
+            </Activity> : tab === 'devices' &&
               <section className="panel pad stack">
                 <h2>APK 管理と実機撮影</h2>
                 <p>接続後にアプリのインストール・起動・削除、スクリーンショットの Portfolio 添付、最長 60 秒の録画ができます。</p>

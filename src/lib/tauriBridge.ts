@@ -345,6 +345,20 @@ export async function aiChat(req: AiChatRequest, requestId = nextAiChatRequestId
 }
 
 export interface AdbStatus { available: boolean; path: string | null; version: string | null }
+export interface DeviceFileEntry {
+  name: string
+  path: string
+  isDir: boolean
+  sizeBytes: number | null
+  modified: string
+}
+export const adbListDeviceFiles = (serial: string, remoteDir: string) =>
+  desktopInvoke<DeviceFileEntry[]>('adb_list_device_files', { serial, remoteDir })
+export const adbPullDeviceFile = (serial: string, remotePath: string) =>
+  desktopInvoke<string | null>('adb_pull_device_file', { serial, remotePath })
+export const adbPushDeviceFile = (serial: string, remoteDir: string) =>
+  desktopInvoke<string | null>('adb_push_device_file', { serial, remoteDir })
+
 export interface AdbDevice {
   serial: string
   state: string

@@ -59,6 +59,8 @@ describe('command palette index', () => {
     ['Unity WebXR template', 'studio', 'scaffold'],
     ['OpenXR controller 入力 bindings', 'studio', 'action-map'],
     ['6DoF VMC モック', 'studio', 'virtual-input'],
+    ['adb file manager pull push sdcard persistentdata', 'devices', 'files'],
+    ['実機 ファイル', 'devices', 'files'],
     ['ADB ログ Android', 'devices', 'logcat'],
     ['SteamVR API layer', 'devices', 'openxr'],
   ])('finds the DevKit destination for %s', (query, targetTab, panel) => {
@@ -292,6 +294,7 @@ describe('deep link rendering', () => {
   it.each([
     ['devices', '実機と APK'],
     ['perf', '性能とチューニング'],
+    ['files', 'ファイル管理'],
     ['logcat', 'Logcat'],
     ['openxr', 'OpenXR 診断'],
   ])('selects the Devices tab for %s', (panel, name) => {

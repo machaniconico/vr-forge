@@ -86,6 +86,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('devices', { panel: 'perf' }),
     },
     {
+      id: 'devices:files',
+      group: COMMAND_GROUPS.action,
+      label: '実機ファイル管理を開く',
+      keywords: 'adb file manager pull push sdcard persistentdata ファイル 実機',
+      run: link('devices', { panel: 'files' }),
+    },
+    {
       id: 'devices:logcat',
       group: COMMAND_GROUPS.action,
       label: '実機 Logcat ビューアを開く',

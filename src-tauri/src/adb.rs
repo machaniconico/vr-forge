@@ -4,9 +4,10 @@ use serde::Serialize;
 use std::{
     collections::HashMap,
     env,
+    fs::File,
     io::{BufRead, BufReader, Read, Seek},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -87,14 +88,14 @@ pub(crate) fn command(path: &Path, serial: Option<&str>) -> Response<Command> {
 }
 
 // Anonymous files keep binary stdout separate and avoid blocking on full pipes.
-fn output(
+fn capture_output(
     cmd: &mut Command,
     seconds: u64,
     recording: Option<&AdbRecordingState>,
-) -> Response<Vec<u8>> {
+) -> Response<(ExitStatus, File, File)> {
     let err = |e: std::io::Error| format!("ADB: {e}");
-    let mut out = tempfile::tempfile().map_err(err)?;
-    let mut errors = tempfile::tempfile().map_err(err)?;
+    let out = tempfile::tempfile().map_err(err)?;
+    let errors = tempfile::tempfile().map_err(err)?;
     cmd.stdout(out.try_clone().map_err(err)?)
         .stderr(errors.try_clone().map_err(err)?);
     let child = match recording {
@@ -121,21 +122,40 @@ fn output(
     if let Some(state) = recording {
         state.lock().child.take();
     }
-    let status = status?;
+    Ok((status?, out, errors))
+}
+
+fn failure_output(mut out: File, mut errors: File) -> Response<Vec<u8>> {
+    let err = |e: std::io::Error| format!("ADB: {e}");
     out.rewind().map_err(err)?;
+    errors.rewind().map_err(err)?;
+    let mut bytes = Vec::new();
+    errors
+        .chain(out)
+        .take(4096)
+        .read_to_end(&mut bytes)
+        .map_err(err)?;
+    Ok(bytes)
+}
+
+fn execution_error(status: ExitStatus, bytes: &[u8]) -> String {
+    format!(
+        "ADB の実行に失敗しました ({status}) {}",
+        String::from_utf8_lossy(bytes).trim()
+    )
+}
+
+fn output(
+    cmd: &mut Command,
+    seconds: u64,
+    recording: Option<&AdbRecordingState>,
+) -> Response<Vec<u8>> {
+    let (status, mut out, errors) = capture_output(cmd, seconds, recording)?;
     if !status.success() {
-        errors.rewind().map_err(err)?;
-        let mut bytes = Vec::new();
-        errors
-            .chain(out)
-            .take(4096)
-            .read_to_end(&mut bytes)
-            .map_err(err)?;
-        return Err(format!(
-            "ADB の実行に失敗しました ({status}) {}",
-            String::from_utf8_lossy(&bytes).trim()
-        ));
+        return Err(execution_error(status, &failure_output(out, errors)?));
     }
+    let err = |e: std::io::Error| format!("ADB: {e}");
+    out.rewind().map_err(err)?;
     let mut bytes = Vec::new();
     const MAX: u64 = 64 * 1024 * 1024;
     out.take(MAX + 1).read_to_end(&mut bytes).map_err(err)?;
@@ -168,6 +188,214 @@ fn run_command(
 
 fn device(serial: &str) -> Response<Command> {
     command(&adb_path()?, Some(serial))
+}
+
+const SDCARD: &str = "/sdcard";
+const DEVICE_FILE_TRANSFER_TIMEOUT_SECS: u64 = 900;
+
+fn validate_device_sdcard_path(path: &str) -> Response<String> {
+    let normalized = path.strip_suffix('/').unwrap_or(path);
+    if path.len() > 512
+        || !(normalized == SDCARD || normalized.starts_with("/sdcard/"))
+        || normalized.split('/').skip(2).any(|part| {
+            matches!(part, "" | "." | "..") || part.starts_with('-')
+        })
+        || path
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\'' | '\\'))
+    {
+        return Err("/sdcard 内の有効なパスを指定してください".into());
+    }
+    Ok(normalized.to_owned())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeviceFileEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size_bytes: Option<u64>,
+    modified: String,
+}
+
+fn parse_ls_entries(raw: &str, dir: &str) -> Vec<DeviceFileEntry> {
+    let mut entries: Vec<_> = raw
+        .lines()
+        .filter_map(|line| {
+            let is_dir = match line.as_bytes().first()? {
+                b'd' => true,
+                b'-' => false,
+                _ => return None,
+            };
+            // Toybox: mode links owner group bytes YYYY-MM-DD HH:MM name
+            let mut rest = line;
+            let mut field = || {
+                let (value, tail) = rest.trim_start_matches(' ').split_once(' ')?;
+                rest = tail;
+                Some(value)
+            };
+            for _ in 0..4 {
+                field()?;
+            }
+            let size = field()?.parse::<u64>().ok()?;
+            let date = field()?;
+            let time = field()?;
+            let name = rest;
+            if name.contains('/') || name.is_empty() {
+                return None;
+            }
+            let path = validate_device_sdcard_path(&format!("{dir}/{name}")).ok()?;
+            Some(DeviceFileEntry {
+                name: name.to_owned(),
+                path,
+                is_dir,
+                size_bytes: (!is_dir).then_some(size),
+                modified: format!("{date} {time}"),
+            })
+        })
+        .collect();
+    entries.sort_unstable_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    entries.truncate(500);
+    entries
+}
+
+fn check_shell_test(cmd: &mut Command, false_message: &str) -> Response<()> {
+    let (status, out, errors) = capture_output(cmd, 5, None)?;
+    if status.success() {
+        return Ok(());
+    }
+    let diagnostic = failure_output(out, errors)?;
+    // A false shell test exits with 1 and prints nothing. ADB can also exit with 1.
+    if status.code() == Some(1) && diagnostic.is_empty() {
+        return Err(false_message.into());
+    }
+    Err(execution_error(status, &diagnostic))
+}
+
+// /sdcard itself is an Android alias. Reject links below it, including intermediate
+// components of manually entered paths. adb shell joins argv, so quote every operand.
+fn check_remote(serial: &str, path: &str, directory: bool) -> Response<()> {
+    let path = validate_device_sdcard_path(path)?;
+    let mut prefix = SDCARD.to_owned();
+    for part in path.split('/').skip(2) {
+        prefix.push('/');
+        prefix.push_str(part);
+        check_shell_test(
+            device(serial)?.args(["shell", "test", "!", "-L", &format!("'{prefix}'")]),
+            "リンクを含むパスは使用できません",
+        )?;
+    }
+    let kind = if directory { "-d" } else { "-f" };
+    check_shell_test(
+        device(serial)?.args(["shell", "test", kind, &format!("'{path}'")]),
+        "端末のパスとアクセス権限を確認してください",
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn adb_list_device_files(
+    serial: String,
+    remote_dir: String,
+) -> Response<Vec<DeviceFileEntry>> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let dir = validate_device_sdcard_path(&remote_dir)?;
+        check_remote(&serial, &dir, true)?;
+        // The slash lists the contents even when /sdcard is a symlink.
+        let bytes = output(
+            device(&serial)?.args(["shell", "ls", "-la", "--", &format!("'{dir}/'")]),
+            15,
+            None,
+        )?;
+        Ok(parse_ls_entries(&String::from_utf8_lossy(&bytes), &dir))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn adb_pull_device_file(
+    app: AppHandle,
+    serial: String,
+    remote_path: String,
+) -> Response<Option<String>> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let remote = validate_device_sdcard_path(&remote_path)?;
+        if remote == SDCARD {
+            return Err("保存するファイルを選択してください".into());
+        }
+        let name = remote.rsplit('/').next().unwrap_or_default();
+        let Some(file) = app.dialog().file().set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        crate::storage::validate_video_destination(&path).map_err(|e| e.to_string())?;
+        let staging = tempfile::tempdir_in(path.parent().ok_or("保存先が無効です")?)
+            .map_err(|e| e.to_string())?;
+        let local = staging.path().join("download");
+        check_remote(&serial, &remote, false)?;
+        run(
+            device(&serial)?.args(["pull", "--", &remote]).arg(&local),
+            DEVICE_FILE_TRANSFER_TIMEOUT_SECS,
+        )?;
+        if !local
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && !crate::storage::is_link(&m))
+        {
+            return Err("通常ファイルを取得できませんでした".into());
+        }
+        std::fs::rename(local, &path).map_err(|e| format!("保存できませんでした。{e}"))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+fn push_destination(local: &Path, dir: &str) -> Response<String> {
+    let meta = local.symlink_metadata().map_err(|e| e.to_string())?;
+    if !local.is_absolute()
+        || !meta.is_file()
+        || crate::storage::is_link(&meta)
+        || meta.len() > 512 * 1024 * 1024
+    {
+        return Err("512 MiB 以下の通常ファイルを選択してください".into());
+    }
+    let name = local
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("ファイル名が無効です")?;
+    validate_device_sdcard_path(&format!("{dir}/{name}"))
+}
+
+#[tauri::command]
+pub(crate) async fn adb_push_device_file(
+    app: AppHandle,
+    serial: String,
+    remote_dir: String,
+) -> Response<Option<String>> {
+    worker(move || {
+        validate_serial(&serial)?;
+        let dir = validate_device_sdcard_path(&remote_dir)?;
+        let Some(file) = app.dialog().file().blocking_pick_file() else {
+            return Ok(None);
+        };
+        let local = file.into_path().map_err(|e| e.to_string())?;
+        let remote = push_destination(&local, &dir)?;
+        check_remote(&serial, &dir, true)?;
+        let quoted = format!("'{remote}'");
+        for flag in ["-L", "-e"] {
+            check_shell_test(
+                device(&serial)?.args(["shell", "test", "!", flag, &quoted]),
+                "送信先に同名のファイルが既に存在します",
+            )?;
+        }
+        run(
+            device(&serial)?.args(["push", "--"]).arg(local).arg(&dir),
+            DEVICE_FILE_TRANSFER_TIMEOUT_SECS,
+        )?;
+        Ok(Some(remote))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -1257,6 +1485,121 @@ pub(crate) async fn launch_scrcpy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sdcard_paths_are_bounded_and_shell_safe() {
+        for path in [
+            "/sdcard",
+            "/sdcard/Movies",
+            "/sdcard/Android/data/com.demo.vr/files",
+            "/sdcard/動画 01.mp4",
+            "/sdcard/clip (1).mp4",
+            "/sdcard/clip [1] & !~:,+=",
+            "/sdcard/a;id",
+            "/sdcard/$(id)",
+            "/sdcard/ clip.mp4 ",
+        ] {
+            assert_eq!(validate_device_sdcard_path(path).unwrap(), path);
+        }
+        assert_eq!(validate_device_sdcard_path("/sdcard/").unwrap(), SDCARD);
+        for path in [
+            "",
+            "/system",
+            "/data/local/tmp",
+            "/sdcard2",
+            "/sdcard/../etc/passwd",
+            "/sdcard/./a",
+            "/sdcard//a",
+            "/sdcard//",
+            "/sdcard/-o/a",
+            &format!("/sdcard/{}", "あ".repeat(169)),
+        ] {
+            assert!(validate_device_sdcard_path(path).is_err(), "{path:?}");
+        }
+        for c in "\0\r\n\t\x7f'\\".chars() {
+            assert!(validate_device_sdcard_path(&format!("/sdcard/a{c}b")).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_test_distinguishes_false_from_adb_errors() {
+        let false_message = "リンクを含むパスは使用できません";
+        let check = |script| check_shell_test(Command::new("sh").args(["-c", script]), false_message);
+
+        assert_eq!(check("exit 0"), Ok(()));
+        assert_eq!(check("exit 1"), Err(false_message.into()));
+        for script in [
+            "echo 'adb: device offline' >&2; exit 1",
+            "echo 'adb: device unauthorized' >&2; exit 1",
+            "echo 'adb: no devices/emulators found'; exit 1",
+            "exit 2",
+        ] {
+            let original = run(Command::new("sh").args(["-c", script]), 5).unwrap_err();
+            assert_eq!(check(script), Err(original));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("adb");
+        let original = run(&mut Command::new(&missing), 5).unwrap_err();
+        assert_eq!(
+            check_shell_test(&mut Command::new(missing), false_message),
+            Err(original)
+        );
+    }
+
+    #[test]
+    fn push_checks_file_type_size_and_destination_name() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(push_destination(dir.path(), SDCARD).is_err());
+        let path = dir.path().join("build 01.apk");
+        let file = std::fs::File::create(&path).unwrap();
+        assert_eq!(push_destination(&path, SDCARD).unwrap(), "/sdcard/build 01.apk");
+        let unsafe_name = dir.path().join("a'b");
+        std::fs::write(&unsafe_name, b"x").unwrap();
+        assert!(push_destination(&unsafe_name, SDCARD).is_err());
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("alias");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(push_destination(&link, SDCARD).is_err());
+        }
+        file.set_len(512 * 1024 * 1024 + 1).unwrap();
+        assert!(push_destination(&path, SDCARD).is_err());
+    }
+
+    #[test]
+    fn toybox_listing_keeps_safe_files_and_directories() {
+        let entries = parse_ls_entries(
+            "total 7
+drwxrwx--- 2 root shell 4096 2026-05-02 09:20 .
+drwxrwx--- 2 root shell 4096 2026-05-02 09:20 ..
+-rw-rw---- 1 root shell  123 2026-05-02 09:20 A  clip.mp4
+lrwxrwxrwx 1 root shell    7 2026-05-02 09:20 link -> /system
+-rw-rw---- 1 root shell    1 2026-05-02 09:20 bad'name
+-rw-rw---- 1 root shell    2 2026-05-02 09:20 clip (1).mp4
+drwxrwx--- 2 root shell 4096 2026-05-02 09:20 Pictures
+-rw-rw---- 1 root shell    0 2026-05-02 09:20 b.txt
+drwxrwx--- 2 root shell 4096 2026-05-02 09:20 Movies",
+            SDCARD,
+        );
+        assert_eq!(
+            entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["Movies", "Pictures", "A  clip.mp4", "b.txt", "clip (1).mp4"]
+        );
+        assert!(entries[0].is_dir && entries[0].size_bytes.is_none());
+        assert!(!entries[2].is_dir);
+        assert_eq!(entries[2].size_bytes, Some(123));
+        assert_eq!(entries[2].modified, "2026-05-02 09:20");
+        assert_eq!(entries[2].path, "/sdcard/A  clip.mp4");
+        assert_eq!(entries[4].path, "/sdcard/clip (1).mp4");
+        let many = (0..510)
+            .rev()
+            .map(|i| format!("-rw-rw---- 1 root shell 0 2026-05-02 09:20 {i:03}\n"))
+            .collect::<String>();
+        let capped = parse_ls_entries(&many, SDCARD);
+        assert_eq!(capped.len(), 500);
+        assert_eq!(capped[499].name, "499");
+    }
+
     #[test]
     fn apk_inspection_checks_path_and_tracks_rebuilds() {
         let dir = tempfile::tempdir().unwrap();

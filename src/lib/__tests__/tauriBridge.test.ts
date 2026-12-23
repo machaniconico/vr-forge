@@ -1,4 +1,4 @@
-import { adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
+import { adbListDeviceFiles, adbPullDeviceFile, adbPushDeviceFile, adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
   inspectApkArchive, adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -150,6 +150,9 @@ it('guards device operations on Web and maps desktop payloads', async () => {
   const request = { refreshRate: 90, cpuLevel: 0 } as const
   const preset = { mode: 'full', maxFps: 60, bitRateMbps: 8 } as const
   const calls = [
+    [() => adbListDeviceFiles(serial, '/sdcard'), 'adb_list_device_files', { serial, remoteDir: '/sdcard' }],
+    [() => adbPullDeviceFile(serial, '/sdcard/a b'), 'adb_pull_device_file', { serial, remotePath: '/sdcard/a b' }],
+    [() => adbPushDeviceFile(serial, '/sdcard'), 'adb_push_device_file', { serial, remoteDir: '/sdcard' }],
     [() => adbEnableWireless(serial), 'adb_enable_wireless', { serial, port: null }],
     [() => adbDisconnectWireless(endpoint), 'adb_disconnect_wireless', { endpoint }],
     [() => adbApplyQuestTuning(serial, request), 'adb_apply_quest_tuning', { serial, request }],

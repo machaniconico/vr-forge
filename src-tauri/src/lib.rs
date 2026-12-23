@@ -70,6 +70,9 @@ pub fn run() {
             adb::stop_scrcpy,
 
             adb::adb_list_devices,
+            adb::adb_list_device_files,
+            adb::adb_pull_device_file,
+            adb::adb_push_device_file,
             adb::adb_list_packages,
             adb::adb_pick_apk_file,
             adb::adb_install_apk,
