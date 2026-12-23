@@ -22,6 +22,7 @@ export const CALCULATOR_PANELS = [
   { id: 'comfort', name: 'IPD / VR 酔い' },
   { id: 'coordinates', name: '座標系' },
   { id: 'spatial-ui', name: '空間 UI 可読性', commandLabel: '空間 UI 可読性（VAC）', keywords: '輻輳調節矛盾 快適性 フォント' },
+  { id: 'netcode-budget', name: 'ネットコード帯域', keywords: 'マルチプレイヤー VR 同期遅延 MTU RTT Opus' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

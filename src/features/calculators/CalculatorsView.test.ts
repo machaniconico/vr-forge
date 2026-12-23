@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { Children, createElement, isValidElement, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
 import { CUSTOM_HEADSET, type HeadsetProfile } from '@/core/headsets'
+import { NETCODE_PRESETS, type NetcodeInput } from '@/core/netcodeBudget'
 import { CALCULATOR_PANELS } from '@/data/catalog'
 import { useAppStore } from '@/store/useAppStore'
 import { calculatorFields, customHeadsetUpdate, resolveInputs } from './CalculatorsView'
+import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
+
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof import('react')>()
+  return { ...react, useState: vi.fn(react.useState) }
+})
 
 it.each(CALCULATOR_PANELS.map(({ id }, index) => ({ id, index })))(
   'uses unique input keys in the $id tab',
@@ -89,10 +98,71 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(5)
+  expect(CALCULATOR_PANELS).toHaveLength(6)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
     errors: {},
   })
+})
+
+it('exposes all eight netcode controls with the social world defaults', () => {
+  const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'netcode-budget')
+  expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
+    values: { players: 40, tickHz: 30, trackingPoints: '6', compression: 'quantized-10bit',
+      voiceKbps: '32', activeSpeakers: 4, rttMs: 80, jitterMs: 15 },
+    errors: {},
+  })
+})
+
+type ControlProps = {
+  children?: ReactNode
+  'aria-label'?: string
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+}
+
+function findRange(node: ReactNode, label: string): ControlProps | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<ControlProps>(child)) continue
+    if (child.type === 'input' && child.props['aria-label'] === label) return child.props
+    const range = findRange(child.props.children, label)
+    if (range) return range
+  }
+}
+
+it('renders each of the five range inputs inside a field label', () => {
+  const html = renderToStaticMarkup(createElement(NetcodeBudgetPanel))
+  const rangeLabels = (html.match(/<label\b[^>]*>.*?<\/label>/g) ?? [])
+    .filter(label => label.includes('<input type="range"'))
+  expect(rangeLabels).toHaveLength(5)
+  for (const label of rangeLabels) expect(label).toMatch(/^<label class="field">/)
+})
+
+it('limits speakers at two players and restores four speakers and the preset at forty players', () => {
+  let input: NetcodeInput = NETCODE_PRESETS[0]
+  const useNetcodeState: (initial: NetcodeInput) => [NetcodeInput, Dispatch<SetStateAction<NetcodeInput>>] = useState
+  const setInput: Dispatch<SetStateAction<NetcodeInput>> = next => {
+    input = typeof next === 'function' ? next(input) : next
+  }
+  function render() {
+    vi.mocked(useNetcodeState).mockReturnValueOnce([input, setInput])
+    return NetcodeBudgetPanel()
+  }
+  function changePlayers(valueAsNumber: number) {
+    const range = findRange(render(), '参加人数')
+    if (!range?.onChange) throw new Error('Player range has no change handler')
+    range.onChange({ target: { valueAsNumber } } as ChangeEvent<HTMLInputElement>)
+  }
+
+  changePlayers(2)
+  const reduced = renderToStaticMarkup(render())
+  expect(reduced).toContain('aria-label="同時話者数（自分を除く）" aria-valuetext="1 人" value="1"')
+  expect(reduced).toContain('同時話者数（自分を除く）<span class="num">1 人</span>')
+  expect(reduced).toContain('<span class="value">56.00</span>')
+  expect(input.activeSpeakers).toBe(4)
+
+  changePlayers(40)
+  const restored = renderToStaticMarkup(render())
+  expect(restored).toContain('aria-label="同時話者数（自分を除く）" aria-valuetext="4 人" value="4"')
+  expect(restored).toContain('<option value="vrchat-40" selected="">')
 })

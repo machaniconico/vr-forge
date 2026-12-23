@@ -1,3 +1,4 @@
+import { NetcodeBudgetPanel, netcodeFields } from './NetcodeBudgetPanel'
 import { SpatialUiChecker, spatialFields } from './SpatialUiChecker'
 import { PreflightAuditPanel } from './PreflightAuditPanel'
 import ProfilerLogCompare from './ProfilerLogCompare'
@@ -59,6 +60,7 @@ export function calculatorFields(index: number, v: Values): Field[] {
     ['gpuMs', 'GPU ms', 7, 0, 1000, 0.1],
   ]
   if (ids[index] === 'spatial-ui') return spatialFields.map(field => [...field])
+  if (ids[index] === 'netcode-budget') return netcodeFields.map(field => [...field])
   switch (index) {
     case 0:
       return [
@@ -295,6 +297,7 @@ export default function CalculatorsView() {
   return (
     <Tabs names={names} index={index} change={setIndex}>
       {ids[index] === 'store-preflight' ? <PreflightAuditPanel /> :
+        ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
         ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?

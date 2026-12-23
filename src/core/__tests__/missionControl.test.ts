@@ -42,7 +42,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(8)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(9)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -243,6 +243,22 @@ describe('deep link rendering', () => {
     expect(html).toContain('デスクトップ版')
     expect(html).toContain('type="checkbox"')
     expect(html).toContain('Markdown を保存')
+  })
+
+  it.each(['netcode-budget', 'ネットコード帯域', '同期遅延 MTU'])('opens the netcode simulator via %s', query => {
+    const command = filterCommands(buildCommands({ native: false, oscListening: false }), query)[0]
+    expect(command).toMatchObject({
+      id: 'calculator:netcode-budget', group: COMMAND_GROUPS.calculator,
+      run: { type: 'link', link: { targetTab: 'calculators', presetParams: { panel: 'netcode-budget' } } },
+    })
+    if (command.run.type !== 'link') throw new Error('リンクが必要です')
+    const html = render(command.run.link, CalculatorsView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>ネットコード帯域</)
+    expect(html.match(/type="range"/g)).toHaveLength(5)
+    expect(html).toContain('MTU 超過')
+    expect(html).toContain('推奨補間バッファ')
+    expect(html).toContain('aria-label="下り帯域は 2 人で')
+    expect(html).toContain('現在 40 人で 708.8 kbps')
   })
 
   it.each(['空間 UI 可読性', 'VAC', 'spatial-ui'])('opens the spatial UI checker via %s', query => {

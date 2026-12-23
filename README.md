@@ -4,7 +4,7 @@ VR 開発会社への就職レベル到達と、学んだ知識・制作した V
 
 ## DevKit の使い方
 
-Dashboard のランチャーから6つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断`、`VAC` を検索して Enter で対象タブを開けます。
+Dashboard のランチャーから6つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断`、`VAC`、`netcode-budget` を検索して Enter で対象タブを開けます。
 
 - **プロジェクト生成**（Tool Studio）では Unity 6（URP・OpenXR・XRI）、Unreal Engine 5（OpenXR）、Godot 4（OpenXR）、WebXR（Three.js・A-Frame）の雛形とセットアップ手順を生成します。ZIP でダウンロードでき、デスクトップ版ではフォルダにも書き出せます。
 - **ローカルプロジェクト監査**（Calculators）では Godot の OpenXR・XR シェーダー設定と Unity Android の頭部トラッキング設定を確認できます。推奨パッチは差分を確認して適用し、直前の変更は `.vr-forge-backups/` からロールバックできます。
@@ -21,9 +21,22 @@ Dashboard のランチャーから6つのワークスペースへ移動できま
 - **3D Lab** では GLB / VRM の埋め込みテクスチャを縮小し、軽量化したモデルを別ファイルに書き出せます。変換前後の容量やメモリ使用量の目安を比較できます。
 - **Calculators → 空間 UI 可読性** は `Ctrl+K` → `VAC` で開けます。手元 HUD、作業パネル、シアター UI、ワールド看板から選び、距離や文字サイズを調整します。選択中の HMD の平均 PPD から文字の実効ピクセル数を推定し、視角と合わせて可読性を判定します。推奨最小サイズを適用し、輻輳調節矛盾（VAC）の距離図で快適範囲（1.2〜3 m）を確認できます。
 
+## Phase 10〜13 の追加機能
+
+- **Phase 10 | Calculators → ストア審査プリフライト** で Meta・SteamVR・VRChat 向けの提出前チェックを行えます。デスクトップ版では APK を選択して静的解析できます。Web 版でもチェックリストの手動確認と Markdown レポートの保存ができます。
+- **Phase 11 | Tool Studio → 音響・触覚** では、音源の位置を変えながら HRTF による空間オーディオを 3D 試聴できます。「ハプティクス」に切り替えると振動波形を編集し、生成したコードをコピーまたは保存できます。
+- **Phase 12 | Devices → ファイル管理** はデスクトップ版の実機ファイルエクスプローラです。ADB 接続した端末の `/sdcard/` 以下を開き、ファイルを PC に保存（Pull）したり、PC から表示中のフォルダに送信（Push）したりできます。
+- **Phase 13 | Calculators → ネットコード帯域** はマルチプレイヤー VR の帯域と同期遅延を試算します。`Ctrl+K` で `netcode-budget` を検索し、40 人のソーシャルワールド、8 人の協力ゲーム、20 人の遠隔会議、2 人の低遅延対戦から選びます。人数、更新頻度、トラッキング点数、圧縮方式、音声、同時話者数、RTT、ジッターを変えて、端末の上り・下り、サーバー総下り、推奨補間バッファ、体感モーション遅延を比較できます。
+
+### ネットコードの試算条件
+
+グラフは 2〜80 人での端末ごとの下り帯域を示します。全員が他の全員の動作を受信し、1 ティックの集約ペイロードが 1200 B を超えると分割し、各パケットに 40 B を加算します。音声は上りに自分の発話分、下りに同時話者分を加算します。体感遅延は RTT の半分と補間バッファ（1 ティック分の時間とジッターの 2 倍の合計をミリ秒単位で切り上げ）の合計です。
+
+判定は設計用の目安です。MTU 超過、端末下り 1000 kbps 以上、サーバー総下り 50 Mbps 以上、体感遅延 100 ms 以上のいずれかで「注意」とします。端末下り 3000 kbps 以上、サーバー総下り 150 Mbps 以上、体感遅延 180 ms 以上のいずれかで「過負荷」を優先します。
+
 ## 主な機能（7 ワークスペース）
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
-2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、プロファイラ CSV 比較、GLB / VRM 監査記録。
+2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、ネットコード帯域、プロファイラ CSV 比較、GLB / VRM 監査記録、ストア審査プリフライト。
 3. **3D Lab**: Three.js の基本4シーン（Stereo Frustum / 4 座標系 & Quaternion / Locomotion & Vignette / GPU Profiler & Overdraw）、計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）と作品添付。
 4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）＆ 8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）。
 5. **Devices**（`Ctrl+5`）で Meta Quest / Android XR の接続確認、APK 管理、Logcat の絞り込みと保存、スクリーンショットの作品添付、MP4 録画ができます。PCVR の OpenXR 診断ではランタイム候補と API レイヤーを確認できます。
