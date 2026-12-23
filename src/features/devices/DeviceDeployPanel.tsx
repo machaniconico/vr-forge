@@ -5,7 +5,7 @@ import { fail, toast } from '@/components/ui/common'
 import { errorMessage } from '@/core/display'
 import { scrcpyPresets } from '@/core/devicePerf'
 import { adbDeployAndLaunch, adbDisconnectWireless, adbEnableWireless, adbInspectApk, adbPickApkFile,
-  detectScrcpy, launchScrcpy, stopScrcpy, type AdbDevice, type ApkFileInfo, type ScrcpyPreset } from '@/lib/tauriBridge'
+  inspectApkArchive, type ApkInspectionReport, detectScrcpy, launchScrcpy, stopScrcpy, type AdbDevice, type ApkFileInfo, type ScrcpyPreset } from '@/lib/tauriBridge'
 import { useResource } from './useResource'
 
 export interface DeployProps {
@@ -18,6 +18,7 @@ export function DeviceDeployPanel({ device, reconnect, startLogs, installed }: D
   const { serial } = device
   const [path, setPath] = useState('')
   const [info, setInfo] = useState<ApkFileInfo>()
+  const [archive, setArchive] = useState<ApkInspectionReport>()
   const [changed, setChanged] = useState(false)
   const [watch, setWatch] = useState(false)
   const [watchError, setWatchError] = useState('')
@@ -40,6 +41,7 @@ export function DeviceDeployPanel({ device, reconnect, startLogs, installed }: D
         const next = await adbInspectApk(path)
         if (!current) return
         if (next.modifiedMs !== info?.modifiedMs || next.sizeBytes !== info?.sizeBytes || next.exists !== info?.exists) {
+          setArchive(undefined)
           setInfo(next)
           setChanged(true)
         } else timer = setTimeout(check, 2500)
@@ -65,6 +67,7 @@ export function DeviceDeployPanel({ device, reconnect, startLogs, installed }: D
           if (!file) return
           const metadata = await adbInspectApk(file)
           if (file !== path) setName('')
+          setArchive(undefined)
           setInfo(metadata)
           setPath(file)
           setChanged(false)
@@ -77,9 +80,17 @@ export function DeviceDeployPanel({ device, reconnect, startLogs, installed }: D
           {!info.exists ? <StatusIndicator tone="warn">ファイルが見つかりません</StatusIndicator> : <>
             {changed && <StatusIndicator tone="ok">更新を検出</StatusIndicator>}
             <span className="num">{(info.sizeBytes / 1024 ** 2).toFixed(1)} MiB / {new Date(info.modifiedMs).toLocaleString('ja-JP')}</span>
+            <button disabled={!!busy || emptyApk} onClick={() => perform('APK を解析中', async () => {
+              setArchive(undefined)
+              setArchive(await inspectApkArchive(path))
+            })}>APK を静的解析</button>
             {emptyApk && <p id="apk-empty" className="text-destructive">APK が 0 バイトのためデプロイできません。</p>}
           </>}
         </div>
+        {archive && <p role="status" className="wrap-anywhere">
+          ABI {archive.abis.join(' / ') || '未検出'} ・ {archive.detectedEngines.join(' / ') || 'エンジン未検出'}
+          ・ {archive.entryCount} 件 ・ {archive.hasManifest ? 'Manifest あり' : 'Manifest なし'}
+        </p>}
       </div>}
       <label className="flex-wrap">起動パッケージ（任意）
         <input className="num min-w-0 grow" value={name} disabled={!!busy} maxLength={255} placeholder="com.example.app"
@@ -97,6 +108,7 @@ export function DeviceDeployPanel({ device, reconnect, startLogs, installed }: D
           aria-describedby={emptyApk ? 'apk-empty' : undefined}
           onClick={() => perform('デプロイ中', async () => {
             const snapshot = await adbInspectApk(path)
+            setArchive(undefined)
             setInfo(snapshot)
             if (!snapshot.exists || snapshot.sizeBytes === 0) return
             const result = await adbDeployAndLaunch(serial, path, name.trim() || undefined)

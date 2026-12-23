@@ -42,7 +42,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(7)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(8)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -229,6 +229,17 @@ describe('deep link rendering', () => {
   }
   const link = (targetTab: DeepLink['targetTab'], params: Record<string, unknown>) =>
     ({ targetTab, presetParams: params }) as DeepLink
+
+  it.each(['store-preflight', 'APK 静的解析', 'ストア審査'])('opens the store checklist via %s', query => {
+    const command = filterCommands(buildCommands({ native: false, oscListening: false }), query)[0]
+    expect(command).toMatchObject({ id: 'calculator:store-preflight', group: COMMAND_GROUPS.calculator })
+    if (command.run.type !== 'link') throw new Error('リンクが必要です')
+    const html = render(command.run.link, CalculatorsView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>ストア審査プリフライト</)
+    expect(html).toContain('デスクトップ版')
+    expect(html).toContain('type="checkbox"')
+    expect(html).toContain('Markdown を保存')
+  })
 
   it.each(['空間 UI 可読性', 'VAC', 'spatial-ui'])('opens the spatial UI checker via %s', query => {
     const commands = buildCommands({ native: false, oscListening: false })

@@ -29,6 +29,7 @@ export const PROFILER_CATEGORY = 'profiler-log'
 export const BENCHMARK_PANELS = [
   { id: PROFILER_CATEGORY, name: 'プロファイラ CSV 比較' },
   { id: MODEL_AUDIT_CATEGORY, name: 'GLB / VRM 監査記録' },
+  { id: 'store-preflight', name: 'ストア審査プリフライト', keywords: 'APK 静的解析 Meta Horizon Store VRC SteamVR VRChat' },
 ] as const
 
 export const GENERATOR_LABELS: Readonly<Record<GeneratorId, string>> = {

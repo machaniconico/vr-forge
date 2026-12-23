@@ -1,5 +1,5 @@
 import { adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
-  adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
+  inspectApkArchive, adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
@@ -154,6 +154,7 @@ it('guards device operations on Web and maps desktop payloads', async () => {
     [() => adbDisconnectWireless(endpoint), 'adb_disconnect_wireless', { endpoint }],
     [() => adbApplyQuestTuning(serial, request), 'adb_apply_quest_tuning', { serial, request }],
     [() => adbSampleDevicePerf(serial), 'adb_sample_device_perf', { serial }],
+    [() => inspectApkArchive(apkPath), 'inspect_apk_archive', { apkPath }],
     [() => adbInspectApk(apkPath), 'adb_inspect_apk', { apkPath }],
     [() => adbDeployAndLaunch(serial, apkPath, packageName), 'adb_deploy_and_launch', { serial, apkPath, packageName }],
     [() => launchScrcpy(serial, preset), 'launch_scrcpy', { serial, preset }],

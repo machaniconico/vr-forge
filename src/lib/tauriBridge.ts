@@ -447,6 +447,29 @@ export interface DevicePerfSample {
   batteryPercent: number | null
   temperatureC: number | null
 }
+export interface ApkInspectionReport {
+  fileName: string
+  fileSizeBytes: number
+  uncompressedSizeBytes: number
+  entryCount: number
+  abis: string[]
+  hasArm64: boolean
+  hasArm32: boolean
+  detectedEngines: string[]
+  hasOpenXrLoader: boolean
+  hasManifest: boolean
+  categories: { nativeLibsBytes: number; assetsAndResBytes: number; dexBytes: number; otherBytes: number }
+  largestEntries: { path: string; compressedBytes: number; uncompressedBytes: number }[]
+  badging: {
+    packageName: string
+    versionName: string | null
+    minSdkVersion: string | null
+    targetSdkVersion: string | null
+    permissions: string[]
+  } | null
+}
+export const inspectApkArchive = (apkPath: string) => desktopInvoke<ApkInspectionReport>('inspect_apk_archive', { apkPath })
+
 export interface ApkFileInfo { exists: boolean; sizeBytes: number; modifiedMs: number }
 export interface DeployResult { installMessage: string; launchMessage: string | null }
 export type ScrcpyStatus = AdbStatus

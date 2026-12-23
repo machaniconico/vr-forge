@@ -1,5 +1,6 @@
 mod adb;
 mod ai;
+mod apk;
 mod osc;
 mod preview_server;
 mod program;
@@ -62,6 +63,7 @@ pub fn run() {
             adb::adb_apply_quest_tuning,
             adb::adb_sample_device_perf,
             adb::adb_inspect_apk,
+            apk::inspect_apk_archive,
             adb::adb_deploy_and_launch,
             adb::detect_scrcpy,
             adb::launch_scrcpy,

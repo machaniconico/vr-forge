@@ -1,4 +1,5 @@
 import { SpatialUiChecker, spatialFields } from './SpatialUiChecker'
+import { PreflightAuditPanel } from './PreflightAuditPanel'
 import ProfilerLogCompare from './ProfilerLogCompare'
 import { HeadsetDetails } from './HeadsetDetails'
 import { LocalProjectAudit } from './LocalProjectAudit'
@@ -293,7 +294,8 @@ export default function CalculatorsView() {
   const h = headset()
   return (
     <Tabs names={names} index={index} change={setIndex}>
-      {ids[index] === 'spatial-ui' ?
+      {ids[index] === 'store-preflight' ? <PreflightAuditPanel /> :
+        ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
         <section className="panel scroll pad"><SavedBenchmarks category={MODEL_AUDIT_CATEGORY} /></section> :

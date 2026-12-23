@@ -18,7 +18,7 @@ use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 type Response<T> = Result<T, String>;
-async fn worker<T: Send + 'static>(
+pub(crate) async fn worker<T: Send + 'static>(
     job: impl FnOnce() -> Response<T> + Send + 'static,
 ) -> Response<T> {
     tauri::async_runtime::spawn_blocking(job)
@@ -71,7 +71,7 @@ fn validate_package_name(value: &str) -> Response<()> {
     validate_serial(value).map_err(|_| "パッケージ名が無効です".into())
 }
 
-fn command(path: &Path, serial: Option<&str>) -> Response<Command> {
+pub(crate) fn command(path: &Path, serial: Option<&str>) -> Response<Command> {
     let mut cmd = Command::new(path);
     #[cfg(windows)]
     {
@@ -145,7 +145,7 @@ fn output(
     Ok(bytes)
 }
 
-fn run(cmd: &mut Command, seconds: u64) -> Response<String> {
+pub(crate) fn run(cmd: &mut Command, seconds: u64) -> Response<String> {
     run_command(cmd, seconds, None)
 }
 
@@ -351,7 +351,7 @@ pub(crate) async fn adb_pick_apk_file(app: AppHandle) -> Response<Option<String>
     .await
 }
 
-fn has_extension(p: &Path, ext: &str) -> bool {
+pub(crate) fn has_extension(p: &Path, ext: &str) -> bool {
     p.is_absolute() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
