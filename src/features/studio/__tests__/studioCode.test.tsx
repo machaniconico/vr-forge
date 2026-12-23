@@ -1,3 +1,4 @@
+import { initialSensory } from '../SensoryLabPanel'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { generateCode } from '../../../core/generators'
@@ -51,7 +52,7 @@ it('uses class-only syntax highlighting and renders generator verification instr
 it('renders the third tab with the project guide and Web ZIP action', () => {
   initial.studio = { ...studio, tab: 2 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(5)
+  expect(html.match(/role="tab"/g)).toHaveLength(6)
   expect(html).toContain('プロジェクト生成')
   expect(html).toContain('README.md')
   expect(html).toContain('Assets/VRForge/RigSetup.cs')
@@ -63,7 +64,7 @@ it('renders the third tab with the project guide and Web ZIP action', () => {
 it('renders the fourth tab with offline preview and recording exports', () => {
   initial.studio = { ...studio, tab: 3 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(5)
+  expect(html.match(/role="tab"/g)).toHaveLength(6)
   expect(html).toContain('仮想入力 / VMC')
   expect(html).toContain('/VMC/Ext/Root/Pos')
   expect(buttonTag(html, '1 回送信')).toContain('disabled')
@@ -71,4 +72,29 @@ it('renders the fourth tab with offline preview and recording exports', () => {
     expect(buttonTag(html, label)).toBeDefined()
     expect(buttonTag(html, label)).not.toContain('disabled')
   }
+})
+
+it('renders the sixth tab with a focusable radar and export controls without browser audio', () => {
+  initial.studio = { ...studio, tab: 5 }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(html.match(/role="tab"/g)).toHaveLength(6)
+  expect(html).toMatch(/aria-selected="true"[^>]*>音響・触覚</)
+  expect(html).toMatch(/<svg[^>]*tabindex="0"[^>]*矢印キー/i)
+  expect(html).toContain('距離減衰カーブ')
+  for (const label of ['試聴開始', 'ハプティクス', 'コピー', 'ファイル保存']) expect(buttonTag(html, label)).toBeDefined()
+})
+
+it('renders the haptic editor and blocks exporting an empty draft', () => {
+  const sensory = { ...initialSensory, mode: 'haptics' as const }
+  initial.studio = { ...studio, tab: 5, sensory }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(html).toContain('振動エンベロープ')
+  expect(html).toContain('警告パルス')
+  expect(html).toContain('Feedback.haptic')
+  expect(html).not.toContain('試聴開始')
+  expect(buttonTag(html, 'ファイル保存')).not.toContain('disabled')
+  initial.studio = { ...studio, tab: 5, sensory: { ...sensory, drafts: { 'ui-click': [] } } }
+  const empty = renderToStaticMarkup(<StudioView />)
+  expect(buttonTag(empty, '追加')).not.toContain('disabled')
+  for (const label of ['コピー', 'ファイル保存']) expect(buttonTag(empty, label)).toContain('disabled')
 })

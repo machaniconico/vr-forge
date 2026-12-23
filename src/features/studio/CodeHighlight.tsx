@@ -13,7 +13,7 @@ function patternsFor(language: string) {
   const common = { string: strings, number: numbers }
   if (language === 'ini') return { comment: iniComments, section, property: properties, ...common, keyword: keywords }
   if (language === 'json') return { property: jsonKeys, ...common, keyword: /\b(?:true|false|null)\b/ }
-  return { comment: language === 'python' ? hashComments : slashComments, ...common, keyword: keywords }
+  return { comment: language === 'python' || language === 'gdscript' ? hashComments : slashComments, ...common, keyword: keywords }
 }
 
 export function highlightTokens(code: string, language: string) {

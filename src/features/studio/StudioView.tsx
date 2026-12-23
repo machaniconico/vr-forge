@@ -1,5 +1,6 @@
 import { argsOf } from '@/core/virtualInput'
 import { VirtualInputHarness } from './VirtualInputHarness'
+import { SensoryLabPanel } from './SensoryLabPanel'
 import { ActionMapBuilder } from './ActionMapBuilder'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
@@ -729,6 +730,7 @@ const studioTabs = [
   ['プロジェクト生成', ScaffoldBuilder],
   ['仮想入力 / VMC', VirtualInputHarness],
   ['Action Map', ActionMapBuilder],
+  ['音響・触覚', SensoryLabPanel],
 ] as const
 
 export default function StudioView() {

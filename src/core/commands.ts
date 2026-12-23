@@ -72,6 +72,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'action-map' }),
     },
     {
+      id: 'studio:sensory',
+      group: COMMAND_GROUPS.action,
+      label: '空間オーディオ・ハプティクスラボを開く',
+      keywords: 'audio hrtf 空間オーディオ 立体音響 haptics ハプティクス 振動 触覚',
+      run: link('studio', { panel: 'sensory' }),
+    },
+    {
       id: 'devices:perf',
       group: COMMAND_GROUPS.action,
       label: '実機性能とチューニングを開く',

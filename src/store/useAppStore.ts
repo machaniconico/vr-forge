@@ -1,3 +1,5 @@
+import type { SpatialAudioParams } from '../core/spatialAudio'
+import type { HapticKeyframe, HapticPreset, HapticFormat } from '../core/haptics'
 import type { Action, Engine, PresetId, ProfileId } from '../core/actionMap'
 import { create } from 'zustand'
 import { initialWorkspaceTab, pushWorkspaceTab } from './workspaceRoute'
@@ -30,7 +32,17 @@ interface WorkspaceData {
 }
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
-  tab: 0 | 1 | 2 | 3 | 4
+  tab: 0 | 1 | 2 | 3 | 4 | 5
+  sensory?: {
+    mode: 'audio' | 'haptics'
+    params: SpatialAudioParams
+    engine: Engine
+    audioName: string
+    preset: HapticPreset
+    drafts: Partial<Record<HapticPreset, HapticKeyframe[]>>
+    format: HapticFormat
+    clipName: string
+  }
   actionMap?: {
     preset: PresetId
     drafts: Partial<Record<PresetId, Action[]>>
@@ -167,7 +179,8 @@ function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   return {
     ...studio,
     ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
-    tab: panel === 'action-map' ? 4
+    tab: panel === 'sensory' ? 5
+      : panel === 'action-map' ? 4
       : generator || panel === 'code' ? 1
       : panel === 'scaffold' ? 2
       : panel === 'virtual-input' ? 3 : 0,

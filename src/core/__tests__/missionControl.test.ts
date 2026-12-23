@@ -54,6 +54,8 @@ describe('command palette index', () => {
   })
 
   it.each([
+    ['audio HRTF 立体音響', 'studio', 'sensory'],
+    ['haptics ハプティクス 振動 触覚', 'studio', 'sensory'],
     ['Unity WebXR template', 'studio', 'scaffold'],
     ['OpenXR controller 入力 bindings', 'studio', 'action-map'],
     ['6DoF VMC モック', 'studio', 'virtual-input'],
@@ -271,6 +273,13 @@ describe('deep link rendering', () => {
     const html = render(link('calculators', { panel: 'spatial-ui' }), CalculatorsView)
     expect(html).toContain('19.00 PPD')
     expect(html).toContain('12.10 px')
+  })
+
+  it('opens the sensory lab with the command link', () => {
+    const html = render(link('studio', { panel: 'sensory' }), StudioView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>音響・触覚</)
+    expect(html).toContain('試聴開始')
+    expect(html).toContain('PannerNode')
   })
 
   it('opens the Action Map editor with the command link', () => {
