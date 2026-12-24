@@ -925,3 +925,21 @@ iframe:focus {
 }
 .lab-eye-labels > span { color: var(--color-foreground); text-shadow: 0 1px var(--color-surface-0); }
 @media (prefers-reduced-motion: reduce) { .lab-flash { transition: none; } }
+
+.hand-readouts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 8px 16px;
+  padding-block: 8px;
+  border-block: 1px solid var(--color-border);
+}
+.hand-readouts dt { color: var(--color-muted-foreground); }
+.hand-skeleton {
+  background: var(--color-surface-0);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+@media (max-width: 760px) {
+  .hand-tracking-lab { align-content: start; grid-auto-rows: max-content; }
+  .hand-tracking-lab > .scroll { max-height: none; overflow: visible; }
+}

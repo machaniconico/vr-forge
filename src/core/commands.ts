@@ -79,6 +79,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'sensory' }),
     },
     {
+      id: 'studio:hand-tracking',
+      group: COMMAND_GROUPS.action,
+      label: 'ハンドトラッキングラボを開く',
+      keywords: 'studio:hand-tracking hand tracking openxr 26 joints gesture pinch grab point palm ジェスチャー 関節 ピンチ',
+      run: link('studio', { panel: 'hand-tracking' }),
+    },
+    {
       id: 'devices:perf',
       group: COMMAND_GROUPS.action,
       label: '実機性能とチューニングを開く',

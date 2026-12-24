@@ -56,6 +56,8 @@ describe('command palette index', () => {
   it.each([
     ['audio HRTF 立体音響', 'studio', 'sensory'],
     ['haptics ハプティクス 振動 触覚', 'studio', 'sensory'],
+    ['studio:hand-tracking', 'studio', 'hand-tracking'],
+    ['OpenXR ピンチ 関節', 'studio', 'hand-tracking'],
     ['Unity WebXR template', 'studio', 'scaffold'],
     ['OpenXR controller 入力 bindings', 'studio', 'action-map'],
     ['6DoF VMC モック', 'studio', 'virtual-input'],
