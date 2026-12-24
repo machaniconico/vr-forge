@@ -37,6 +37,7 @@ import { ModelAuditMode } from './ModelAuditMode'
 import { modelAuditScene, modelReadings, type AuditedModel } from './modelAuditScene'
 import { isVideoCaptureSupported, recordCanvasLoop } from './videoCapture'
 import { labFrameTiming } from './frameTiming'
+import { TextureBudgetPanel } from './TextureBudgetPanel'
 
 const scenes = [stereo, coordinates, locomotion, gpu, modelAuditScene, shaderScene]
 
@@ -940,22 +941,21 @@ function Experiment({ spec }: { spec: LabScene }) {
   )
 }
 export default function LabView() {
-  const [i, set] = useState(
-    Math.max(
-      0,
-      scenes.findIndex((x) => x.id === app().deepLinkPayload?.presetParams.sceneId),
-    ),
-  )
+  const [i, set] = useState(() => {
+    const presetParams = app().deepLinkPayload?.presetParams
+    if (presetParams?.panel === 'texture-budget' || presetParams?.sceneId === 'texture-budget') return scenes.length
+    return Math.max(0, scenes.findIndex((scene) => scene.id === presetParams?.sceneId))
+  })
   const id = useAppStore((s) => s.selectedHeadsetId)
-  useEffect(() => app().remember({ labScene: scenes[i].id }), [i])
+  useEffect(() => app().remember({ labScene: i < scenes.length ? scenes[i].id : 'texture-budget' }), [i])
   const preset = useAppStore((s) => s.deepLinkPayload?.presetParams)
   useEffect(() => {
     const saved = HEADSETS.find((h) => h.id === preset?.headsetId)
     if (saved && saved.id !== app().selectedHeadsetId) app().selectHeadset(saved.id)
   }, [preset])
   return (
-    <Tabs names={scenes.map((s) => s.name)} index={i} change={set}>
-      <Experiment key={i + id} spec={scenes[i]} />
+    <Tabs names={[...scenes.map((s) => s.name), 'テクスチャ圧縮・VRAM']} index={i} change={set}>
+      {i === scenes.length ? <TextureBudgetPanel /> : <Experiment key={i + id} spec={scenes[i]} />}
     </Tabs>
   )
 }

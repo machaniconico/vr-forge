@@ -113,6 +113,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       keywords: 'openxr runtime api layer steamvr 診断',
       run: link('devices', { panel: 'openxr' }),
     },
+    {
+      id: 'lab:texture-budget',
+      group: COMMAND_GROUPS.action,
+      label: 'テクスチャ圧縮・VRAM を開く',
+      keywords: 'lab:texture-budget 3D Lab テクスチャ 予算 ASTC KTX2 BC7 VRAM 圧縮',
+      run: link('lab', { panel: 'texture-budget' }),
+    },
     action('capture', '3D Lab で撮影する', 'capture screenshot png スクリーンショット'),
     ...(native
       ? [action('toggle-osc', oscListening ? 'OSC の待受を停止する' : 'OSC の待受を開始する', 'udp listen vrchat')]

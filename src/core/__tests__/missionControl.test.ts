@@ -9,6 +9,7 @@ import { SAMPLE_ARTIFACT } from '../../data/samplePortfolio'
 import { CUSTOM_HEADSET } from '../headsets'
 import CalculatorsView from '../../features/calculators/CalculatorsView'
 import { LauncherRail } from '../../features/dashboard/LauncherRail'
+import { CAPTURE_EVENT, perform } from '../../components/ui/CommandPalette'
 import DevicesView from '../../features/devices/DevicesView'
 import StudioView from '../../features/studio/StudioView'
 import { shouldRunHero } from '../../features/dashboard/heroMotion'
@@ -37,6 +38,21 @@ describe('rank gap', () => {
 })
 
 describe('command palette index', () => {
+  it('opens a 3D scene for capture from the texture budget panel', () => {
+    const dispatchEvent = vi.fn()
+    const openDeepLink = vi.fn()
+    vi.stubGlobal('window', { dispatchEvent })
+    useAppStore.setState({ activeTab: 'lab', recent: { labScene: 'texture-budget' }, openDeepLink })
+    try {
+      perform('capture')
+      expect(dispatchEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: CAPTURE_EVENT }))
+      expect(openDeepLink).toHaveBeenCalledWith({ targetTab: 'lab', presetParams: { action: 'capture' } })
+    } finally {
+      useAppStore.setState(useAppStore.getInitialState(), true)
+      vi.unstubAllGlobals()
+    }
+  })
+
   const commands = buildCommands({ native: false, oscListening: false })
   const count = (group: string) => commands.filter((command) => command.group === group).length
 

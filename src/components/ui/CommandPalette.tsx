@@ -8,13 +8,13 @@ import { toggleOsc } from './toggleOsc'
 
 export const CAPTURE_EVENT = 'vrforge:capture'
 
-function perform(action: CommandAction) {
+export function perform(action: CommandAction) {
   if (action === 'open-ai') hub()
   else if (action === 'open-glossary') openGlossaryDrawer('')
   else if (action === 'toggle-osc') void toggleOsc()
   else if (action === 'capture') {
     // 3D Lab 表示中は画面を作り直さず、いまの条件のまま撮影する
-    if (app().activeTab === 'lab') window.dispatchEvent(new Event(CAPTURE_EVENT))
+    if (app().activeTab === 'lab' && app().recent.labScene !== 'texture-budget') window.dispatchEvent(new Event(CAPTURE_EVENT))
     else app().openDeepLink({ targetTab: 'lab', presetParams: { action: 'capture' } })
   } else {
     const work = artifact('新規作品')
