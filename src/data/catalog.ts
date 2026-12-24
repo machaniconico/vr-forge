@@ -23,6 +23,7 @@ export const CALCULATOR_PANELS = [
   { id: 'coordinates', name: '座標系' },
   { id: 'spatial-ui', name: '空間 UI 可読性', commandLabel: '空間 UI 可読性（VAC）', keywords: '輻輳調節矛盾 快適性 フォント' },
   { id: 'netcode-budget', name: 'ネットコード帯域', keywords: 'マルチプレイヤー VR 同期遅延 MTU RTT Opus' },
+  { id: 'mr-playspace', name: 'MR プレイエリア', commandLabel: 'MR パススルー・プレイエリア設計', keywords: 'MR 複合現実 パススルー Guardian Depth 空間アンカー プレイエリア' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

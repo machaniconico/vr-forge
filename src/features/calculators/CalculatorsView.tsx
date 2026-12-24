@@ -1,3 +1,4 @@
+import { MrPlayspacePanel } from './MrPlayspacePanel'
 import { NetcodeBudgetPanel, netcodeFields } from './NetcodeBudgetPanel'
 import { SpatialUiChecker, spatialFields } from './SpatialUiChecker'
 import { PreflightAuditPanel } from './PreflightAuditPanel'
@@ -303,6 +304,7 @@ export default function CalculatorsView() {
     <Tabs names={names} index={index} change={setIndex}>
       {ids[index] === 'store-preflight' ? <PreflightAuditPanel /> :
         ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
+        ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
         ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
