@@ -114,6 +114,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('devices', { panel: 'openxr' }),
     },
     {
+      id: 'devices:crash',
+      group: COMMAND_GROUPS.action,
+      label: '実機クラッシュ解析を開く',
+      keywords: 'devices:crash logcat native openxr anr oom クラッシュ バグレポート',
+      run: link('devices', { panel: 'crash' }),
+    },
+    {
       id: 'lab:texture-budget',
       group: COMMAND_GROUPS.action,
       label: 'テクスチャ圧縮・VRAM を開く',

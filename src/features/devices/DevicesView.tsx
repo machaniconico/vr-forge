@@ -1,11 +1,12 @@
 import { Activity, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
-import { app, Tabs } from '@/components/ui/common'
+import { app, focusWorkspaceTarget, Tabs } from '@/components/ui/common'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { InlineError } from '@/components/ui/InlineError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { adbListDevices, detectAdb, getPlatformCapabilities } from '@/lib/tauriBridge'
+import { CrashAnalyzerPanel } from './CrashAnalyzerPanel'
 import { DeviceFilesPanel } from './DeviceFilesPanel'
 import { DevicePerfPanel } from './DevicePerfPanel'
 import { DeviceActions } from './DeviceActions'
@@ -20,6 +21,7 @@ const panelNames = {
   files: 'ファイル管理',
   logcat: 'Logcat',
   openxr: 'OpenXR 診断',
+  crash: 'クラッシュ解析',
 }
 const panels = Object.keys(panelNames)
 
@@ -35,6 +37,8 @@ export default function DevicesView() {
   const target = panels.find(id => id === panel) ?? 'devices'
   const [tab, setTab] = useState(target)
   const [logSerial, setLogSerial] = useState('')
+  const [crashLog, setCrashLog] = useState('')
+  const [crashDeviceName, setCrashDeviceName] = useState('')
   function change(id: string) {
     setLogSerial('')
     setTab(id)
@@ -55,12 +59,20 @@ export default function DevicesView() {
   if (device && device.serial !== perfDevice) setPerfDevice(device.serial)
   const connected = device?.state === 'device'
   const autoStartLogs = connected && logSerial === device.serial
+  const diagnostics = tab === 'openxr' || tab === 'crash'
   const deviceName = [device?.manufacturer, device?.model].filter(Boolean).join(' ')
   return (
     <Tabs names={Object.values(panelNames)} index={panels.indexOf(tab)} change={index => change(panels[index])}>
-      <div className={'scroll [overflow-wrap:anywhere]' + (desktop ? '' : ' w-full max-w-[920px] mx-auto')}>
+      <Activity mode={tab === 'crash' ? 'visible' : 'hidden'}>
+        <CrashAnalyzerPanel rawLog={crashLog} deviceName={crashDeviceName}
+          onLogChange={(text, newSource) => {
+            setCrashLog(text)
+            if (newSource) setCrashDeviceName('')
+          }} />
+      </Activity>
+      <div hidden={tab === 'crash'} className={'scroll [overflow-wrap:anywhere]' + (desktop ? '' : ' w-full max-w-[920px] mx-auto')}>
         {tab === 'openxr' && <OpenXrDiagnostics />}
-        <Activity mode={tab === 'openxr' ? 'hidden' : 'visible'}>
+        <Activity mode={diagnostics ? 'hidden' : 'visible'}>
           <div className="stack">
             <section className="panel pad stack" aria-label="実機接続">
               <div className="spread flex-wrap">
@@ -110,7 +122,13 @@ export default function DevicesView() {
               <DeviceFilesPanel serial={connected ? device.serial : undefined} />
             </Activity>
             {tab === 'logcat' && <LogcatViewer key={connected ? device.serial + '/' + autoStartLogs : undefined}
-              serial={connected ? device.serial : undefined} autoStart={autoStartLogs} />}
+              serial={connected ? device.serial : undefined} autoStart={autoStartLogs}
+              onAnalyze={text => {
+                setCrashLog(text)
+                setCrashDeviceName(deviceName)
+                setTab('crash')
+                focusWorkspaceTarget()
+              }} />}
             <Activity mode={tab === 'perf' ? 'visible' : 'hidden'}>
               <DevicePerfPanel key={perfDevice} serial={connected ? device.serial : undefined} />
             </Activity>

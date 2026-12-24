@@ -8,7 +8,11 @@ const labels: Record<LogcatPreset, string> = {
   all: 'すべて', unity: 'Unity', unreal: 'Unreal', openxr: 'OpenXR', errors: 'エラー',
 }
 
-export function LogcatViewer({ serial, autoStart = false }: { serial?: string; autoStart?: boolean }) {
+export function LogcatViewer({ serial, autoStart = false, onAnalyze }: {
+  serial?: string
+  autoStart?: boolean
+  onAnalyze?: (text: string) => void
+}) {
   const [running, setRunning] = useState(autoStart)
   const [preset, setPreset] = useState<LogcatPreset>('all')
   const [custom, setCustom] = useState('')
@@ -61,6 +65,9 @@ export function LogcatViewer({ serial, autoStart = false }: { serial?: string; a
           <button disabled={!running} onClick={() => setPaused(paused ? null : lines)}>{paused ? '表示再開' : '一時停止'}</button>
           <button disabled={!lines.length} onClick={clear}>クリア</button>
           <button disabled={!visible.length || saving} onClick={save}>表示中のログを保存</button>
+          {onAnalyze && <button disabled={!visible.length} onClick={() => onAnalyze(visible.join('\n'))}>
+            クラッシュ解析へ送る
+          </button>}
         </div>
       </div>
       <div className="row flex-wrap">

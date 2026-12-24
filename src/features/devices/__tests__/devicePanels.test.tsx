@@ -1,5 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
+import { buildCommands, filterCommands } from '@/core/commands'
+import { CRASH_SAMPLES } from '@/core/crashAnalyzer'
+import * as store from '@/store/useAppStore'
+import { CrashAnalyzerPanel } from '../CrashAnalyzerPanel'
+import DevicesView from '../DevicesView'
 import * as resources from '../useResource'
 import { DeviceFilesPanel } from '../DeviceFilesPanel'
 import { DeviceDeployPanel } from '../DeviceDeployPanel'
@@ -54,4 +59,43 @@ it('offers Pull only for regular files and displays size and device time', () =>
   } finally {
     resource.mockRestore()
   }
+})
+
+
+it('opens the crash panel in Web preview through the command palette deep link', () => {
+  const [command] = filterCommands(buildCommands({ native: false, oscListening: false }), 'devices:crash')
+  expect(command).toMatchObject({
+    id: 'devices:crash',
+    run: { type: 'link', link: { targetTab: 'devices', presetParams: { panel: 'crash' } } },
+  })
+  if (command.run.type !== 'link') throw new Error('クラッシュ解析へのリンクがありません')
+  const previous = store.useAppStore.getState()
+  previous.openDeepLink(command.run.link)
+  const current = store.useAppStore.getState()
+  const useStore = vi.spyOn(store, 'useAppStore').mockImplementation(selector => selector(current))
+  try {
+    const html = renderToStaticMarkup(<DevicesView />)
+    expect(html).toMatch(/aria-selected="true"[^>]*>クラッシュ解析/)
+    expect(html).toContain('ログを入力するか、サンプルを読み込んでください。')
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Markdown を保存/)
+    for (const sample of CRASH_SAMPLES) expect(html).toContain(sample.label)
+  } finally {
+    useStore.mockRestore()
+    store.useAppStore.setState(previous)
+  }
+})
+
+it('offers Logcat handoff when configured and renders preloaded input with a redacted report', () => {
+  expect(renderToStaticMarkup(<LogcatViewer />)).not.toContain('クラッシュ解析へ送る')
+  expect(renderToStaticMarkup(<LogcatViewer onAnalyze={vi.fn()} />))
+    .toMatch(/<button[^>]*disabled[^>]*>クラッシュ解析へ送る/)
+
+  const rawLog = CRASH_SAMPLES[0].log + '\nserial=QUEST-001'
+  const html = renderToStaticMarkup(<CrashAnalyzerPanel rawLog={rawLog} deviceName="Quest" onLogChange={vi.fn()} />)
+  expect(html).toContain('クラッシュ検出')
+  expect(html).toContain('ランタイム Unity')
+  expect(html).toContain('ネイティブクラッシュ')
+  expect(html).toMatch(/<button class="primary">Markdown を保存/)
+  expect(html).toContain('serial=&lt;REDACTED_SERIAL&gt;')
+  expect(html).toContain('aria-label="バグレポート Markdown プレビュー"')
 })
