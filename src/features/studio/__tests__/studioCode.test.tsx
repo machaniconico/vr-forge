@@ -1,3 +1,4 @@
+import { buildOscGimmickPad } from '@/core/vrchatOscPad'
 import { VRCHAT_TEXTURE_PRESETS } from '@/core/vrchatTextures'
 import { AVATAR_RANK_PRESETS } from '@/core/vrchatAvatarOptimizer'
 import { AvatarRankEditor, Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
@@ -143,6 +144,7 @@ it('blocks invalid and over-budget avatar bundles before generation', () => {
   const spec = AVATAR_GIMMICK_PRESETS[0]
   const item = spec.items[0]
   const valid = renderToStaticMarkup(<AvatarEditor input={spec} change={() => {}} />)
+  expect(buttonTag(valid, 'OSC ライブテストへ送る')).toMatch(/^<button(?![^>]*disabled)/)
   expect(valid).toContain('9 / 256 bit')
   expect(valid).toContain('_SetupEditor.cs')
   expect(buttonTag(valid, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
@@ -152,7 +154,7 @@ it('blocks invalid and over-budget avatar bundles before generation', () => {
     const html = renderToStaticMarkup(<AvatarEditor input={{ ...spec, items }} change={() => {}} />)
     expect(html).toContain('role="alert"')
     expect(html).not.toContain('<pre')
-    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存']) expect(buttonTag(html, label)).toContain('disabled')
+    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存', 'OSC ライブテストへ送る']) expect(buttonTag(html, label)).toContain('disabled')
   }
 })
 
@@ -197,4 +199,28 @@ it('renders both rank columns, a hidden picker and the optimizer exports', () =>
   for (const label of ['GLB / VRM 読込', 'コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存']) {
     expect(buttonTag(html, label)).toMatch(/^<button(?![^>]*disabled)/)
   }
+})
+
+it('shows the session live pad only when populated on the OSC tab', () => {
+  initial.studio = { ...studio, tab: 0 }
+  expect(renderToStaticMarkup(<StudioView />)).not.toContain('アバターギミック ライブパッド')
+  const [wardrobe, glow] = AVATAR_GIMMICK_PRESETS
+  const items = [...wardrobe.items, ...glow.items,
+    { ...wardrobe.items[0], id: 'large', paramName: 'Large', menuLabel: '追加衣装', optionCount: 9 }]
+  initial.studio.oscGimmickPad = buildOscGimmickPad({ ...wardrobe, items })
+  const html = renderToStaticMarkup(<StudioView />)
+  for (const label of ['アバターギミック ライブパッド', wardrobe.avatarName, '初期値へ全リセット', 'クリア',
+    'プレビュー', 'type="range"', 'step="0.01"', '0.50', '<select aria-label="追加衣装"', 'value="8"'])
+    expect(html).toContain(label)
+  for (const item of items) expect(html).toContain('/avatar/parameters/' + item.paramName)
+  expect(buttonTag(html, 'OFF')).toContain('aria-pressed="false"')
+  expect(buttonTag(html, '>0<')).toContain('aria-pressed="true"')
+})
+
+it('reopens the builder draft when returning from OSC', () => {
+  initial.studio = { ...studio, tab: 9, avatarGimmickDraft: { ...AVATAR_GIMMICK_PRESETS[1], avatarName: 'TestDraft' } }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(buttonTag(html, 'アバターギミック')).toContain('aria-pressed="true"')
+  expect(html).toContain('TestDraft_SetupEditor.cs')
+  expect(html).toContain('Tail')
 })

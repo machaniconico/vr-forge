@@ -1,3 +1,5 @@
+import type { AvatarGimmickSpec } from '../core/vrchatAvatarGimmick'
+import type { OscGimmickPad } from '../core/vrchatOscPad'
 import type { GestureRule, HandPoseInput } from '../core/handTracking'
 import type { SpatialAudioParams } from '../core/spatialAudio'
 import type { HapticKeyframe, HapticPreset, HapticFormat } from '../core/haptics'
@@ -33,6 +35,8 @@ interface WorkspaceData {
 }
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
+  avatarGimmickDraft?: AvatarGimmickSpec
+  oscGimmickPad?: OscGimmickPad
   tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   handTracking?: {
     pose: HandPoseInput

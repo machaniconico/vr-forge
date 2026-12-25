@@ -138,11 +138,12 @@ it('keeps studio drafts across workspace switches without persisting them', asyn
   const { useAppStore } = await import('../useAppStore')
   await useAppStore.getState().loadPersistence()
   useAppStore.getState().setActiveTab('studio')
-  useAppStore.getState().setStudio({ tab: 1, generatorId: 'urp-vr-shader' })
+  useAppStore.getState().setStudio({ oscGimmickPad: { avatarName: 'SessionOnlyPad', controls: [] }, tab: 1, generatorId: 'urp-vr-shader' })
   useAppStore.getState().setStudioDraft('ForgeStereo.shader', '// edited')
   useAppStore.getState().setActiveTab('dashboard')
   useAppStore.getState().setActiveTab('studio')
   expect(useAppStore.getState().studio).toMatchObject({
+    oscGimmickPad: { avatarName: 'SessionOnlyPad' },
     tab: 1, generatorId: 'urp-vr-shader', drafts: { 'ForgeStereo.shader': '// edited' },
   })
   useAppStore.getState().setProfile({ name: '作者' })
@@ -150,6 +151,7 @@ it('keeps studio drafts across workspace switches without persisting them', asyn
   await useAppStore.getState().savePersistence()
   expect(useAppStore.getState().unsaved).toBe(false)
   const saved = JSON.parse(storage.setItem.mock.calls.at(-1)![1])
+  expect(JSON.stringify(saved)).not.toMatch(/oscGimmickPad|SessionOnlyPad/)
   for (const key of ['studio', 'exportSelection', 'recent', 'dailyAnswer', 'heroPaused', 'navSeq', 'unsaved']) {
     expect(saved).not.toHaveProperty(key)
   }

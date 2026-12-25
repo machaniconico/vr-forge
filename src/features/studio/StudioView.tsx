@@ -1,3 +1,4 @@
+import { buildOscControlPayload, buildResetAllPayloads, type OscGimmickPad, type OscGimmickPayload } from '@/core/vrchatOscPad'
 import { argsOf } from '@/core/virtualInput'
 import { VirtualInputHarness } from './VirtualInputHarness'
 import { SensoryLabPanel } from './SensoryLabPanel'
@@ -32,7 +33,53 @@ const presets = [
   ['Jump', '/input/Jump', '[1]'],
   ['Vertical', '/input/Vertical', '[0.5]'],
 ]
+function GimmickPad({ pad, send }: { pad: OscGimmickPad; send: (payload: OscGimmickPayload) => void }) {
+  function change(index: number, raw: number | boolean) {
+    const { nextValue, payload } = buildOscControlPayload(pad.controls[index], raw)
+    const controls = pad.controls.map((control, i) => i === index ? { ...control, value: nextValue } : control)
+    app().setStudio({ oscGimmickPad: { ...pad, controls } })
+    send(payload)
+  }
+  function reset() {
+    const result = buildResetAllPayloads(pad)
+    app().setStudio({ oscGimmickPad: result.pad })
+    result.payloads.forEach(send)
+  }
+  return <section className="stack rounded-lg border border-border p-3" aria-label="アバターギミック ライブパッド">
+    <header>
+      <h2>アバターギミック ライブパッド</h2>
+      <p className="break-words text-muted-foreground">{pad.avatarName} · {pad.controls.length} 件</p>
+    </header>
+    <div className="row flex-wrap">
+      <button type="button" disabled={!pad.controls.length} onClick={reset}>初期値へ全リセット</button>
+      <button type="button" onClick={() => app().setStudio({ oscGimmickPad: undefined })}>クリア</button>
+    </div>
+    {pad.controls.map(({ id, menuLabel, paramName, address, paramType, value, optionCount }, index) => {
+      const label = menuLabel || paramName
+      return <div key={id} role="group" aria-label={label} className="min-w-0 border-t border-border pt-2">
+        <div className="row flex-wrap justify-between">
+          <strong className="break-all">{label}</strong>
+          {paramType === 'Bool' && <button type="button" aria-pressed={value !== 0}
+            onClick={() => change(index, !value)}>{value ? 'ON' : 'OFF'}</button>}
+          {paramType === 'Float' && <span className="num tabular-nums">{value.toFixed(2)}</span>}
+        </div>
+        <p className="num break-all text-muted-foreground">{address}</p>
+        {paramType === 'Float' && <input type="range" className="w-full scheme-dark" aria-label={label}
+          min={0} max={1} step={0.01} value={value} onChange={e => change(index, e.target.valueAsNumber)} />}
+        {paramType === 'Int' && <div className="row flex-wrap pt-2">
+          {optionCount <= 8 ? Array.from({ length: optionCount }, (_, i) =>
+            <button type="button" key={i} aria-pressed={value === i} onClick={() => change(index, i)}>{i}</button>)
+            : <select aria-label={label} value={value} onChange={e => change(index, Number(e.target.value))}>
+              {Array.from({ length: optionCount }, (_, i) => <option key={i} value={i}>{i}</option>)}
+            </select>}
+        </div>}
+      </div>
+    })}
+  </section>
+}
+
 function Osc() {
+  const oscGimmickPad = useAppStore(s => s.studio.oscGimmickPad)
   const oscLogs = useAppStore((s) => s.oscLogs),
     oscListening = useAppStore((s) => s.oscListening),
     receive = useAppStore((s) => s.studio.listenPort),
@@ -192,24 +239,34 @@ function Osc() {
       busy(false)
     }
   }
-  async function send() {
-    if (sending || !native) return
-    sendBusy(true)
+  async function send(payload?: OscGimmickPayload) {
+    if (payload) {
+      setAddr(payload.address)
+      setText(payload.previewJson)
+    } else {
+      if (sending || !native) return
+      sendBusy(true)
+    }
     const log = {
       direction: 'send' as const,
-      address: addr,
-      args: [] as OscArg[],
-      source: host + ':' + port,
+      address: payload?.address ?? addr,
+      args: payload?.args ?? [] as OscArg[],
+      source: native ? host + ':' + port : 'Web preview',
       timestamp_ms: Date.now(),
     }
     try {
-      log.args = argsOf(text)
-      await oscSend({ host, port: +port, address: addr, args: log.args })
+      if (!native) return app().addOscLog(log)
+      const parsedPort = Number(port)
+      if (!/^[0-9]+$/.test(port) || !Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)
+        throw Error('送信 Port は 1〜65535 の整数で指定してください')
+      if (!host.trim()) throw Error('Host を入力してください')
+      if (!payload) log.args = argsOf(text)
+      await oscSend({ host, port: parsedPort, address: log.address, args: log.args })
       app().addOscLog(log)
     } catch (e) {
       app().addOscLog({ ...log, error: errorMessage(e, 'OSC の送信に失敗しました') })
     } finally {
-      sendBusy(false)
+      if (!payload) sendBusy(false)
     }
   }
   return (
@@ -229,6 +286,7 @@ function Osc() {
       >
         <div className="stack">
           {!native && <p className="text-warning">ブラウザプレビューでは UDP を使えません</p>}
+          {oscGimmickPad && <GimmickPad pad={oscGimmickPad} send={send} />}
           <label className="field">
             VRChat プリセット
             <select
@@ -440,7 +498,7 @@ function Osc() {
                 .map((l) => (
                   <tr key={l.id} className={l.error ? 'text-destructive' : ''}>
                     <td>{replay ? (l.timestamp_ms / 1000).toFixed(3) + ' s' : new Date(l.timestamp_ms).toLocaleTimeString()}</td>
-                    <td>{replay ? '再生' : l.direction === 'receive' ? '受信' : '送信'}</td>
+                    <td>{replay ? '再生' : l.direction === 'receive' ? '受信' : l.source === 'Web preview' ? 'プレビュー（UDP 未送信）' : '送信'}</td>
                     <td>{l.address}</td>
                     <td>
                       {l.error ? (

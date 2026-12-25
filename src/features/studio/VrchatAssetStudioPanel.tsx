@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, Download, Plus, Save, Trash2 } from 'lucide-react'
+import { Copy, Download, Radio, Plus, Save, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
-import type { LabPreviewInput } from '@/store/useAppStore'
+import { useAppStore, type LabPreviewInput } from '@/store/useAppStore'
 import { app, fail, toast } from '@/components/ui/common'
 import type { GeneratedFile } from '@/core/generators'
 import { buildUnityPackage, unityPackageStem, type UnityPackageEntry, type UnityTextureRole } from '@/core/unityPackage'
+import { buildOscGimmickPad } from '@/core/vrchatOscPad'
 import { safeName } from '@/core/safeName'
 import {
   VRCHAT_TEXTURE_PRESETS, encodeRgbaToPng, generateVrchatTexture, generateWorldPbrSet,
@@ -92,7 +93,7 @@ function Split({ controls, children }: { controls: ReactNode; children: ReactNod
   </div>
 }
 
-type Action = { label: string; primary?: boolean; message: string; run: () => Promise<string | null | void> }
+type Action = { label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
 function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean }) {
   const [busy, setBusy] = useState('')
   async function perform(action: Action) {
@@ -109,7 +110,7 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
   return <div className="row flex-wrap" aria-busy={!!busy}>
     {actions.map(action => <button key={action.label} className={action.primary ? 'primary' : undefined}
       disabled={!!busy || disabled} onClick={() => void perform(action)}>
-      {action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />}
+      {action.icon ?? (action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />)}
       {busy === action.label ? '処理中' : action.label}
     </button>)}
   </div>
@@ -332,7 +333,8 @@ export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
         <label className="field">種類
           <select value={item.kind} onChange={e => {
             const kind = e.target.value as typeof item.kind
-            set({ ...item, kind, defaultValue: 0, paramType: kind === 'toggle' ? 'Bool' : kind === 'radial' ? 'Float' : 'Int' })
+            set({ ...item, kind, defaultValue: 0, optionCount: item.optionCount ?? 2,
+              paramType: kind === 'toggle' ? 'Bool' : kind === 'radial' ? 'Float' : 'Int' })
           }}>
             <option>toggle</option><option>radial</option><option>outfit-swap</option>
           </select>
@@ -382,6 +384,15 @@ export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
       {errors.map((error, i) => <li key={i}>{error}</li>)}
     </ul>}
     <Files files={files} actions={[{
+      label: 'OSC ライブテストへ送る', icon: <Radio />, message: 'OSC テスターにライブパッドを開きました',
+      run: async () => {
+        const oscGimmickPad = buildOscGimmickPad(input)
+        if (!oscGimmickPad.controls.length) throw Error('OSC 用のギミックを追加してください')
+        if (oscGimmickPad.controls.length !== items.length)
+          throw Error('パラメータ名から OSC の予約文字（/ # * ? [ ] { } ,）を除いてください')
+        app().setStudio({ oscGimmickPad, avatarGimmickDraft: input, tab: 0 })
+      },
+    }, {
       label: 'ZIP 保存', message: '3 ファイルを ZIP に保存しました',
       run: () => exportProjectZip(stem, textEntries(files)),
     }, packageAction('Avatars', pkgStem, () => textEntries(pkgStem === stem
@@ -605,9 +616,10 @@ export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
 
 const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化']
 export function VrchatAssetStudioPanel() {
-  const [mode, select] = useState(0)
+  const draft = useAppStore(s => s.studio.avatarGimmickDraft)
+  const [mode, select] = useState(draft ? 1 : 0)
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
-  const [avatar, setAvatar] = useState(AVATAR_GIMMICK_PRESETS[0])
+  const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
@@ -617,7 +629,7 @@ export function VrchatAssetStudioPanel() {
         onClick={() => select(i)}>{label}</button>)}
     </div>
     {mode === 0 && <Textures input={texture} change={setTexture} />}
-    {mode === 1 && <AvatarEditor input={avatar} change={setAvatar} />}
+    {mode === 1 && <AvatarEditor input={draft ?? AVATAR_GIMMICK_PRESETS[0]} change={setAvatar} />}
     {mode === 2 && <WorldEditor input={world} change={setWorld} />}
     {mode === 3 && <PropEditor input={prop} change={setProp} />}
     {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}

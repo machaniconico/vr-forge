@@ -4,6 +4,7 @@ export function argsOf(text: string): OscArg[] {
   const args = JSON.parse(text)
   if (!Array.isArray(args)) throw Error('引数は JSON 配列で指定してください')
   return args.map((v): OscArg => {
+    if (v?.type === 'float' && Number.isFinite(v.value)) return { type: 'float', value: v.value }
     if (typeof v === 'string') return { type: 'string', value: v }
     if (typeof v === 'boolean') return { type: 'bool', value: v }
     if (typeof v === 'number' && Number.isFinite(v))
