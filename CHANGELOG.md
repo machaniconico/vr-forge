@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Phase 24 | Tool Studio → VRChat・Unity 素材**（`Ctrl+K` で `studio:vrchat-assets`）を追加。プロシージャルテクスチャ＆アイコン（MatCap / Toon ランプ / Expression アイコン / Emission マスク / シームレス PBR 3 マップ PNG）、VRChat アバターギミック＆PhysBone（256 bit 同期予算検証・SDK3 / Modular Avatar 用 Unity Editor C#）、ワールド・Unity 6 URP 素材パック（UdonSharp / XRI 3.x 切替・Stereo シェーダー・`AssetPostprocessor`）、簡易 3D プロップ GLB 生成＆Unity Prefab セットアップ C# の 4 モードを統合しました（フロントエンド 64 ファイル・762 テスト / Rust 99 テスト）。
+
 ## [v0.2.0]
 
 Phase 14〜23 と Stage 1〜3 を収録。テスト構成はフロントエンド 60 ファイル・715 テストと Rust 98 テストです。

@@ -53,6 +53,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 21 | Calculators → ボトルネック診断** では CPU / GPU のフレーム時間、VRAM、メモリ帯域、サーマル、遅延・再投影から原因候補の上位 3 件と優先対策を提示します。対策から関連ツールを 1 クリックで開き、診断レポートを Markdown で出力できます。`Ctrl+K` の検索語は `bottleneck-wizard` です。
 - **Phase 22 | Calculators → HMD 比較・移植** では 15 種の HMD プロファイルから最大 6 台を選び、仕様をマトリクスで横並びに比較できます。移植元から移植先への差分、推定難易度、優先順のチェックリストを確認し、移植計画を Markdown で出力できます。`Ctrl+K` の検索語は `hmd-porting` です。
 - **Phase 23 | Tool Studio → XR シナリオ** では 6DoF、ハンドジェスチャー、OSC、予算アサーションを組み合わせた決定論的リプレイシナリオを編集できます。4 トラックの SVG タイムラインでイベントを確認し、JSON / Node.js / Unity C# で出力できます。`Ctrl+K` の検索語は `studio:xr-scenario` です。
+- **Phase 24 | Tool Studio → VRChat・Unity 素材** では MatCap・Toon ランプ・Expression アイコン・Emission マスク・シームレス PBR（Albedo / Normal / Roughness）の PNG 生成、VRChat アバターギミック／PhysBone／256 bit 予算検証、VRChat（UdonSharp）＆ Unity 6 URP（XRI 3.x / HLSL Stereo シェーダー）切替対応のワールド素材パック、5 種の簡易 3D プロップ GLB＋Unity Prefab セットアップ C# を一括生成できます。`Ctrl+K` の検索語は `studio:vrchat-assets` です。
 - **Academy ＆ Portfolio Studio 拡充** では Phase 14〜20 の専門用語 12 語を追加し、用語集は計 124 語になりました。追加用語から対応ツールを直接開けます。Portfolio Studio では MR 安全設計、ハンドトラッキング、テクスチャ圧縮、XR 回帰 CI の 4 種の STAR テンプレートを使え、提出前チェックで概要と STAR 欄の未記入箇所を検出します。
 
 ## 主な機能（7 ワークスペース）
