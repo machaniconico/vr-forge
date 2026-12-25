@@ -52,7 +52,7 @@ it('uses class-only syntax highlighting and renders generator verification instr
 it('renders the third tab with the project guide and Web ZIP action', () => {
   initial.studio = { ...studio, tab: 2 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(8)
+  expect(html.match(/role="tab"/g)).toHaveLength(9)
   expect(html).toContain('プロジェクト生成')
   expect(html).toContain('README.md')
   expect(html).toContain('Assets/VRForge/RigSetup.cs')
@@ -64,7 +64,7 @@ it('renders the third tab with the project guide and Web ZIP action', () => {
 it('renders the fourth tab with offline preview and recording exports', () => {
   initial.studio = { ...studio, tab: 3 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(8)
+  expect(html.match(/role="tab"/g)).toHaveLength(9)
   expect(html).toContain('仮想入力 / VMC')
   expect(html).toContain('/VMC/Ext/Root/Pos')
   expect(buttonTag(html, '1 回送信')).toContain('disabled')
@@ -77,7 +77,7 @@ it('renders the fourth tab with offline preview and recording exports', () => {
 it('renders the sixth tab with a focusable radar and export controls without browser audio', () => {
   initial.studio = { ...studio, tab: 5 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(8)
+  expect(html.match(/role="tab"/g)).toHaveLength(9)
   expect(html).toMatch(/aria-selected="true"[^>]*>音響・触覚</)
   expect(html).toMatch(/<svg[^>]*tabindex="0"[^>]*矢印キー/i)
   expect(html).toContain('距離減衰カーブ')
@@ -108,7 +108,7 @@ it('renders the haptic editor and blocks exporting an empty draft', () => {
 it('renders the eighth tab with the Quest gate, workflow preview and export actions', () => {
   initial.studio = { ...studio, tab: 7 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(8)
+  expect(html.match(/role="tab"/g)).toHaveLength(9)
   expect(html).toMatch(/aria-selected="true"[^>]*>XR 回帰 CI</)
   expect(html).toContain('Quest 3 Unity VRC ゲート')
   expect(html).toContain('1.89')

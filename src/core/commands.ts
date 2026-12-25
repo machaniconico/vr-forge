@@ -86,6 +86,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'hand-tracking' }),
     },
     {
+      id: 'studio:xr-scenario',
+      group: COMMAND_GROUPS.action,
+      label: 'XR シナリオを開く',
+      keywords: 'studio:xr-scenario session replay 6DoF OSC gesture budget 回帰テスト 入力再生 タイムライン',
+      run: link('studio', { panel: 'xr-scenario' }),
+    },
+    {
       id: 'studio:xr-ci',
       group: COMMAND_GROUPS.action,
       label: 'XR 回帰 CI を開く',

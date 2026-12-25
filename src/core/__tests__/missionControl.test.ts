@@ -72,6 +72,7 @@ describe('command palette index', () => {
   it.each([
     ['audio HRTF 立体音響', 'studio', 'sensory'],
     ['haptics ハプティクス 振動 触覚', 'studio', 'sensory'],
+    ['studio:xr-scenario', 'studio', 'xr-scenario'],
     ['studio:xr-ci', 'studio', 'xr-ci'],
     ['studio:hand-tracking', 'studio', 'hand-tracking'],
     ['OpenXR ピンチ 関節', 'studio', 'hand-tracking'],
@@ -325,6 +326,12 @@ describe('deep link rendering', () => {
     const html = render(link('calculators', { panel: 'spatial-ui' }), CalculatorsView)
     expect(html).toContain('19.00 PPD')
     expect(html).toContain('12.10 px')
+  })
+
+  it('opens the XR scenario timeline with the command link', () => {
+    const html = render(link('studio', { panel: 'xr-scenario' }), StudioView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>XR シナリオ</)
+    expect(html).toContain('.xr-scenario.json')
   })
 
   it('opens the XR regression workflow with the command link', () => {

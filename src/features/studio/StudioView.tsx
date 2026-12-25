@@ -4,6 +4,7 @@ import { SensoryLabPanel } from './SensoryLabPanel'
 import { HandTrackingLab } from './HandTrackingLab'
 import { ActionMapBuilder } from './ActionMapBuilder'
 import { XrCiBuilderPanel } from './XrCiBuilderPanel'
+import { XrScenarioPanel } from './XrScenarioPanel'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
@@ -740,6 +741,7 @@ const studioTabs = [
   ['音響・触覚', SensoryLabPanel],
   ['ハンドトラッキング', HandTrackingLab],
   ['XR 回帰 CI', XrCiBuilderPanel],
+  ['XR シナリオ', XrScenarioPanel],
 ] as const
 
 export default function StudioView() {
