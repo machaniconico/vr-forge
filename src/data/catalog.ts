@@ -25,6 +25,7 @@ export const CALCULATOR_PANELS = [
   { id: 'netcode-budget', name: 'ネットコード帯域', keywords: 'マルチプレイヤー VR 同期遅延 MTU RTT Opus' },
   { id: 'mr-playspace', name: 'MR プレイエリア', commandLabel: 'MR パススルー・プレイエリア設計', keywords: 'MR 複合現実 パススルー Guardian Depth 空間アンカー プレイエリア' },
   { id: 'foveated-rendering', name: 'フォービエーション', commandLabel: 'アイトラッキング・フォービエーション設計', keywords: 'FFR DFR ETFR VRS フォービエイテッド アイトラッキング 視線追跡' },
+  { id: 'bottleneck-wizard', name: 'ボトルネック診断', commandLabel: 'VR 性能ボトルネック診断ウィザード', keywords: 'CPU GPU VRAM サーマル レイテンシ ASW ボトルネック 診断 最適化' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

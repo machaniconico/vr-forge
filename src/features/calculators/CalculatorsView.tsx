@@ -1,3 +1,4 @@
+import { BottleneckWizardPanel } from './BottleneckWizardPanel'
 import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
 import { MrPlayspacePanel } from './MrPlayspacePanel'
 import { NetcodeBudgetPanel, netcodeFields } from './NetcodeBudgetPanel'
@@ -307,6 +308,7 @@ export default function CalculatorsView() {
         ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
         ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
         ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
+        ids[index] === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
         ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
