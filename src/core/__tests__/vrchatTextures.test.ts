@@ -1,5 +1,6 @@
 import { crc32, inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import { zipBundle } from '../../lib/tauriBridge'
 import { encodeRgbaToPng, generateVrchatTexture, generateWorldPbrSet, normalizeTextureInput,
   parseHexColor, pngToDataUrl, VRCHAT_TEXTURE_PRESETS, type VrchatTextureInput } from '../vrchatTextures'
 
@@ -97,3 +98,15 @@ for (const pattern of ['cyber-tile','wood-planks','tatami-grid','neon-panel','co
     }
   })
 }
+
+it('packages all three 1024px concrete-panel PBR maps within the Desktop ZIP limit', () => {
+  if (world.kind !== 'world-pbr') throw Error()
+  const maps = generateWorldPbrSet({ ...world, pattern: 'concrete-panel', repeat: 10, size: 1024 })
+  const zip = zipBundle(Object.entries(maps).map(([map, { width, height, rgba }]) => ({
+    relativePath: 'ConcretePanel_' + map + '.png',
+    content: encodeRgbaToPng(width, height, rgba),
+  })))
+
+  expect([...zip.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04])
+  expect(zip.length).toBeLessThanOrEqual(16 * 1024 * 1024)
+})

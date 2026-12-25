@@ -72,6 +72,7 @@ describe('command palette index', () => {
   it.each([
     ['audio HRTF 立体音響', 'studio', 'sensory'],
     ['haptics ハプティクス 振動 触覚', 'studio', 'sensory'],
+    ['studio:vrchat-assets', 'studio', 'vrchat-assets'],
     ['studio:xr-scenario', 'studio', 'xr-scenario'],
     ['studio:xr-ci', 'studio', 'xr-ci'],
     ['studio:hand-tracking', 'studio', 'hand-tracking'],

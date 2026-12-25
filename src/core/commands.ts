@@ -86,6 +86,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'hand-tracking' }),
     },
     {
+      id: 'studio:vrchat-assets',
+      group: COMMAND_GROUPS.action,
+      label: 'VRChat・Unity 素材を開く',
+      keywords: 'studio:vrchat-assets テクスチャ アイコン アバター ギミック ワールド プロップ GLB Prefab PBR PhysBone UdonSharp URP',
+      run: link('studio', { panel: 'vrchat-assets' }),
+    },
+    {
       id: 'studio:xr-scenario',
       group: COMMAND_GROUPS.action,
       label: 'XR シナリオを開く',

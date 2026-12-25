@@ -17,6 +17,7 @@ const SCAN_LIMIT: usize = 20_000;
 const SCAN_TIME: Duration = Duration::from_secs(10);
 const LARGE_TEXTURE: u64 = 4 * 1024 * 1024;
 const CONFIG_LIMIT: u64 = 2 * 1024 * 1024;
+const PROJECT_ZIP_LIMIT: usize = 16 * 1024 * 1024;
 const BACKUPS: &str = ".vr-forge-backups";
 const ROLLED_BACK: &str = "rolled-back";
 const IGNORED: &[&str] = &[
@@ -1226,20 +1227,25 @@ pub(crate) async fn rollback_project_patch(
     with_project(selection, root_path, move |dir| rollback(dir, &backup_id)).await
 }
 
+fn validate_project_zip(name: &str, data: &[u8]) -> Result<(), String> {
+    if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        || name.is_empty()
+        || name.len() > 64
+        || !data.starts_with(b"PK\x03\x04")
+        || data.len() > PROJECT_ZIP_LIMIT
+    {
+        return Err("Invalid project ZIP".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn save_project_zip(
     app: AppHandle,
     name: String,
     data: Vec<u8>,
 ) -> Result<Option<String>, String> {
-    if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        || name.is_empty()
-        || name.len() > 64
-        || !data.starts_with(b"PK\x03\x04")
-        || data.len() > CONFIG_LIMIT as usize
-    {
-        return Err("Invalid project ZIP".into());
-    }
+    validate_project_zip(&name, &data)?;
     tauri::async_runtime::spawn_blocking(move || {
         let Some(file) = app
             .dialog()
@@ -1270,6 +1276,17 @@ pub(crate) async fn save_project_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_zip_accepts_payloads_over_two_mib_up_to_sixteen_mib() {
+        let mut data = b"PK\x03\x04".to_vec();
+        data.resize(2 * 1024 * 1024 + 1, 0);
+        assert!(validate_project_zip("ConcretePanel", &data).is_ok());
+        data.resize(16 * 1024 * 1024, 0);
+        assert!(validate_project_zip("ConcretePanel", &data).is_ok());
+        data.push(0);
+        assert!(validate_project_zip("ConcretePanel", &data).is_err());
+    }
 
     #[test]
     fn scans_godot_and_android_xr() {

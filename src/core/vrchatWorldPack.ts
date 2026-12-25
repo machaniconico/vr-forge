@@ -213,12 +213,9 @@ public class ${stem}_Import : AssetPostprocessor
 `
 }
 
-export function generateWorldPackFiles(input: WorldPackInput) {
+export function previewWorldPackFiles(input: WorldPackInput) {
   const t = normalizeWorldPackInput(input)
   const stem = safeName(t.name).slice(0, 64 - '_roughness.png'.length)
-  const binaryFiles = Object.entries(generateWorldPbrSet(texture(t))).map(([key, image]) => ({
-    filename: stem + '_' + key + '.png', bytes: encodeRgbaToPng(image.width, image.height, image.rgba),
-  }))
   const udon = t.target === 'vrchat-udon'
   const readme = `# ${stem} / ${udon ? 'VRChat SDK3' : 'Unity 6 URP'}
 
@@ -237,5 +234,13 @@ ${!udon && t.gimmick === 'join-bell' ? '開始時に鳴ります。参加イベ�
     { filename: stem + '_Import.cs', language: 'csharp', content: importer(stem) },
     { filename: 'README_World_Pack.md', language: 'markdown', content: readme },
   ]
+  return { stem, textFiles, textureInput: texture(t) }
+}
+
+export function generateWorldPackFiles(input: WorldPackInput) {
+  const { stem, textFiles, textureInput } = previewWorldPackFiles(input)
+  const binaryFiles = Object.entries(generateWorldPbrSet(textureInput)).map(([key, image]) => ({
+    filename: stem + '_' + key + '.png', bytes: encodeRgbaToPng(image.width, image.height, image.rgba),
+  }))
   return { stem, textFiles, binaryFiles }
 }

@@ -33,7 +33,7 @@ interface WorkspaceData {
 }
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
-  tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+  tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   handTracking?: {
     pose: HandPoseInput
     rule: GestureRule
@@ -187,7 +187,8 @@ function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   return {
     ...studio,
     ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
-    tab: panel === 'xr-scenario' ? 8
+    tab: panel === 'vrchat-assets' ? 9
+      : panel === 'xr-scenario' ? 8
       : panel === 'xr-ci' ? 7
       : panel === 'hand-tracking' ? 6
       : panel === 'sensory' ? 5

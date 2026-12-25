@@ -1,0 +1,447 @@
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Copy, Download, Plus, Save, Trash2 } from 'lucide-react'
+import { StatusIndicator } from '@/components/instruments/StatusIndicator'
+import { fail, toast } from '@/components/ui/common'
+import type { GeneratedFile } from '@/core/generators'
+import { safeName } from '@/core/safeName'
+import {
+  VRCHAT_TEXTURE_PRESETS, encodeRgbaToPng, generateVrchatTexture, generateWorldPbrSet,
+  pngToDataUrl, type RgbaImage, type VrchatTextureInput,
+} from '@/core/vrchatTextures'
+import {
+  AVATAR_GIMMICK_PRESETS, evaluateAvatarGimmick, generateAvatarGimmickBundle,
+  type AvatarGimmickSpec, type PhysBoneConfig,
+} from '@/core/vrchatAvatarGimmick'
+import {
+  WORLD_PACK_PRESETS, generateWorldPackFiles, normalizeWorldPackInput, previewWorldPackFiles, type WorldPackInput,
+} from '@/core/vrchatWorldPack'
+import {
+  PROP_GLB_PRESETS, buildPropMesh, encodePropToGlb, generatePropUnitySetup, projectPropSvgPreview, type PropGlbInput,
+} from '@/core/vrchatPropGlb'
+import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, exportTextFile } from '@/lib/tauriBridge'
+import { CodeHighlight } from './CodeHighlight'
+
+type Editor<T> = { input: T; change: (value: T) => void }
+
+function NumberField({ label, value, change, min, max, step }: {
+  label: string; value: number; change: (n: number) => void; min: number; max: number; step: number
+}) {
+  const [draft, setDraft] = useState<string>()
+  return <label className="field min-w-0">{label}
+    <input className="num w-full" type="number" min={min} max={max} step={step} value={draft ?? value}
+      onChange={e => {
+        setDraft(e.target.value)
+        const n = e.target.valueAsNumber
+        if (Number.isFinite(n)) change(Math.max(min, Math.min(max, step === 1 ? Math.round(n) : n)))
+      }} onBlur={() => setDraft(undefined)} />
+  </label>
+}
+
+function preset<T>(values: T[], input: T, change: (value: T) => void, name: (value: T) => string) {
+  return <label className="field">プリセット
+    <select value={values.indexOf(input)} onChange={e => change(values[Number(e.target.value)])}>
+      <option disabled value={-1}>カスタム</option>
+      {values.map((p, i) => <option key={i} value={i}>{name(p)}</option>)}
+    </select>
+  </label>
+}
+
+type Keys<T, V> = { [K in keyof T]-?: T[K] extends V ? K : never }[keyof T] & string
+function fields<T extends object>(input: T, change: (value: T) => void) {
+  const update = (key: keyof T, value: unknown) => change({ ...input, [key]: value })
+  return {
+    select<K extends Keys<T, string | number>>(key: K, label: string, options: readonly T[K][], labels?: string[]) {
+      return <label className="field">{label}
+        <select value={options.indexOf(input[key])} onChange={e => update(key, options[Number(e.target.value)])}>
+          {options.map((value, i) => <option key={i} value={i}>{labels?.[i] ?? String(value)}</option>)}
+        </select>
+      </label>
+    },
+    number(key: Keys<T, number>, label: string, min = 0, max = 1, step = 0.01) {
+      return <NumberField key={key} label={label} value={Number(input[key])} min={min} max={max} step={step}
+        change={n => update(key, n)} />
+    },
+    text(key: Keys<T, string>, label: string) {
+      return <label className="field">{label}
+        <input value={String(input[key])} onChange={e => update(key, e.target.value)} />
+      </label>
+    },
+    color(key: Keys<T, string>, label: string) {
+      return <label className="field min-w-0 flex-1">{label}
+        <input type="color" className="w-full cursor-pointer" value={String(input[key])}
+          onChange={e => update(key, e.target.value)} />
+      </label>
+    },
+    check(key: Keys<T, boolean>, label: string, disabled = false) {
+      return <label><input type="checkbox" disabled={disabled} checked={!disabled && Boolean(input[key])}
+        onChange={e => update(key, e.target.checked)} />{label}</label>
+    },
+  }
+}
+
+function Split({ controls, children }: { controls: ReactNode; children: ReactNode }) {
+  return <div className="split studio-code">
+    <aside className="panel scroll pad"><div className="stack">{controls}</div></aside>
+    <section className="panel scroll pad min-w-0"><div className="column min-h-full gap-3">{children}</div></section>
+  </div>
+}
+
+type Action = { label: string; message: string; run: () => Promise<string | null | void> }
+function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean }) {
+  const [busy, setBusy] = useState('')
+  async function perform(action: Action) {
+    if (busy || disabled) return
+    setBusy(action.label)
+    try {
+      if (await action.run() !== null) toast(action.message)
+    } catch (error) {
+      fail(error)
+    } finally {
+      setBusy('')
+    }
+  }
+  return <div className="row flex-wrap" aria-busy={!!busy}>
+    {actions.map(action => <button key={action.label} disabled={!!busy || disabled} onClick={() => void perform(action)}>
+      {action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />}
+      {busy === action.label ? '処理中' : action.label}
+    </button>)}
+  </div>
+}
+
+const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }) => ({ relativePath: filename, content }))
+function Files({ files, actions }: { files: GeneratedFile[]; actions: Action[] }) {
+  const [index, select] = useState(0)
+  const file = files[index]
+  return <>
+    <select className="num max-w-full self-start" aria-label="生成ファイル" disabled={!file}
+      value={index} onChange={e => select(Number(e.target.value))}>
+      {files.map(({ filename }, i) => <option key={filename} value={i}>{filename}</option>)}
+    </select>
+    <Actions disabled={!file} actions={[
+      { label: 'コピー', message: file?.filename + ' をコピーしました', run: () => navigator.clipboard.writeText(file.content) },
+      { label: 'ファイル保存', message: file?.filename + ' を保存しました', run: () => exportTextFile(file.filename, file.content) },
+      ...actions,
+    ]} />
+    {file ? <CodeHighlight code={file.content} language={file.language} /> : <p>設定を修正するとプレビューを表示します。</p>}
+  </>
+}
+
+function Canvas({ image, label }: { image: RgbaImage; label: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    const data = ctx.createImageData(image.width, image.height)
+    data.data.set(image.rgba)
+    ctx.putImageData(data, 0, 0)
+  }, [image])
+  return <figure className="min-w-0 flex-1 text-center">
+    <canvas ref={ref} aria-label={label} width={image.width} height={image.height}
+      className="mx-auto max-h-[clamp(10rem,calc(100vh-23rem),32rem)] max-w-full bg-surface-0 object-contain" />
+    <figcaption className="num mt-1 text-xs text-muted-foreground">{label}</figcaption>
+  </figure>
+}
+
+type Pbr = Extract<VrchatTextureInput, { kind: 'world-pbr' }>
+function Maps({ maps }: { maps: ReturnType<typeof generateWorldPbrSet> }) {
+  return <div className="row">
+    <Canvas image={maps.albedo} label="Albedo" />
+    <Canvas image={maps.normal} label="Normal" />
+    <Canvas image={maps.roughness} label="Roughness" />
+  </div>
+}
+
+const patterns = ['cyber-tile', 'wood-planks', 'tatami-grid', 'neon-panel', 'concrete-panel'] as const
+function pbrFields(input: Pbr, change: (value: Pbr) => void) {
+  const f = fields(input, change)
+  return <>
+    {f.select('pattern', 'パターン', patterns)}
+    <div className="row">{f.color('primaryHex', '主色')}{f.color('secondaryHex', '副色')}{f.color('accentHex', '差し色')}</div>
+    <div className="grid grid-cols-2 gap-2">{f.number('repeat', '繰り返し', 2, 12, 1)}{f.number('roughnessBase', '粗さ', 0.1, 0.95)}</div>
+  </>
+}
+
+function textureFields(t: VrchatTextureInput, change: (t: VrchatTextureInput) => void) {
+  switch (t.kind) {
+    case 'matcap': {
+      const f = fields(t, change)
+      return <>
+        {f.select('style', 'スタイル', ['metallic', 'ceramic', 'toon-rim', 'hologram'])}
+        <div className="row">{f.color('baseHex', '基本色')}{f.color('rimHex', 'リム色')}</div>
+        {f.number('specularPower', '鏡面反射指数', 4, 128, 1)}{f.number('ambient', '環境光', 0, 0.6)}
+      </>
+    }
+    case 'toon-ramp': {
+      const f = fields(t, change)
+      return <>
+        <div className="row">{f.color('shadowHex', '影')}{f.color('midHex', '中間')}{f.color('litHex', '光')}</div>
+        {f.number('steps', '段階数', 2, 6, 1)}{f.number('softness', '柔らかさ')}
+      </>
+    }
+    case 'expression-icon': {
+      const f = fields(t, change)
+      return <>
+        {f.select('emblem', '絵柄', ['toggle', 'outfit', 'light', 'audio', 'wings', 'camera', 'sparkle', 'lock'])}
+        {f.select('frame', 'フレーム', ['circle', 'rounded', 'hex'])}
+        <div className="row">{f.color('bgHex', '背景')}{f.color('fgHex', '前景')}{f.color('accentHex', '差し色')}</div>
+      </>
+    }
+    case 'emission-mask': {
+      const f = fields(t, change)
+      return <>
+        {f.select('pattern', 'パターン', ['circuit', 'hex-grid', 'scanline', 'pulse-ring'])}
+        <div className="row">{f.color('bgHex', '背景')}{f.color('fgHex', '前景')}</div>
+        {f.number('density', '密度', 2, 16, 1)}{f.number('thickness', '太さ', 0.05, 0.5)}
+      </>
+    }
+    case 'world-pbr': return pbrFields(t, change)
+  }
+}
+
+const png = (image: RgbaImage) => encodeRgbaToPng(image.width, image.height, image.rgba)
+export function Textures({ input, change }: Editor<VrchatTextureInput>) {
+  const maps = useMemo(() => input.kind === 'world-pbr' ? generateWorldPbrSet(input) : null, [input])
+  const stem = safeName(input.name || input.kind)
+  const image = maps ? { ...maps.albedo, filename: stem + '_albedo.png' } : generateVrchatTexture(input)
+  const actions: Action[] = [{
+    label: maps ? 'Albedo PNG 保存' : 'PNG 保存', message: image.filename + ' を保存しました',
+    run: () => exportPngFile(image.filename, pngToDataUrl(png(image))),
+  }]
+  if (maps) actions.push({
+    label: 'PBR ZIP 保存', message: 'PNG 3 枚を ZIP に保存しました',
+    run: () => exportBinaryZip(stem, Object.entries(maps).map(([key, map]) => ({
+      relativePath: stem + '_' + key + '.png', content: png(map),
+    }))),
+  })
+  return <Split controls={<>
+    {preset(VRCHAT_TEXTURE_PRESETS, input, change, p => p.name ?? p.kind)}
+    <label className="field">種類
+      <select value={input.kind} onChange={e => change(VRCHAT_TEXTURE_PRESETS.find(p => p.kind === e.target.value)!)}>
+        {VRCHAT_TEXTURE_PRESETS.map(p => <option key={p.kind}>{p.kind}</option>)}
+      </select>
+    </label>
+    {fields(input, change).select('size', 'サイズ (px)', input.kind === 'matcap' || maps ? [256, 512, 1024] : [256, 512])}
+    {textureFields(input, change)}
+  </>}>
+    <div className="spread flex-wrap">
+      <h2 className="num break-all">{image.filename} · {image.width} × {image.height}</h2>
+      <Actions actions={actions} />
+    </div>
+    {maps ? <Maps maps={maps} /> : <Canvas image={image} label={input.kind} />}
+  </Split>
+}
+
+const bones: PhysBoneConfig[] = [
+  ...AVATAR_GIMMICK_PRESETS.flatMap(p => p.physBones),
+  { id: 'skirt', preset: 'skirt', rootTransformName: 'Skirt', pull: 0.5, spring: 0.2,
+    stiffness: 0.45, immobility: 0.2, gravity: 0.1, radius: 0.03, limitAngle: 30 },
+  { id: 'ribbon', preset: 'ribbon', rootTransformName: 'Ribbon', pull: 0.2, spring: 0.5,
+    stiffness: 0.12, immobility: 0.1, gravity: 0.2, radius: 0.015, limitAngle: 50 },
+]
+
+function nextName(prefix: string, used: string[]) {
+  let n = 1
+  while (used.includes(prefix + n)) n++
+  return prefix + n
+}
+
+export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
+  const f = fields(input, change)
+  const { items, physBones } = input
+  const report = evaluateAvatarGimmick(input)
+  const over = report.status === 'over'
+  const errors = over ? [...report.errors, '同期パラメータが 256 bit を超えています'] : report.errors
+  const files = errors.length ? [] : generateAvatarGimmickBundle(input)
+  function addItem() {
+    const id = nextName('Toggle', items.flatMap(item => [item.id, item.paramName]))
+    change({ ...input, items: [...items, { id, name: id, menuLabel: id, targetPath: id, paramName: id,
+      kind: 'toggle', paramType: 'Bool', defaultValue: 0, synced: true, saved: true }] })
+  }
+  function addBone() {
+    const id = nextName('Bone', physBones.map(b => b.id))
+    const bone = bones.find(b => !physBones.some(p => p.rootTransformName === b.rootTransformName))
+    change({ ...input, physBones: [...physBones, { ...(bone ?? { ...bones[0], rootTransformName: id }), id }] })
+  }
+  return <Split controls={<>
+    {preset(AVATAR_GIMMICK_PRESETS, input, change, p => p.avatarName)}
+    {f.text('avatarName', 'アバター名')}
+    {f.check('useModularAvatar', 'Modular Avatar')}
+    <h2>ギミック ({items.length})</h2>
+    {items.map((item, i) => {
+      const set = (value: typeof item) => change({ ...input, items: items.map(p => p === item ? value : p) })
+      const row = fields(item, set)
+      return <fieldset key={item.id} className="grid min-w-0 gap-2 border-t border-border pt-2">
+        <legend>ギミック {i + 1}</legend>
+        {row.text('menuLabel', 'メニュー名')}
+        <label className="field">種類
+          <select value={item.kind} onChange={e => {
+            const kind = e.target.value as typeof item.kind
+            set({ ...item, kind, defaultValue: 0, paramType: kind === 'toggle' ? 'Bool' : kind === 'radial' ? 'Float' : 'Int' })
+          }}>
+            <option>toggle</option><option>radial</option><option>outfit-swap</option>
+          </select>
+        </label>
+        {row.select('paramType', '型', ['Bool', 'Int', 'Float'])}
+        {row.text('paramName', 'パラメータ名')}
+        {row.text('targetPath', '対象パス')}
+        {item.kind === 'outfit-swap' && <NumberField label="衣装数" value={item.optionCount ?? 2}
+          min={2} max={256} step={1} change={optionCount => set({ ...item, optionCount })} />}
+        {row.number('defaultValue', '初期値', 0, item.kind === 'outfit-swap' ? (item.optionCount ?? 2) - 1 : 1,
+          item.kind === 'radial' ? 0.01 : 1)}
+        <div className="row">{row.check('synced', '同期')}{row.check('saved', '保存')}</div>
+        <button className="destructive" aria-label={`ギミック ${i + 1} を削除`}
+          onClick={() => change({ ...input, items: items.filter(p => p !== item) })}><Trash2 />削除</button>
+      </fieldset>
+    })}
+    <button onClick={addItem}><Plus />ギミック追加</button>
+    <h2>PhysBone ({physBones.length})</h2>
+    {physBones.map((bone, i) => {
+      const set = (value: PhysBoneConfig) => change({ ...input, physBones: physBones.map(p => p === bone ? value : p) })
+      return <fieldset key={bone.id} className="grid min-w-0 gap-2 border-t border-border pt-2">
+        <legend>PhysBone {i + 1}</legend>
+        <label className="field">プリセット
+          <select value={bone.preset} onChange={e => set({ ...bones.find(b => b.preset === e.target.value)!, id: bone.id })}>
+            {bones.map(b => <option key={b.preset}>{b.preset}</option>)}
+          </select>
+        </label>
+        {fields(bone, set).text('rootTransformName', 'ルート Transform')}
+        <button className="destructive" aria-label={`PhysBone ${i + 1} を削除`}
+          onClick={() => change({ ...input, physBones: physBones.filter(p => p !== bone) })}><Trash2 />削除</button>
+      </fieldset>
+    })}
+    <button onClick={addBone}><Plus />PhysBone 追加</button>
+  </>}>
+    <div className="spread flex-wrap" role="status">
+      <h2 className="num">同期 {report.syncedBits} / {report.limitBits} bit</h2>
+      <StatusIndicator tone={errors.length ? 'error' : report.status === 'ok' ? 'ok' : 'warn'}>
+        {over ? '上限超過' : errors.length ? '設定エラー' : report.status === 'warn' ? '残りわずか' : '上限内'}
+      </StatusIndicator>
+    </div>
+    <div className="h-2 overflow-hidden rounded bg-surface-0" role="meter" aria-label="同期ビット使用量"
+      aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}>
+      <div className={`h-full ${over ? 'bg-destructive' : report.status === 'warn' ? 'bg-warning' : 'bg-success'}`}
+        style={{ width: Math.min(100, 100 * report.syncedBits / report.limitBits) + '%' }} />
+    </div>
+    {!!errors.length && <ul role="alert" className="text-destructive break-all">
+      {errors.map((error, i) => <li key={i}>{error}</li>)}
+    </ul>}
+    <Files files={files} actions={[{
+      label: 'ZIP 保存', message: '3 ファイルを ZIP に保存しました',
+      run: () => exportProjectZip(safeName(input.avatarName), textEntries(files)),
+    }]} />
+  </Split>
+}
+
+// Scalar props keep map rendering independent of script-only edits.
+const WorldMaps = memo(function WorldMaps(texture: Pbr) {
+  return <Maps maps={generateWorldPbrSet(texture)} />
+})
+
+export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
+  const f = fields(input, change)
+  const { textFiles, textureInput } = previewWorldPackFiles(input)
+  const canSync = normalizeWorldPackInput({ ...input, synced: true }).synced
+  return <Split controls={<>
+    {preset(WORLD_PACK_PRESETS, input, change, p => p.name)}
+    {f.select('target', 'ターゲット', ['vrchat-udon', 'unity-urp'], ['VRChat SDK3 UdonSharp', 'Unity 6 URP C# / XRI'])}
+    {f.text('name', '素材名')}
+    {f.select('gimmick', 'ギミック', ['mirror-toggle', 'synced-light', 'audio-zone', 'teleport-portal', 'join-bell'])}
+    {f.check('synced', 'ネットワーク同期', !canSync)}
+    {f.number('emissionPulseHz', '発光パルス (Hz)', 0, 10, 0.1)}
+    {f.select('textureSize', 'サイズ (px)', [256, 512])}
+    {pbrFields(textureInput, ({ pattern, primaryHex, secondaryHex, accentHex, repeat, roughnessBase }) =>
+      change({ ...input, pbrPattern: pattern, primaryHex, secondaryHex, accentHex, repeat, roughnessBase }))}
+  </>}>
+    <WorldMaps {...textureInput} />
+    <Files files={textFiles} actions={[{
+      label: 'フルパック ZIP 保存', message: 'PNG 3 枚とテキスト 4 ファイルを ZIP に保存しました',
+      run: () => {
+        const { stem, binaryFiles } = generateWorldPackFiles(input)
+        return exportBinaryZip(stem, [
+          ...binaryFiles.map(({ filename, bytes }) => ({ relativePath: filename, content: bytes })),
+          ...textEntries(textFiles),
+        ])
+      },
+    }]} />
+  </Split>
+}
+
+function PropPreview({ input }: { input: PropGlbInput }) {
+  const [yaw, setYaw] = useState(28)
+  const [pitch, setPitch] = useState(-18)
+  const mesh = useMemo(() => buildPropMesh(input), [input])
+  const faces = projectPropSvgPreview(mesh, yaw, pitch)
+  // Depth shading separates raised details from parallel faces.
+  const near = faces.at(-1)?.depth ?? 0
+  const span = Math.max(near - (faces[0]?.depth ?? 0), 0.000001)
+  const emission = 100 * input.emissiveStrength / (2 + input.emissiveStrength)
+  const tint = `color-mix(in srgb, ${input.emissiveHex} ${emission}%, ${input.baseHex})`
+  return <>
+    <svg role="img" aria-label="3D プロップのプレビュー" viewBox="0 0 256 256"
+      className="h-[clamp(9rem,28vh,18rem)] w-full bg-surface-0" fill={input.baseHex}>
+      {faces.map(({ points, shade, depth }, i) => {
+        const light = shade * (1 - 0.7 * (near - depth) / span)
+        const fill = `color-mix(in srgb, ${tint} ${light * 100}%, var(--color-surface-0))`
+        return <polygon key={i} points={points} fill={fill} stroke={fill} strokeWidth={0.6} />
+      })}
+    </svg>
+    <div className="grid grid-cols-2 gap-3">
+      <label className="field num">Yaw {yaw}°
+        <input type="range" min={-180} max={180} value={yaw} onChange={e => setYaw(e.target.valueAsNumber)} />
+      </label>
+      <label className="field num">Pitch {pitch}°
+        <input type="range" min={-90} max={90} value={pitch} onChange={e => setPitch(e.target.valueAsNumber)} />
+      </label>
+    </div>
+  </>
+}
+
+export function PropEditor({ input, change }: Editor<PropGlbInput>) {
+  const f = fields(input, change)
+  const { stem, filename, glb, stats } = encodePropToGlb(input)
+  const files = generatePropUnitySetup(input, filename)
+  return <Split controls={<>
+    {preset(PROP_GLB_PRESETS, input, change, p => p.name)}
+    {f.select('target', 'ターゲット', ['vrchat-avatar', 'vrchat-world', 'unity-urp'],
+      ['VRChat アバター', 'VRChat ワールド', 'Unity 6 URP'])}
+    {f.text('name', 'プロップ名')}
+    {f.select('kind', '種類', PROP_GLB_PRESETS.map(p => p.kind))}
+    <div className="grid grid-cols-2 gap-2">
+      {f.number('widthM', '幅 (m)', 0.001, 100, 0.001)}{f.number('heightM', '高さ (m)', 0.001, 100, 0.001)}
+      {f.number('depthM', '奥行 (m)', 0.001, 100, 0.001)}{f.number('segments', '分割数', 6, 32, 1)}
+    </div>
+    <div className="row">{f.color('baseHex', '基本色')}{f.color('emissiveHex', '発光色')}</div>
+    {f.number('metallic', '金属度')}{f.number('roughness', '粗さ', 0.05, 1)}{f.number('emissiveStrength', '発光強度', 0, 5)}
+  </>}>
+    <PropPreview key={input.kind} input={input} />
+    <div className="row flex-wrap num">
+      <span>三角形 {stats.triangleCount}</span><span>頂点 {stats.vertexCount}</span><span>{stats.byteLength} B</span>
+      <StatusIndicator tone="warn">Quest Rank 要確認</StatusIndicator>
+    </div>
+    <p className="text-muted-foreground">{stats.questRankNote}</p>
+    <Files files={files} actions={[
+      { label: 'GLB 保存', message: filename + ' のダウンロードを開始しました', run: () => exportGlbFile(filename, glb) },
+      { label: 'フル ZIP 保存', message: 'GLB、Prefab 設定スクリプト、README を ZIP に保存しました',
+        run: () => exportBinaryZip(stem, [{ relativePath: filename, content: glb }, ...textEntries(files)]) },
+    ]} />
+  </Split>
+}
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB']
+export function VrchatAssetStudioPanel() {
+  const [mode, select] = useState(0)
+  const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
+  const [avatar, setAvatar] = useState(AVATAR_GIMMICK_PRESETS[0])
+  const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
+  const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
+  return <div className="column flex-1 gap-3">
+    <div className="row flex-wrap" role="group" aria-label="素材の種類">
+      {modes.map((label, i) => <button key={label} aria-pressed={mode === i} className={mode === i ? 'primary' : ''}
+        onClick={() => select(i)}>{label}</button>)}
+    </div>
+    {mode === 0 && <Textures input={texture} change={setTexture} />}
+    {mode === 1 && <AvatarEditor input={avatar} change={setAvatar} />}
+    {mode === 2 && <WorldEditor input={world} change={setWorld} />}
+    {mode === 3 && <PropEditor input={prop} change={setProp} />}
+  </div>
+}

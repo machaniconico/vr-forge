@@ -1,3 +1,8 @@
+import { VRCHAT_TEXTURE_PRESETS } from '@/core/vrchatTextures'
+import { Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
+import { AVATAR_GIMMICK_PRESETS } from '@/core/vrchatAvatarGimmick'
+import { WORLD_PACK_PRESETS } from '@/core/vrchatWorldPack'
+import { PROP_GLB_PRESETS } from '@/core/vrchatPropGlb'
 import { initialSensory } from '../SensoryLabPanel'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -52,7 +57,7 @@ it('uses class-only syntax highlighting and renders generator verification instr
 it('renders the third tab with the project guide and Web ZIP action', () => {
   initial.studio = { ...studio, tab: 2 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(9)
+  expect(html.match(/role="tab"/g)).toHaveLength(10)
   expect(html).toContain('プロジェクト生成')
   expect(html).toContain('README.md')
   expect(html).toContain('Assets/VRForge/RigSetup.cs')
@@ -64,7 +69,7 @@ it('renders the third tab with the project guide and Web ZIP action', () => {
 it('renders the fourth tab with offline preview and recording exports', () => {
   initial.studio = { ...studio, tab: 3 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(9)
+  expect(html.match(/role="tab"/g)).toHaveLength(10)
   expect(html).toContain('仮想入力 / VMC')
   expect(html).toContain('/VMC/Ext/Root/Pos')
   expect(buttonTag(html, '1 回送信')).toContain('disabled')
@@ -77,7 +82,7 @@ it('renders the fourth tab with offline preview and recording exports', () => {
 it('renders the sixth tab with a focusable radar and export controls without browser audio', () => {
   initial.studio = { ...studio, tab: 5 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(9)
+  expect(html.match(/role="tab"/g)).toHaveLength(10)
   expect(html).toMatch(/aria-selected="true"[^>]*>音響・触覚</)
   expect(html).toMatch(/<svg[^>]*tabindex="0"[^>]*矢印キー/i)
   expect(html).toContain('距離減衰カーブ')
@@ -108,7 +113,7 @@ it('renders the haptic editor and blocks exporting an empty draft', () => {
 it('renders the eighth tab with the Quest gate, workflow preview and export actions', () => {
   initial.studio = { ...studio, tab: 7 }
   const html = renderToStaticMarkup(<StudioView />)
-  expect(html.match(/role="tab"/g)).toHaveLength(9)
+  expect(html.match(/role="tab"/g)).toHaveLength(10)
   expect(html).toMatch(/aria-selected="true"[^>]*>XR 回帰 CI</)
   expect(html).toContain('Quest 3 Unity VRC ゲート')
   expect(html).toContain('1.89')
@@ -116,4 +121,52 @@ it('renders the eighth tab with the Quest gate, workflow preview and export acti
   for (const label of ['xr-preflight-ci.yml', 'check_xr_budget.py', 'xr-budget.config.json', 'コピー', 'ファイル保存', 'ZIP 保存']) {
     expect(buttonTag(html, label)).toBeDefined()
   }
+})
+
+it('opens the tenth tab with the texture canvas and all four asset modes', () => {
+  initial.studio = { ...studio, tab: 9 }
+  const html = renderToStaticMarkup(<StudioView />)
+  expect(html.match(/role="tab"/g)).toHaveLength(10)
+  expect(html).toMatch(/aria-selected="true"[^>]*>VRChat・Unity 素材</)
+  expect(buttonTag(html, 'テクスチャ・アイコン')).toContain('aria-pressed="true"')
+  for (const mode of ['アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB']) {
+    expect(buttonTag(html, mode)).toContain('aria-pressed="false"')
+  }
+  expect(html).toContain('<canvas')
+  expect(html).toContain('Arctic_Steel.png')
+  expect(buttonTag(html, 'PNG 保存')).toBeDefined()
+})
+
+it('blocks invalid and over-budget avatar bundles before generation', () => {
+  const spec = AVATAR_GIMMICK_PRESETS[0]
+  const item = spec.items[0]
+  const valid = renderToStaticMarkup(<AvatarEditor input={spec} change={() => {}} />)
+  expect(valid).toContain('9 / 256 bit')
+  expect(valid).toContain('_SetupEditor.cs')
+  expect(buttonTag(valid, 'ZIP 保存')).not.toContain('disabled')
+  const over = Array.from({ length: 33 }, (_, i) => ({ ...item, id: String(i), paramName: 'P' + i }))
+  for (const items of [[{ ...item, targetPath: '' }], over]) {
+    const html = renderToStaticMarkup(<AvatarEditor input={{ ...spec, items }} change={() => {}} />)
+    expect(html).toContain('role="alert"')
+    expect(html).not.toContain('<pre')
+    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存']) expect(buttonTag(html, label)).toContain('disabled')
+  }
+})
+
+it('previews world maps, shader and scripts and the prop geometry and setup', () => {
+  const world = renderToStaticMarkup(<WorldEditor input={WORLD_PACK_PRESETS[2]} change={() => {}} />)
+  expect(world.match(/<canvas/g)).toHaveLength(3)
+  for (const name of ['_Stereo.shader', '_Gimmick.cs', '_Import.cs', 'README_World_Pack.md']) expect(world).toContain(name)
+  const prop = renderToStaticMarkup(<PropEditor input={PROP_GLB_PRESETS[3]} change={() => {}} />)
+  expect(prop).toContain('<polygon')
+  expect(prop.match(/type="range"/g)).toHaveLength(2)
+  for (const name of ['_PrefabSetup.cs', 'README_Prop.md', 'GLB 保存', 'Quest Rank']) expect(prop).toContain(name)
+})
+
+it('offers individual albedo and three-map ZIP exports for world PBR', () => {
+  const input = VRCHAT_TEXTURE_PRESETS.find(p => p.kind === 'world-pbr')!
+  const html = renderToStaticMarkup(<Textures input={input} change={() => {}} />)
+  expect(html.match(/<canvas/g)).toHaveLength(3)
+  expect(buttonTag(html, 'Albedo PNG 保存')).toBeDefined()
+  expect(buttonTag(html, 'PBR ZIP 保存')).toBeDefined()
 })

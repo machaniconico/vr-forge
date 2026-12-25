@@ -3,6 +3,7 @@ import { VirtualInputHarness } from './VirtualInputHarness'
 import { SensoryLabPanel } from './SensoryLabPanel'
 import { HandTrackingLab } from './HandTrackingLab'
 import { ActionMapBuilder } from './ActionMapBuilder'
+import { VrchatAssetStudioPanel } from './VrchatAssetStudioPanel'
 import { XrCiBuilderPanel } from './XrCiBuilderPanel'
 import { XrScenarioPanel } from './XrScenarioPanel'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
@@ -742,6 +743,7 @@ const studioTabs = [
   ['ハンドトラッキング', HandTrackingLab],
   ['XR 回帰 CI', XrCiBuilderPanel],
   ['XR シナリオ', XrScenarioPanel],
+  ['VRChat・Unity 素材', VrchatAssetStudioPanel],
 ] as const
 
 export default function StudioView() {
