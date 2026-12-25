@@ -80,6 +80,7 @@ export type LabPreviewInput = { name: string } & (
   | { kind: 'glb'; bytes: Uint8Array }
   | (PreviewImage & { kind: 'pbr'; albedo: Uint8Array; normal: Uint8Array; roughness: Uint8Array })
   | (PreviewImage & { kind: 'matcap'; rgba: Uint8Array })
+  | (PreviewImage & { kind: 'atlas'; rgba: Uint8Array })
   | (PreviewImage & { kind: 'toon-ramp'; rgba: Uint8Array })
 )
 export type LabPreviewAsset = LabPreviewInput & { seq: number }

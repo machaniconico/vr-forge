@@ -1,7 +1,7 @@
 import type { LabPreviewAsset } from '@/store/useAppStore'
 import { readGlbJson } from '@/core/glb'
 import {
-  Bone, Box3, BufferGeometry, CapsuleGeometry, Color, Float32BufferAttribute, Group, LoadingManager, MeshStandardMaterial,
+  Bone, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, Color, Float32BufferAttribute, Group, LoadingManager, MeshStandardMaterial,
   Skeleton, SkinnedMesh, Sphere, SphereGeometry, Uint16BufferAttribute, Vector3,
   ClampToEdgeWrapping, DataTexture, LinearSRGBColorSpace, Mesh, MeshMatcapMaterial, MeshToonMaterial,
   LinearFilter, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, SRGBColorSpace,
@@ -94,7 +94,7 @@ export function createMaterialTryOnModel(asset: Exclude<LabPreviewAsset, { kind:
     map.name = name
     map.colorSpace = colorSpace
     map.wrapS = map.wrapT = asset.kind === 'pbr' ? RepeatWrapping : ClampToEdgeWrapping
-    // Studio writes the top row first. PBR and MatCap UVs point up.
+    // Studio writes the top row first. PBR, atlas and MatCap UVs point up.
     map.flipY = asset.kind !== 'toon-ramp'
     if (asset.kind === 'toon-ramp') {
       map.minFilter = map.magFilter = NearestFilter
@@ -112,11 +112,13 @@ export function createMaterialTryOnModel(asset: Exclude<LabPreviewAsset, { kind:
     normalMap: texture('Normal', asset.normal, LinearSRGBColorSpace),
     roughnessMap: texture('Roughness', asset.roughness, LinearSRGBColorSpace),
     roughness: 1, metalness: 0.15,
+  }) : asset.kind === 'atlas' ? new MeshStandardMaterial({
+    map: texture('Atlas', asset.rgba), roughness: 0.72, metalness: 0.05,
   }) : asset.kind === 'matcap'
     ? new MeshMatcapMaterial({ matcap: texture('MatCap', asset.rgba) })
     : new MeshToonMaterial({ gradientMap: texture('Toon Ramp', asset.rgba) })
   const scene = new Group()
-  scene.add(new Mesh(new SphereGeometry(0.75, 48, 32), material))
+  scene.add(new Mesh(asset.kind === 'atlas' ? new BoxGeometry(1.1, 1.1, 1.1) : new SphereGeometry(0.75, 48, 32), material))
   return { ...prepare(scene, [scene], asset.name), materialPreview: true }
 }
 

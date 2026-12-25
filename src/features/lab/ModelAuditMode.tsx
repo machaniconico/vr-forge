@@ -190,7 +190,7 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
     <PreviewPanel file={model?.file} loading={loading} />
     {model && result && <>
       {previewKind ? <p role="status" className="wrap-anywhere">
-        {{ glb: 'GLB', pbr: 'PBR', matcap: 'MatCap', 'toon-ramp': 'Toon Ramp' }[previewKind]} 試着中　{model.name}
+        {{ glb: 'GLB', pbr: 'PBR', matcap: 'MatCap', atlas: 'アトラス', 'toon-ramp': 'Toon Ramp' }[previewKind]} 試着中　{model.name}
       </p> : <h3 className="wrap-anywhere">{model.name}</h3>}
       <label className="row">
         <input type="checkbox" checked={wireframe} onChange={event => {

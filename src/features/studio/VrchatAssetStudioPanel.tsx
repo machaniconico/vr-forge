@@ -1,11 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, Download, Radio, Plus, Save, Trash2 } from 'lucide-react'
+import { Box, Copy, Download, Radio, Plus, Save, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
 import { useAppStore, type LabPreviewInput } from '@/store/useAppStore'
 import { app, fail, toast } from '@/components/ui/common'
 import type { GeneratedFile } from '@/core/generators'
 import { buildUnityPackage, unityPackageStem, type UnityPackageEntry, type UnityTextureRole } from '@/core/unityPackage'
+import {
+  ATLAS_PRESETS, generateAtlasUnityBundle, normalizeAtlasInput, packTextureAtlas, type AtlasPackInput, type AtlasSlotInput,
+} from '@/core/vrchatTextureAtlas'
 import { buildOscGimmickPad } from '@/core/vrchatOscPad'
 import { safeName } from '@/core/safeName'
 import {
@@ -118,15 +121,19 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
 
 const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }) => ({ relativePath: filename, content }))
 
+function unityEntry(entry: UnityPackageEntry): UnityPackageEntry {
+  return /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor)\.cs$/.test(entry.relativePath)
+    ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
+    : entry
+}
+
 function packageAction(folder: string, stem: string, entries: () => UnityPackageEntry[]): Action {
   return {
     label: '.unitypackage 保存',
     primary: true,
     message: stem + '.unitypackage を保存しました',
     run: () => {
-      const files = entries().map(entry => /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor)\.cs$/.test(entry.relativePath)
-        ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
-        : entry)
+      const files = entries().map(unityEntry)
       const { bytes } = buildUnityPackage(files, { rootFolder: `Assets/VRForge/${folder}/${stem}` })
       return exportUnityPackage(stem, bytes)
     },
@@ -614,7 +621,157 @@ export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
   </Split>
 }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化']
+async function decodeAtlasImage(file: File): Promise<RgbaImage> {
+  if (!/\.(png|jpe?g|webp)$/i.test(file.name) || file.size > 16 * 1024 * 1024)
+    throw new Error(file.name + ' は PNG・JPEG・WebP、各 16 MiB 以下で指定してください。')
+  let bitmap: ImageBitmap | undefined
+  try {
+    bitmap = await createImageBitmap(file)
+    if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 16_777_216)
+      throw new Error('幅・高さは各 8192 px 以下、総画素数は 16,777,216 以下にしてください。')
+    const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('描画領域を作成できませんでした。')
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    return { width, height, rgba: ctx.getImageData(0, 0, width, height).data }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : ''
+    throw new Error(file.name + ' を読み込めませんでした。' + detail, { cause: error })
+  } finally {
+    bitmap?.close()
+  }
+}
+
+// Commit on blur so typing a label never triggers per-keystroke PNG compression.
+function SlotName({ label, name, commit }: { label: string; name: string; commit: (name: string) => void }) {
+  const [draft, setDraft] = useState<string>()
+  return <input className="min-w-0 flex-1" aria-label={label + ' の名前'} value={draft ?? name}
+    onChange={e => setDraft(e.target.value)}
+    onKeyDown={e => {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+      if (e.key === 'Escape') setDraft(undefined)
+    }}
+    onBlur={() => {
+      if (draft !== undefined && draft !== name) commit(draft)
+      setDraft(undefined)
+    }} />
+}
+
+function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [loading, setLoading] = useState(false)
+  const { grid, atlasSize, padding, slots } = input
+  const packed = useMemo(() => packTextureAtlas({ grid, atlasSize, padding, slots, atlasName: '' }),
+    [grid, atlasSize, padding, slots])
+  const url = useMemo(() => pngToDataUrl(packed.png), [packed])
+  const atlasName = input.atlasName.trim() || 'TextureAtlas'
+  const stem = unityPackageStem(atlasName, 'TextureAtlas')
+  const filename = stem + '_Atlas.png'
+  const files = generateAtlasUnityBundle({ ...packed, atlasName })
+  const entries = () => [{ relativePath: filename, content: packed.png }, ...textEntries(files)]
+  const { stats } = packed
+  const f = fields(input, next => change(next.grid === grid ? next : normalizeAtlasInput(next)))
+  const update = (index: number, patch: Partial<AtlasSlotInput>) =>
+    change({ ...input, slots: slots.map((slot, i) => i === index ? { ...slot, ...patch } : slot) })
+  const empty = slots.flatMap((slot, i) => slot.source.kind === 'empty' ? [i] : [])
+
+  async function upload(images: File[]) {
+    if (!images.length) return
+    const targets = empty.length ? empty : slots.map((_, i) => i)
+    if (images.length > targets.length) {
+      fail(new Error(`一度に読み込める画像は ${targets.length} 枚までです。`))
+      return
+    }
+    setLoading(true)
+    try {
+      const next = slots.slice()
+      for (const [i, file] of images.entries()) {
+        const index = targets[i]
+        const image = await decodeAtlasImage(file)
+        if (!picker.current) return
+        next[index] = { ...next[index], name: file.name.replace(/\.[^.]+$/, ''), source: { kind: 'custom', image } }
+      }
+      change({ ...input, slots: next })
+      toast(`${images.length} 枚を配置しました`)
+    } catch (error) {
+      if (picker.current) fail(error)
+    } finally {
+      if (picker.current) setLoading(false)
+    }
+  }
+
+  return <Split controls={<fieldset disabled={loading} className="stack min-w-0" aria-busy={loading}>
+    {preset(ATLAS_PRESETS, input, change, p => p.atlasName)}
+    {f.text('atlasName', 'アトラス名')}
+    {f.select('grid', 'グリッド', ['2x2', '4x4'])}
+    <div className="grid grid-cols-2 gap-2">
+      {f.select('atlasSize', 'サイズ (px)', [512, 1024, 2048])}
+      {f.select('padding', '余白 (px)', [0, 2, 4, 8])}
+    </div>
+    <input ref={picker} hidden type="file" multiple accept=".png,.jpg,.jpeg,.webp" onChange={e => {
+      const images = Array.from(e.target.files ?? [])
+      e.target.value = ''
+      void upload(images)
+    }} />
+    <button onClick={() => picker.current?.click()}><Plus />{loading ? '読み込み中…' : '画像をまとめて読み込む'}</button>
+    <p className="text-xs text-muted-foreground">PNG・JPEG・WebP（各 16 MiB 以下）。{empty.length
+      ? `空き ${empty.length} 枠に順番に配置します。` : '先頭から順番に上書きします。'}</p>
+    {slots.map(({ id, name, source }, i) => {
+      const label = `スロット ${i + 1}`
+      return <div key={id} className="row">
+        <span className="num">{i + 1}</span>
+        <SlotName label={label} name={name} commit={name => update(i, { name })} />
+        <select className="min-w-0 flex-1" aria-label={label + ' の画像'}
+          value={source.kind === 'preset' ? source.presetIndex : source.kind}
+          onChange={e => {
+            const presetIndex = Number(e.target.value)
+            update(i, { name: VRCHAT_TEXTURE_PRESETS[presetIndex]?.name ?? '',
+              source: e.target.value === 'empty' ? { kind: 'empty' } : { kind: 'preset', presetIndex } })
+          }}>
+          <option value="empty">空き</option>
+          {source.kind === 'custom' && <option value="custom" disabled>読込画像</option>}
+          {VRCHAT_TEXTURE_PRESETS.map((p, index) => <option key={index} value={index}>{p.name}</option>)}
+        </select>
+        <button aria-label={label + ' をクリア'} disabled={source.kind === 'empty'}
+          onClick={() => update(i, { source: { kind: 'empty' }, name: '' })}><Trash2 /></button>
+      </div>
+    })}
+  </fieldset>}>
+    <div className="spread flex-wrap tabular-nums" role="status">
+      <h2>{stats.activeSlots ? `統合後の推定 DrawCall ${stats.drawCallBefore} → 1（${stats.drawCallReduction} 削減）` : '画像を追加してください'}</h2>
+      <span>推定 VRAM　PC {stats.estimatedPcVramMiB.toFixed(2)} MiB / Quest {stats.estimatedQuestVramMiB.toFixed(2)} MiB</span>
+    </div>
+    <img src={url} alt={atlasName + ' のプレビュー'} width={atlasSize} height={atlasSize}
+      className="mx-auto aspect-square h-auto w-full max-w-[min(42vh,32rem)] shrink-0 bg-surface-0 object-contain" />
+    <Actions disabled={loading || !stats.activeSlots} actions={[
+      packageAction('Atlas', stem, entries),
+      { label: 'PNG 保存', message: filename + ' を保存しました', run: () => exportPngFile(filename, url) },
+      { label: 'ZIP 保存', message: 'アトラスを保存しました', run: () => exportBinaryZip(stem, entries().map(unityEntry)) },
+      { label: '3D Lab で試着', icon: <Box />, message: 'アトラスを 3D Lab に送りました',
+        run: async () => tryOn({ kind: 'atlas', name: atlasName, width: atlasSize, height: atlasSize, rgba: new Uint8Array(packed.image.rgba) }) },
+    ]} />
+    <div className="shrink-0 overflow-x-auto">
+      <table className="whitespace-nowrap tabular-nums [&_td]:py-1.5 [&_th]:py-1.5">
+        <caption className="text-left">Unity UV（左下原点） · 1 枠 {packed.innerSize} px</caption>
+        <thead><tr>{['スロット', 'Offset X', 'Offset Y', 'Scale X', 'Scale Y'].map(label =>
+          <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{packed.entries.map(({ id, name, kind, uv }, i) => <tr key={id}>
+          <th scope="row">{i + 1} · {kind === 'empty' ? '空き' : name}</th>
+          <td>{uv.offsetX}</td><td>{uv.offsetY}</td><td>{uv.scaleX}</td><td>{uv.scaleY}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <Files files={files} actions={[]} />
+  </Split>
+}
+
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const [mode, select] = useState(draft ? 1 : 0)
@@ -622,6 +779,7 @@ export function VrchatAssetStudioPanel() {
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
+  const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
   return <div className="column flex-1 gap-3">
     <div className="row flex-wrap" role="group" aria-label="素材の種類">
@@ -633,5 +791,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 2 && <WorldEditor input={world} change={setWorld} />}
     {mode === 3 && <PropEditor input={prop} change={setProp} />}
     {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}
+    {mode === 5 && <AtlasEditor input={atlas} change={setAtlas} />}
   </div>
 }

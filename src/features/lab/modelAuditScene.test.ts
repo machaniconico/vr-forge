@@ -48,7 +48,7 @@ it('reports malformed JSON and a malformed asset object in Japanese', async () =
 const image = { name: 'Demo', width: 4, height: 2, seq: 1 }
 const pixels = () => new Uint8Array(image.width * image.height * 4)
 
-it.each(['pbr', 'matcap', 'toon-ramp'] as const)('previews and releases %s resources', kind => {
+it.each(['pbr', 'matcap', 'toon-ramp', 'atlas'] as const)('previews and releases %s resources', kind => {
   const model = createMaterialTryOnModel(kind === 'pbr'
     ? { ...image, kind, albedo: pixels(), normal: pixels(), roughness: pixels() }
     : { ...image, kind, rgba: pixels() })
@@ -71,6 +71,13 @@ it.each(['pbr', 'matcap', 'toon-ramp'] as const)('previews and releases %s resou
       map: { colorSpace: SRGBColorSpace, flipY: true },
       normalMap: { colorSpace: LinearSRGBColorSpace, flipY: true },
       roughnessMap: { colorSpace: LinearSRGBColorSpace, flipY: true },
+    })
+  } else if (kind === 'atlas') {
+    expect(mesh.geometry).toMatchObject({ type: 'BoxGeometry', parameters: { width: 1.1, height: 1.1, depth: 1.1 } })
+    expect(material).toBeInstanceOf(MeshStandardMaterial)
+    expect(material).toMatchObject({
+      roughness: 0.72, metalness: 0.05,
+      map: { name: 'Atlas', colorSpace: SRGBColorSpace, flipY: true, generateMipmaps: true },
     })
   } else if (kind === 'matcap') {
     expect(material).toBeInstanceOf(MeshMatcapMaterial)
