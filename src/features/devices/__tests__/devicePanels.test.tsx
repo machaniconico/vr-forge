@@ -99,3 +99,23 @@ it('offers Logcat handoff when configured and renders preloaded input with a red
   expect(html).toContain('serial=&lt;REDACTED_SERIAL&gt;')
   expect(html).toContain('aria-label="バグレポート Markdown プレビュー"')
 })
+
+// Simulate the retained file selection while rendering with a new external log.
+const retainedFile = vi.hoisted(() => ({ current: false }))
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof import('react')>()
+  return { ...react, useState: (initial: unknown) => {
+    if (retainedFile.current && initial === undefined) return [{ name: 'old.log', log: 'file log' }, vi.fn()]
+    return react.useState(initial)
+  } }
+})
+
+it('hides the selected file name when an external log replaces its contents', () => {
+  retainedFile.current = true
+  try {
+    expect(renderToStaticMarkup(<CrashAnalyzerPanel rawLog="file log" onLogChange={vi.fn()} />)).toContain('old.log')
+    const html = renderToStaticMarkup(<CrashAnalyzerPanel rawLog="external log" onLogChange={vi.fn()} />)
+    expect(html).not.toContain('old.log')
+    expect(html).toContain('未選択')
+  } finally { retainedFile.current = false }
+})

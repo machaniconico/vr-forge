@@ -368,6 +368,30 @@ code {
     inset 2px 0 var(--color-accent),
     0 0 0 4px var(--color-surface-0);
 }
+.tabs-bar {
+  --tab-height: 44px;
+  position: relative;
+  isolation: isolate;
+  flex: none;
+}
+.tabs-bar[data-scroll-left='true']::before,
+.tabs-bar[data-scroll-right='true']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: calc(var(--spacing) * 6);
+  height: var(--tab-height);
+  pointer-events: none;
+  z-index: 1;
+}
+.tabs-bar[data-scroll-left='true']::before {
+  left: 0;
+  background: linear-gradient(to right, var(--color-surface-1), transparent);
+}
+.tabs-bar[data-scroll-right='true']::after {
+  right: 0;
+  background: linear-gradient(to left, var(--color-surface-1), transparent);
+}
 [role='tablist'] {
   display: flex;
   flex-wrap: nowrap;
@@ -377,11 +401,15 @@ code {
   border-bottom: 1px solid var(--color-border);
   flex: none;
 }
-[role='tab']:focus-visible { outline-offset: -3px; }
+[role='tab']:focus-visible {
+  outline-offset: -3px;
+  position: relative;
+  z-index: 2;
+}
 [role='tab'] {
   flex: none;
   white-space: nowrap;
-  height: 44px;
+  height: var(--tab-height);
   border: 0;
   background: none;
   border-bottom: 2px solid transparent;
@@ -857,6 +885,7 @@ iframe:focus {
 .chart-over { fill: var(--color-warning); }
 .fov-left { fill: var(--color-border-strong); fill-opacity: .32; stroke: var(--color-border-strong); }
 .fov-right { fill: var(--color-accent); fill-opacity: .22; stroke: var(--color-accent); stroke-dasharray: 5 3; }
+.mr-furniture { fill: color-mix(in srgb, var(--color-accent) 56%, var(--color-surface-0)); }
 .fov-overlap { fill: var(--color-success); fill-opacity: .44; stroke: var(--color-success); }
 .headset-chart svg { width: 100%; height: 6px; display: block; }
 .headset-chart .headset-current th { color: var(--color-accent); }

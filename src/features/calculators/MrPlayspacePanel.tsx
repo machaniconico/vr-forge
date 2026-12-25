@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
-import { digits, fail, toast } from '@/components/ui/common'
+import { copyCode, digits, fail, toast } from '@/components/ui/common'
 import { engines, type Engine } from '@/core/actionMap'
 import {
   evaluateMrDesign, generateMrSetupCode, MR_LIMITS, MR_PRESETS, MR_REFRESH_RATES,
@@ -40,20 +40,22 @@ function PlayspaceDiagram({ input, result }: { input: MrDesignInput; result: MrD
     <figcaption>プレイエリアの俯瞰図</figcaption>
     <svg viewBox="0 0 416 224" role="img" className="block w-full max-w-md rounded bg-surface-0 num"
       aria-label={`部屋は幅 ${roomWidthM.toFixed(1)} m、奥行 ${roomDepthM.toFixed(1)} m。家具占有率 ${furnitureCoveragePct} %。安全領域は ${safeInnerWidthM.toFixed(2)} × ${safeInnerDepthM.toFixed(2)} m、腕リーチ半径は ${armReachM.toFixed(2)} m。`}>
-      <rect x={left} y={top} width={width} height={depth} className="fill-surface-3" />
+      <rect x={left} y={top} width={width} height={depth} className="mr-furniture" />
       <rect x={cx - clearWidth / 2} y={cy - clearDepth / 2} width={clearWidth} height={clearDepth}
         className="fill-surface-0" />
       <rect x={left} y={top} width={width} height={depth} fill="none" className="stroke-border-strong"
         vectorEffect="non-scaling-stroke" />
       {hasInnerArea && <rect x={cx - safeWidth / 2} y={cy - safeDepth / 2} width={safeWidth} height={safeDepth}
-        className="fov-right" vectorEffect="non-scaling-stroke" />}
+        className="fov-right fill-none!" vectorEffect="non-scaling-stroke" />}
       <circle cx={cx} cy={cy} r={reachRadius} fill="none" className="stroke-foreground"
         vectorEffect="non-scaling-stroke" />
       <text x={cx} y={Math.min(top, cy - reachRadius) - 8} textAnchor="middle" className="fill-muted-foreground" fontSize="20">{roomWidthM.toFixed(1)} m</text>
       <text x={Math.max(right, cx + reachRadius) + 9} y={cy + 5} className="fill-muted-foreground" fontSize="20">{roomDepthM.toFixed(1)} m</text>
     </svg>
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-      <li className="row"><span className="inline-block size-3 border border-border-strong bg-surface-3" aria-hidden="true" />家具エリア目安</li>
+      <li className="row"><svg className="size-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
+        <rect x=".5" y=".5" width="11" height="11" className="mr-furniture stroke-border-strong" />
+      </svg>家具エリア目安</li>
       <li className="row"><span className="inline-block w-4 border-t-2 border-dashed border-accent" aria-hidden="true" />
         {hasInnerArea ? 'Guardian 安全境界（推定）' : 'Guardian 安全領域なし'}</li>
       <li className="row"><span className="inline-block size-3 rounded-full border border-foreground" aria-hidden="true" />
@@ -72,8 +74,7 @@ function MrSetupPreview({ input }: { input: MrDesignInput }) {
     setBusy(action)
     try {
       if (action === 'copy') {
-        await navigator.clipboard.writeText(file.content)
-        toast('セットアップコードをコピーしました')
+        await copyCode(file.content)
       } else if (await exportTextFile(file.filename, file.content)) {
         toast('セットアップコードを保存しました')
       }

@@ -1,5 +1,5 @@
 import { errorMessage } from '@/core/display'
-import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useAppStore as store } from '@/store/useAppStore'
 import { getHeadset } from '@/core/headsets'
 import type { PortfolioArtifact } from '@/core/portfolioBuilder'
@@ -75,43 +75,120 @@ export function Tabs({
   children: ReactNode
 }) {
   const id = useId()
+  const label = names.join(' / ')
+  const listRef = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ left: false, right: false })
+
+  const updateEdges = useCallback(() => {
+    const list = listRef.current
+    if (!list) return
+    const { scrollLeft, scrollWidth, clientWidth } = list
+    // scrollLeft can be fractional while the widths are rounded to CSS pixels.
+    const left = scrollLeft > 1
+    const right = scrollWidth - clientWidth - scrollLeft > 1
+    setEdges(current => current.left === left && current.right === right ? current : { left, right })
+  }, [])
+
   useLayoutEffect(() => {
-    document.getElementById(id + index)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [id, index])
+    const list = listRef.current
+    if (!list) return
+    updateEdges()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateEdges)
+      return () => window.removeEventListener('resize', updateEdges)
+    }
+    const observer = new ResizeObserver(updateEdges)
+    observer.observe(list)
+    for (const tab of list.children) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [label, updateEdges])
+
+  useLayoutEffect(() => {
+    document.getElementById(id + index)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    updateEdges()
+  }, [id, index, updateEdges])
   return (
     <>
-      <div role="tablist" aria-label={names.join(' / ')}>
-        {names.map((name, i) => (
-          <button
-            key={name}
-            role="tab"
-            id={id + i}
-            aria-controls={id}
-            aria-selected={i === index}
-            tabIndex={i === index ? 0 : -1}
-            onClick={() => change(i)}
-            onKeyDown={(e) => {
-              if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
-                e.preventDefault()
-                const n =
-                  e.key === 'Home'
-                    ? 0
-                    : e.key === 'End'
-                      ? names.length - 1
-                      : (i + (e.key === 'ArrowRight' ? 1 : -1) + names.length) % names.length
-                change(n)
-                document.getElementById(id + n)?.focus()
-              }
-            }}
-          >
-            {digits(name)}
-          </button>
-        ))}
+      <div className="tabs-bar" data-scroll-left={edges.left} data-scroll-right={edges.right}>
+        <div ref={listRef} role="tablist" aria-label={label} onScroll={updateEdges}>
+          {names.map((name, i) => (
+            <button
+              key={name}
+              role="tab"
+              id={id + i}
+              aria-controls={id}
+              aria-selected={i === index}
+              tabIndex={i === index ? 0 : -1}
+              onClick={() => change(i)}
+              onKeyDown={(e) => {
+                if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
+                  e.preventDefault()
+                  const n =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? names.length - 1
+                        : (i + (e.key === 'ArrowRight' ? 1 : -1) + names.length) % names.length
+                  change(n)
+                  document.getElementById(id + n)?.focus()
+                }
+              }}
+            >
+              {digits(name)}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="column flex-1" role="tabpanel" id={id} aria-labelledby={id + index}>
         {children}
       </div>
     </>
+  )
+}
+
+export function FilePickButton({
+  label,
+  accept,
+  disabled,
+  fileName,
+  onFileChange,
+  buttonRef,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
+}: {
+  label: string
+  accept: string
+  disabled?: boolean
+  fileName?: string
+  onFileChange: (file: File) => void
+  buttonRef?: Ref<HTMLButtonElement>
+  'aria-describedby'?: string
+  'aria-invalid'?: boolean
+}) {
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const nameId = `${id}-name`
+  return (
+    <div className="column gap-1.5">
+      <span id={`${id}-label`} className="text-sm text-muted-foreground">{label}</span>
+      <div className="row flex-wrap">
+        <button ref={buttonRef} id={id} type="button" disabled={disabled}
+          aria-labelledby={`${id}-label ${id}`}
+          aria-describedby={describedBy ? `${nameId} ${describedBy}` : nameId} aria-invalid={invalid}
+          onClick={() => input.current?.click()}>
+          ファイルを選択
+        </button>
+        <input ref={input} hidden type="file" accept={accept} disabled={disabled}
+          aria-describedby={describedBy} aria-invalid={invalid} onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) onFileChange(file)
+          }} />
+        <span id={nameId} role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {fileName || '未選択'}
+        </span>
+      </div>
+    </div>
   )
 }
 export function Modal({

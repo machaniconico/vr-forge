@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Copy, Download, Plus, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
-import { copyCode, digits, fail, toast } from '@/components/ui/common'
+import { copyCode, digits, fail, FilePickButton, toast } from '@/components/ui/common'
 import { formatBytes } from '@/core/display'
 import {
   compareFormats, evaluateTextureBudget, generateTexturePipelineScript,
@@ -25,6 +25,12 @@ const slotName = (slot: TextureSlot, index: number) => slot.name.trim() || `ス�
 const presetDefaults = TEXTURE_PRESETS[0]
 
 const sampleSize = 512
+const srgbToLinear = Array.from({ length: 256 }, (_, byte) => {
+  const value = byte / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+})
+const linearToSrgb = (value: number) =>
+  value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055
 
 function drawTestPattern(ctx: CanvasRenderingContext2D) {
   const size = sampleSize
@@ -71,6 +77,50 @@ function drawTestPattern(ctx: CanvasRenderingContext2D) {
   }
 }
 
+function downsampleLinear(source: CanvasRenderingContext2D, target: CanvasRenderingContext2D) {
+  const { width: sourceWidth, height: sourceHeight } = source.canvas
+  const { width, height } = target.canvas
+  if (width === sourceWidth && height === sourceHeight) {
+    target.clearRect(0, 0, width, height)
+    target.drawImage(source.canvas, 0, 0)
+    return
+  }
+  const { data: input } = source.getImageData(0, 0, sourceWidth, sourceHeight)
+  const output = target.createImageData(width, height)
+  const stepX = sourceWidth / width
+  const stepY = sourceHeight / height
+  // Area filtering keeps checkerboards balanced at both integer and fractional scales.
+  for (let y = 0; y < height; y++) {
+    const top = y * stepY
+    const bottom = Math.min((y + 1) * stepY, sourceHeight)
+    for (let x = 0; x < width; x++) {
+      const left = x * stepX
+      const right = Math.min((x + 1) * stepX, sourceWidth)
+      let opacity = 0
+      let red = 0, green = 0, blue = 0
+      for (let row = Math.floor(top); row < bottom; row++) {
+        const overlapY = Math.min(row + 1, bottom) - Math.max(row, top)
+        for (let col = Math.floor(left); col < right; col++) {
+          const overlapX = Math.min(col + 1, right) - Math.max(col, left)
+          const i = (row * sourceWidth + col) * 4
+          const weight = overlapX * overlapY * input[i + 3]
+          opacity += weight
+          red += srgbToLinear[input[i]] * weight
+          green += srgbToLinear[input[i + 1]] * weight
+          blue += srgbToLinear[input[i + 2]] * weight
+        }
+      }
+      if (!opacity) continue
+      const i = (y * width + x) * 4
+      output.data[i] = linearToSrgb(red / opacity) * 255
+      output.data[i + 1] = linearToSrgb(green / opacity) * 255
+      output.data[i + 2] = linearToSrgb(blue / opacity) * 255
+      output.data[i + 3] = opacity / (stepX * stepY)
+    }
+  }
+  target.putImageData(output, 0, 0)
+}
+
 function approximateBlocks(ctx: CanvasRenderingContext2D, format: TextureFormatId) {
   const { blockWidth, blockHeight, bpp } = TEXTURE_FORMATS[format]
   if (blockWidth === 1) return
@@ -89,16 +139,17 @@ function approximateBlocks(ctx: CanvasRenderingContext2D, format: TextureFormatI
           const i = (row * width + col) * 4
           const alpha = pixels.data[i + 3] / 255
           opacity += alpha
-          for (let c = 0; c < 3; c++) average[c] += pixels.data[i + c] * alpha
+          for (let c = 0; c < 3; c++) average[c] += srgbToLinear[pixels.data[i + c]] * alpha
         }
       }
       if (!opacity) continue
+      const blockMix = average.map(channel => channel / opacity * blend)
       for (let row = y; row < bottom; row++) {
         for (let col = x; col < right; col++) {
           const i = (row * width + col) * 4
           for (let c = 0; c < 3; c++) {
-            const mixed = pixels.data[i + c] * (1 - blend) + average[c] / opacity * blend
-            pixels.data[i + c] = Math.round(mixed * levels / 255) * 255 / levels
+            const mixed = srgbToLinear[pixels.data[i + c]] * (1 - blend) + blockMix[c]
+            pixels.data[i + c] = Math.round(linearToSrgb(mixed) * levels) * 255 / levels
           }
         }
       }
@@ -114,7 +165,7 @@ function TexturePreview({ width, height, format }: Pick<TextureSlot, 'width' | '
   const [scale, setScale] = useState(0.5)
   const before = useRef<HTMLCanvasElement>(null)
   const after = useRef<HTMLCanvasElement>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const fileButton = useRef<HTMLButtonElement>(null)
   const feedbackId = useId()
 
   useEffect(() => {
@@ -148,9 +199,7 @@ function TexturePreview({ width, height, format }: Pick<TextureSlot, 'width' | '
     original.clearRect(0, 0, beforeWidth, beforeHeight)
     if (image) original.drawImage(image, 0, 0, beforeWidth, beforeHeight)
     else drawTestPattern(original)
-    processed.clearRect(0, 0, afterWidth, afterHeight)
-    processed.imageSmoothingQuality = 'high'
-    processed.drawImage(original.canvas, 0, 0, afterWidth, afterHeight)
+    downsampleLinear(original, processed)
     approximateBlocks(processed, format)
   }, [image, beforeWidth, beforeHeight, afterWidth, afterHeight, format])
 
@@ -158,30 +207,24 @@ function TexturePreview({ width, height, format }: Pick<TextureSlot, 'width' | '
   return <section className="stack border-t border-border pt-3">
     <h3>画質プレビュー</h3>
     <div className="row flex-wrap">
-      <label className="field min-w-0">PNG / WebP 画像
-        <input ref={fileInput} type="file" className="max-w-full" accept="image/png,image/webp,.png,.webp" aria-describedby={feedbackId}
-          onChange={event => {
-            const input = event.currentTarget
-            const next = input.files?.[0]
-            input.value = ''
-            if (!next) return
-            const supported = next.type ? ['image/png', 'image/webp'].includes(next.type) : /\.(png|webp)$/i.test(next.name)
-            setFile(supported ? next : undefined)
-            setFileError(supported ? '' : 'PNG または WebP 画像を選んでください。')
-          }} />
-      </label>
+      <FilePickButton buttonRef={fileButton} label="PNG / WebP 画像" accept="image/png,image/webp,.png,.webp"
+        fileName={file?.name} aria-describedby={feedbackId} aria-invalid={!!error} onFileChange={next => {
+          const supported = next.type ? ['image/png', 'image/webp'].includes(next.type) : /\.(png|webp)$/i.test(next.name)
+          setFile(supported ? next : undefined)
+          setFileError(supported ? '' : 'PNG または WebP 画像を選んでください。')
+        }} />
       <label className="field">プレビュー解像度
         <select value={scale} onChange={event => setScale(Number(event.target.value))}>
           <option value={1}>100%</option><option value={0.5}>50%</option><option value={0.25}>25%</option>
         </select>
       </label>
-      {file && <button type="button" onClick={() => { setFile(undefined); setFileError(''); fileInput.current?.focus() }}>テストパターンに戻す</button>}
+      {file && <button type="button" onClick={() => { setFile(undefined); setFileError(''); fileButton.current?.focus() }}>テストパターンに戻す</button>}
     </div>
     <div id={feedbackId}>
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <p role="status" className="text-muted-foreground break-all">
-        {image ? file?.name : file && !current ? '画像を読み込み中…' : '内蔵テストパターン'}
-      </p>
+      {!image && <p role="status" className="text-muted-foreground">
+        {file && !current ? '画像を読み込み中…' : '内蔵テストパターン'}
+      </p>}
     </div>
     <div className="grid grid-cols-2 gap-3">
       <figure className="min-w-0">

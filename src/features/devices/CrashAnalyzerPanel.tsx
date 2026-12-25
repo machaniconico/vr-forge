@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { StatusIndicator, type StatusTone } from '@/components/instruments/StatusIndicator'
-import { copyCode, digits, fail, toast } from '@/components/ui/common'
+import { copyCode, digits, fail, FilePickButton, toast } from '@/components/ui/common'
 import {
   analyzeCrashLog, buildCrashReportMarkdown, CRASH_SAMPLES, crashCategoryLabels, crashEngineLabels,
   crashSeverityLabels, crashStatusLabels, decodeLogBytes, redactSensitiveLog, type CrashSeverity, type CrashStatus,
@@ -17,8 +17,11 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
   onLogChange: (log: string, newSource?: boolean) => void
 }) {
   const fileId = useId()
+  const samplesId = useId()
+  const exportHintId = useId()
   const fileRead = useRef(0)
   const [fileState, setFileState] = useState({ reading: false, error: '' })
+  const [fileSource, setFileSource] = useState<{ name: string; log: string }>()
   const [appVersion, setAppVersion] = useState('')
   const [notes, setNotes] = useState('')
   const [redact, setRedact] = useState(true)
@@ -43,9 +46,10 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
     return () => { fileRead.current++ }
   }, [])
 
-  function replaceLog(text: string, newSource = false) {
+  function replaceLog(text: string, newSource = false, importedName?: string) {
     fileRead.current++
     setFileState({ reading: false, error: '' })
+    setFileSource(importedName ? { name: importedName, log: text } : undefined)
     onLogChange(text, newSource)
   }
 
@@ -58,7 +62,7 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
     setFileState({ reading: true, error: '' })
     try {
       const content = decodeLogBytes(new Uint8Array(await file.arrayBuffer()))
-      if (request === fileRead.current) replaceLog(content, true)
+      if (request === fileRead.current) replaceLog(content, true, file.name)
     } catch {
       if (request === fileRead.current) setFileState({ reading: false, error: 'ログを読み込めませんでした。ファイルを選び直してください。' })
     }
@@ -80,26 +84,21 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
       <section className="panel scroll pad min-w-0 max-[760px]:max-h-none!" aria-label="ログ入力">
         <div className="stack">
           <h2>ログ入力</h2>
-          <div className="grid gap-2" role="group" aria-label="サンプルログを読み込む">
+          <div className="grid gap-2" role="group" aria-labelledby={samplesId}>
+            <h3 id={samplesId}>サンプルログで試す</h3>
             {CRASH_SAMPLES.map(sample => (
               <button className="justify-start" key={sample.id} onClick={() => replaceLog(sample.log, true)}>{sample.label}</button>
             ))}
           </div>
-          <label className="flex-col items-start">
-            ログファイル（.log / .txt）
-            <input type="file" accept=".log,.txt" disabled={fileState.reading}
-              aria-invalid={!!fileState.error} aria-describedby={fileState.error ? fileId : undefined}
-              onChange={event => {
-                const file = event.currentTarget.files?.[0]
-                event.currentTarget.value = ''
-                if (file) void readFile(file)
-              }} />
-          </label>
+          <FilePickButton label="ログファイル（.log / .txt）" accept=".log,.txt" disabled={fileState.reading}
+            fileName={fileSource?.log === rawLog ? fileSource.name : undefined} aria-invalid={!!fileState.error} aria-describedby={fileState.error ? fileId : undefined}
+            onFileChange={file => void readFile(file)} />
           {fileState.reading && <p role="status">ファイルを読み込み中</p>}
           {fileState.error && <p id={fileId} role="alert" className="text-destructive">{fileState.error}</p>}
           <label className="flex-col items-start">
             クラッシュログ
-            <textarea className="num w-full" rows={8} value={rawLog} spellCheck={false}
+            <textarea className="num w-full bg-surface-1" rows={8} value={rawLog} spellCheck={false}
+              placeholder="Logcat やクラッシュログを貼り付けるか、上のサンプルを選んでください"
               onChange={event => replaceLog(event.target.value)} />
           </label>
           <div className="stack border-t pt-3">
@@ -133,7 +132,7 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
             <p className="text-muted-foreground">
               {digits(`推定エンジン / ランタイム ${crashEngineLabels[analysis.engine]} · ${analysis.lineCount.toLocaleString()} 行 · ${analysis.findings.length.toLocaleString()} 件`)}
             </p>
-          ) : <p className="text-muted-foreground">ログを入力するか、サンプルを読み込んでください。</p>}
+          ) : !updating && <p className="text-muted-foreground">ログを入力するか、サンプルを読み込んでください。</p>}
 
           {shownEvents > 0 && <div className="stack">
             <h3>検出イベント</h3>
@@ -170,14 +169,19 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
             <div className="spread flex-wrap">
               <h3>バグレポート Markdown</h3>
               <div className="actions">
-                <button disabled={!canExport} onClick={() => void copyCode(report)}>コピー</button>
-                <button className="primary" disabled={!canExport || saving} onClick={() => void save()}>
+                <button disabled={!canExport} aria-describedby={!report ? exportHintId : undefined}
+                  onClick={() => void copyCode(report)}>コピー</button>
+                <button className={report ? 'primary' : undefined} disabled={!canExport || saving}
+                  aria-describedby={!report ? exportHintId : undefined} onClick={() => void save()}>
                   {saving ? '保存中' : 'Markdown を保存'}
                 </button>
               </div>
             </div>
             {report && <textarea className="num w-full" rows={10} readOnly value={report}
               aria-label="バグレポート Markdown プレビュー" spellCheck={false} />}
+            {!report && <p id={exportHintId} className="text-muted-foreground">
+              {updating ? 'ログを解析しています。' : 'ログの解析後にコピーと保存が使えます。'}
+            </p>}
           </div>
         </div>
       </section>

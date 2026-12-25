@@ -92,13 +92,15 @@ function HandSkeleton({ pose, active, onDistance }: {
       </g>
       {pose.jitterMm > 0 && <circle cx={thumb.x} cy={thumb.y} r={pose.jitterMm * unitsPerMm}
         className={guide} fill="none" strokeDasharray="2 3" />}
-      <line x1={thumb.x} y1={thumb.y} x2={index.x} y2={index.y}
-        className={guide} strokeWidth="2" strokeDasharray="5 4" />
       {joints.map(({ x, y }, i) => <circle key={OPENXR_HAND_JOINTS[i]} cx={x} cy={y}
         r={i === 5 || i === 10 ? 5 : 3.3}
         className={i === 5 || i === 10 ? 'fill-accent stroke-surface-0' : 'fill-foreground stroke-surface-0'}>
         <title>{OPENXR_HAND_JOINTS[i]}</title>
       </circle>)}
+      <g strokeDasharray="3 2" pointerEvents="none">
+        <line x1={thumb.x} y1={thumb.y} x2={index.x} y2={index.y} className="stroke-surface-0" strokeWidth="4" />
+        <line x1={thumb.x} y1={thumb.y} x2={index.x} y2={index.y} className={guide} strokeWidth="2" />
+      </g>
       <circle cx={thumb.x} cy={thumb.y} r="16" fill="transparent" className="touch-none cursor-grab active:cursor-grabbing"
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return
@@ -184,7 +186,7 @@ export function HandTrackingLab() {
           {Object.entries(palms).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
-      <RangeField label="トラッキング雑音の振幅" range={limits.jitterMm} unit="mm" value={pose.jitterMm}
+      <RangeField label="ノイズ振幅" range={limits.jitterMm} unit="mm" value={pose.jitterMm}
         onChange={jitterMm => changePose({ jitterMm })} />
       <section className="stack shrink-0 border-t pt-4" aria-labelledby="gesture-rule-heading">
         <h2 id="gesture-rule-heading">ジェスチャー条件</h2>
