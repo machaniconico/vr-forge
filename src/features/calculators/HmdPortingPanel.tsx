@@ -13,6 +13,14 @@ const devices = HEADSETS.filter(h => h.id !== 'custom' && h.width > 0 && h.heigh
 const signed = (n: number) => (n > 0 ? '+' : '') + n.toFixed(2)
 const initial = COMPARISON_PRESETS[0].ids
 
+function direction(value: number | null, baseline: number, label: string) {
+  if (value === null) return ''
+  return value === baseline ? '同等' : label + (value > baseline ? '増' : '減')
+}
+
+const sourceBadge = <span className="w-fit rounded-chip bg-surface-0 px-2 text-[12px] text-muted-foreground">移植元</span>
+const targetBadge = <span className="w-fit rounded-chip bg-accent px-2 text-[12px] text-on-accent">移植先</span>
+
 export function HmdPortingPanel() {
   const [ids, setIds] = useState<readonly HeadsetId[]>(initial)
   const [source, setSource] = useState<HeadsetId>(initial[0])
@@ -22,10 +30,10 @@ export function HmdPortingPanel() {
   const plan = buildPortingPlan(source, target)
   const { deltas, difficulty, checklist } = plan
   const metrics = [
-    ['画素数比', deltas.pixelRatio.toFixed(2) + '×'],
-    ['平均 PPD 差', signed(deltas.ppdDelta)],
-    ['描画回数比', deltas.drawCallRatio === null ? '未設定' : deltas.drawCallRatio.toFixed(2) + '×'],
-    ['メモリ予算差', deltas.memoryDeltaGb === null ? '未設定' : signed(deltas.memoryDeltaGb) + ' GB'],
+    ['画素数比', deltas.pixelRatio.toFixed(2) + '×', direction(deltas.pixelRatio, 1, '負荷')],
+    ['平均 PPD 差', signed(deltas.ppdDelta), direction(deltas.ppdDelta, 0, '密度')],
+    ['描画回数比', deltas.drawCallRatio === null ? '未設定' : deltas.drawCallRatio.toFixed(2) + '×', direction(deltas.drawCallRatio, 1, '予算')],
+    ['メモリ予算差', deltas.memoryDeltaGb === null ? '未設定' : signed(deltas.memoryDeltaGb) + ' GB', direction(deltas.memoryDeltaGb, 0, '予算')],
   ]
   function toggle(id: HeadsetId) {
     const next = ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]
@@ -50,7 +58,7 @@ export function HmdPortingPanel() {
       <div className="spread flex-wrap">
         <h2>HMD 比較マトリクス</h2>
         <div className="actions flex-wrap">
-          {COMPARISON_PRESETS.map(p => <button key={p.name} className="min-h-11"
+          {COMPARISON_PRESETS.map(p => <button key={p.name} className="min-h-11 aria-pressed:border-accent aria-pressed:text-accent"
             aria-pressed={ids.length === p.ids.length && ids.every((id, i) => id === p.ids[i])}
             onClick={() => { setIds(p.ids); setSource(p.ids[0]); setTarget(p.ids[1]) }}>{p.name}</button>)}
         </div>
@@ -70,10 +78,12 @@ export function HmdPortingPanel() {
       <div className="max-h-96 overflow-x-auto rounded border" tabIndex={0} role="region" aria-label="HMD 仕様比較">
         <table>
           <thead><tr><th scope="col" className="left-0 z-20">項目</th>
-            {rows.map(h => <th key={h.id} scope="col" className="z-10 min-w-44">
-              {h.name}{(h.id === source || h.id === target) && <span className="block text-accent">
-                {source === target ? '移植元・移植先' : h.id === source ? '移植元' : '移植先'}
-              </span>}
+            {rows.map(h => <th key={h.id} scope="col" className="z-10 min-w-44 text-right align-top">
+              {h.name}
+              {(h.id === source || h.id === target) && <div className="mt-1 flex justify-end gap-1">
+                {h.id === source && sourceBadge}
+                {h.id === target && targetBadge}
+              </div>}
             </th>)}
           </tr></thead>
           <tbody>{comparisonMetrics.map(({ label, value, numeric }) => <tr key={label} className="hover:bg-surface-3">
@@ -88,19 +98,23 @@ export function HmdPortingPanel() {
         <div role="status"><StatusIndicator tone={tones[difficulty]}>推定難易度 {difficultyLabels[difficulty]}</StatusIndicator></div>
       </div>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="field min-w-0 flex-1 basis-48">移植元
+        <label className="field min-w-0 flex-1 basis-48">{sourceBadge}
           <select className="min-h-11 w-full" value={source} onChange={e => setSource(e.target.value as HeadsetId)}>{options}</select>
         </label>
         <button className="min-h-11" disabled={source === target} onClick={() => { setSource(target); setTarget(source) }}>
           <ArrowLeftRight size={16} aria-hidden="true" />入れ替え
         </button>
-        <label className="field min-w-0 flex-1 basis-48">移植先
+        <label className="field min-w-0 flex-1 basis-48">{targetBadge}
           <select className="min-h-11 w-full" value={target} onChange={e => setTarget(e.target.value as HeadsetId)}>{options}</select>
         </label>
       </div>
       <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {metrics.map(([label, value]) => <div key={label} className="rounded bg-surface-0 p-3">
-          <dt className="text-sm text-muted-foreground">{label}</dt><dd className="num text-lg">{value}</dd>
+        {metrics.map(([label, value, cue]) => <div key={label} className="rounded bg-surface-0 p-3">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="flex flex-wrap items-baseline gap-x-2">
+            <span className="num text-lg">{value}</span>
+            {cue && <span className="whitespace-nowrap text-[12px] text-muted-foreground">{cue}</span>}
+          </dd>
         </div>)}
       </dl>
       {deltas.gainedExtensions.length > 0 && <p className="break-all">移植先で追加される拡張　{deltas.gainedExtensions.join('、')}</p>}

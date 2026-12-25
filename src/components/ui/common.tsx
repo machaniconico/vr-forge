@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { errorMessage } from '@/core/display'
 import { useCallback, useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useAppStore as store } from '@/store/useAppStore'
@@ -79,6 +80,11 @@ export function Tabs({
   const listRef = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
 
+  function scrollTabs(left: number) {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    listRef.current?.scrollBy({ left, behavior: reduced ? 'instant' : 'smooth' })
+  }
+
   const updateEdges = useCallback(() => {
     const list = listRef.current
     if (!list) return
@@ -110,6 +116,14 @@ export function Tabs({
   return (
     <>
       <div className="tabs-bar" data-scroll-left={edges.left} data-scroll-right={edges.right}>
+        {edges.left && <button type="button" className="tab-scroll left-0" tabIndex={-1}
+          aria-label="前のタブへスクロール" onClick={() => scrollTabs(-220)}>
+          <ChevronLeft aria-hidden="true" />
+        </button>}
+        {edges.right && <button type="button" className="tab-scroll right-0" tabIndex={-1}
+          aria-label="次のタブへスクロール" onClick={() => scrollTabs(220)}>
+          <ChevronRight aria-hidden="true" />
+        </button>}
         <div ref={listRef} role="tablist" aria-label={label} onScroll={updateEdges}>
           {names.map((name, i) => (
             <button

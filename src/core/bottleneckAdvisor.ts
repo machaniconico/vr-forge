@@ -154,6 +154,14 @@ function actionFor(category: BottleneckCategory, v: Measurements, latencyDriver:
   }
 }
 
+const severity = (score: number): Status => score >= 85 ? 'critical' : score >= 60 ? 'warning' : 'healthy'
+const pressureScore = (pressure: number) => Math.floor(clamp(pressure, 0, 100))
+const framePressure = (ms: number, budgetMs: number) => 125 * (ms / budgetMs) - 40
+
+export function frameBudgetStatus(ms: number, budgetMs: number): Status {
+  return severity(pressureScore(framePressure(ms, budgetMs)))
+}
+
 export function diagnoseBottleneck(input: Measurements): BottleneckReport {
   const v = normalizeBottleneckInput(input)
   const budgetMs = calculateFrameBudget(v.targetHz).frameMs
@@ -171,17 +179,15 @@ export function diagnoseBottleneck(input: Measurements): BottleneckReport {
     displayPressure > reprojectionPressure && v.motionToPhotonMs !== null ? 'display' : 'reprojection'
   // Heuristics: 60 marks early pressure, 85 a limit. Correlated signals use the
   // strongest reading so the same stall isn't counted twice.
-  const severity = (score: number): Status => score >= 85 ? 'critical' : score >= 60 ? 'warning' : 'healthy'
-  const frameScore = (ms: number | null) => ms === null ? 0 : 125 * (ms / budgetMs) - 40
   function cause(category: BottleneckCategory, title: string, pressure: number, evidence: string, impact: string): BottleneckCause {
-    const score = Math.floor(clamp(pressure, 0, 100))
+    const score = pressureScore(pressure)
     return { category, title, score, severity: severity(score), evidence, impact }
   }
   const frameCauses = [
-    v.gpuFrameMs !== null && cause('gpu-fill', 'GPU フィルレート', frameScore(v.gpuFrameMs),
+    v.gpuFrameMs !== null && cause('gpu-fill', 'GPU フィルレート', framePressure(v.gpuFrameMs, budgetMs),
       `GPU ${v.gpuFrameMs ?? '未計測'} ms、MSAA ${v.msaa}×、フォービエーション${v.foveationActive ? 'あり' : 'なし'}`,
       'ピクセル処理が長いと描画完了が遅れます。'),
-    (v.cpuFrameMs !== null || v.drawCalls !== null) && cause('cpu-draw', 'CPU・描画命令', Math.max(frameScore(v.cpuFrameMs), Math.min(75, 60 * (v.drawCalls ?? 0) / drawGuide)),
+    (v.cpuFrameMs !== null || v.drawCalls !== null) && cause('cpu-draw', 'CPU・描画命令', Math.max(framePressure(v.cpuFrameMs ?? 0, budgetMs), Math.min(75, 60 * (v.drawCalls ?? 0) / drawGuide)),
       `CPU ${v.cpuFrameMs ?? '未計測'} ms、${v.drawCalls ?? '未計測'} ドローコール、${v.multiPass ? 'マルチ' : 'シングル'}パス`,
       '描画命令の発行が遅れると GPU に待ち時間が生じます。'),
   ]

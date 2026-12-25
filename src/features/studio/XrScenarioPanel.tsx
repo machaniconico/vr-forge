@@ -86,21 +86,31 @@ function Timeline({ scenario, valid }: { scenario: XrScenario; valid: boolean })
   const activeTime = steps.reduce((last, s) => s.atMs <= time ? Math.max(last, s.atMs) : last, -Infinity)
   const active = steps.filter(s => s.atMs === activeTime)
   return <div className="shrink-0">
-    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-center">
+    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-start">
       <div className="num text-muted-foreground">{kinds.map(k => <div className="h-8 leading-8" key={k}>{tracks[k]}</div>)}</div>
       <div className="px-2">
-        <svg role="img" aria-label="XR 入力タイムライン" width="100%" height="128" className="overflow-visible">
+        <svg role="img" aria-label="XR 入力タイムライン" width="100%" height="156" className="overflow-visible">
           {kinds.map((k, i) => <g key={k} transform={`translate(0 ${16 + i * 32})`}>
             <line x2="100%" stroke="var(--color-border-strong)" />
             {steps.filter(s => s.kind === k).map(s => <circle key={s.id} cx={position(s.atMs)}
               r={s.atMs === activeTime ? 7 : 4} fill={s.atMs === activeTime ? 'var(--color-accent)' : 'currentColor'}>
-              <title>{s.atMs} ms · {s.label}</title>
+              <title>{`${s.atMs} ms · ${s.label}`}</title>
             </circle>)}
           </g>)}
           <line x1={position(time)} x2={position(time)} y2="128" stroke="var(--color-accent)" strokeWidth="2" />
+          {durationMs > 0 && [0, 0.5, 1].map(fraction => {
+            const x = fraction * 100 + '%'
+            return <g key={fraction}>
+              <line x1={x} x2={x} y1="128" y2="134" className="stroke-border-strong" />
+              <text x={x} y="150" className="num fill-muted-foreground" fontSize="12"
+                textAnchor={fraction === 0 ? 'start' : fraction === 1 ? 'end' : 'middle'}>
+                {`${durationMs * fraction} ms`}
+              </text>
+            </g>
+          })}
         </svg>
       </div>
-      <span className="num">ms</span>
+      <span className="num self-center">ms</span>
       <input className="w-full" type="range" aria-label="再生位置 (ms)" min={0} max={end}
         step="any" value={time} onChange={e => { play(false); seek(e.target.valueAsNumber) }} />
     </div>
@@ -190,9 +200,12 @@ export function XrScenarioPanel() {
         </div>
         <div className="max-h-56 overflow-auto">
           {!steps.length && <p>ステップを追加してください</p>}
-          {steps.map(s => <button key={s.id} className="list" aria-current={s === current} onClick={() => select(s.id)}>
-            <span className="num">{s.atMs} ms · {tracks[s.kind]}</span>
-            <span className="break-all">{s.label}</span>
+          {steps.map(s => <button key={s.id} className="list flex-col items-start gap-1" aria-current={s === current} onClick={() => select(s.id)}>
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <span className="num">{s.atMs} ms</span>
+              <span className="rounded-chip border border-border-strong px-1.5 text-[12px]">{tracks[s.kind]}</span>
+            </span>
+            <span className="w-full text-pretty">{s.label}</span>
           </button>)}
         </div>
         <div className="row flex-wrap">

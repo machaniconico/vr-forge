@@ -24,6 +24,14 @@ import { benchmarkSourceLabels } from '@/core/benchmarks'
 import { copySampleArtifact, getSampleTemplate, PORTFOLIO_TEMPLATES, type PortfolioTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
 import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
 import { CompareImages, FrameTimeEvidence } from './CaseEvidence'
+
+const templateLabelLines: Partial<Record<string, readonly [string, string]>> = {
+  'mr-playspace': ['MR パススルー', 'プレイエリア安全設計'],
+  'hand-tracking': ['OpenXR 26 関節', 'ハンドトラッキング誤検出低減'],
+  'texture-budget': ['Quest 向け ASTC 圧縮', 'VRAM 最適化パイプライン'],
+  'xr-ci': ['XR パフォーマンス回帰 CI', 'クラッシュ解析運用'],
+}
+
 const profileFields = {
   name: '氏名 / ハンドル',
   targetRole: '志望職種',
@@ -518,11 +526,17 @@ export default function PortfolioView() {
             </button>
           </div>
           <div className="scroll p-1">
-            <div role="group" aria-label="テンプレートから新規作成" className="border-y px-2 py-2">
+            <div role="group" aria-label="テンプレートから新規作成" className="grid gap-2 border-y px-1 py-2">
               <h3>テンプレートから新規作成</h3>
               {PORTFOLIO_TEMPLATES.map((template) => (
-                <button key={template.id} className="list" onClick={() => createWork(artifactFromTemplate(template))}>
-                  {template.title}
+                <button key={template.id} className="portfolio-template" title={template.title} aria-label={template.title}
+                  onClick={() => createWork(artifactFromTemplate(template))}>
+                  <Plus className="shrink-0 text-accent" aria-hidden="true" />
+                  <span className="min-w-0">
+                    {(templateLabelLines[template.id] ?? [template.title]).map(line => (
+                      <span key={line} className="block truncate">{line}</span>
+                    ))}
+                  </span>
                 </button>
               ))}
             </div>

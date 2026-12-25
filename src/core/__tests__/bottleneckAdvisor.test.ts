@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BottleneckWizardPanel } from '../../features/calculators/BottleneckWizardPanel'
 import {
-  BOTTLENECK_PRESETS, diagnoseBottleneck, formatBottleneckMarkdown,
+  BOTTLENECK_PRESETS, diagnoseBottleneck, formatBottleneckMarkdown, frameBudgetStatus,
   normalizeBottleneckInput, type BottleneckInput,
 } from '../bottleneckAdvisor'
 import { buildCommands } from '../commands'
@@ -49,6 +49,16 @@ describe('bottleneck diagnosis', () => {
     expect(diagnoseBottleneck({ ...healthy, targetHz, cpuFrameMs: report.budgetMs })).toMatchObject({
       status: 'critical', headroomMs: 0, primaryBound: 'cpu-draw',
     })
+  })
+
+  it.each([
+    [90, 9.0, 11.11, 'warning'],
+    [80, 12.5, 12.5, 'critical'],
+  ] as const)('matches the frame budget status and diagnosis at %i Hz with GPU at %f ms', (targetHz, gpuFrameMs, budgetMs, status) => {
+    const report = diagnoseBottleneck({ ...healthy, targetHz, gpuFrameMs })
+    expect(report.budgetMs).toBeCloseTo(budgetMs)
+    expect(frameBudgetStatus(gpuFrameMs, report.budgetMs)).toBe(status)
+    expect(report).toMatchObject({ status, primaryBound: 'gpu-fill' })
   })
 
   it('keeps the slower stage first when both frame scores saturate', () => {

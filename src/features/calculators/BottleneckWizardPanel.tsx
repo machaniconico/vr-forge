@@ -3,34 +3,48 @@ import { Copy, Download } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { app, copyCode, digits, fail, toast } from '@/components/ui/common'
 import {
-  BOTTLENECK_PRESETS, diagnoseBottleneck, formatBottleneckMarkdown, measurementLimits, msaaLevels,
+  BOTTLENECK_PRESETS, diagnoseBottleneck, formatBottleneckMarkdown, frameBudgetStatus, measurementLimits, msaaLevels,
   normalizeBottleneckInput, platforms, statusLabels, thermalStates, type BottleneckInput,
 } from '@/core/bottleneckAdvisor'
 import { REFRESH_RATES } from '@/core/optics'
 import { exportTextFile } from '@/lib/tauriBridge'
 
 const tones = { healthy: 'ok', warning: 'warn', critical: 'error' } as const
+const frameBudgetStyles = {
+  healthy: { fill: 'fill-success', label: '予算内' },
+  warning: { fill: 'fill-warning', label: '注意 (80% 以上)' },
+  critical: { fill: 'fill-destructive', label: '予算超過' },
+}
 
 type Measurement = keyof typeof measurementLimits
 
 function FrameChart({ input, budget }: { input: ReturnType<typeof normalizeBottleneckInput>; budget: number }) {
   if (input.cpuFrameMs === null || input.gpuFrameMs === null) return null
   const scale = 200 / Math.max(budget * 1.2, input.cpuFrameMs, input.gpuFrameMs)
-  const rows = [['CPU', input.cpuFrameMs], ['GPU', input.gpuFrameMs], ['予算', budget]] as const
+  const rows = [
+    ['CPU', input.cpuFrameMs, frameBudgetStatus(input.cpuFrameMs, budget)],
+    ['GPU', input.gpuFrameMs, frameBudgetStatus(input.gpuFrameMs, budget)],
+    ['予算', budget, null],
+  ] as const
   return <figure className="chart-section">
     <figcaption className="spread flex-wrap">フレーム時間と予算<span className="num">{input.targetHz} Hz</span></figcaption>
     <div className="rounded bg-surface-0 p-2">
       <svg className="w-full" viewBox="0 0 340 90" role="img"
         aria-label={rows.map(([label, ms]) => label + ' ' + ms.toFixed(2) + ' ms').join('、')}>
-        {rows.map(([label, ms], index) => <g key={label} transform={`translate(0 ${index * 30})`}>
-          <text y="20" fontSize="13" className="fill-muted-foreground">{label}</text>
+        {rows.map(([label, ms, state], index) => <g key={label} transform={`translate(0 ${index * 30})`}>
+          <text y="20" fontSize="13" className="font-sans fill-muted-foreground">{label}</text>
           <rect x="42" y="8" width="200" height="14" rx="2" className="fill-surface-3" />
           <rect x="42" y="8" width={ms * scale} height="14" rx="2"
-            className={index === 2 ? 'fill-muted-foreground' : 'fill-accent'} />
+            className={state ? frameBudgetStyles[state].fill : 'fill-muted-foreground'} />
           <text x="338" y="20" textAnchor="end" fontSize="13" className="num fill-muted-foreground">{ms.toFixed(2)} ms</text>
         </g>)}
         <path d={`M${42 + budget * scale} 0V90`} strokeDasharray="4 3" strokeWidth="2" className="stroke-border-strong" />
       </svg>
+      <div className="flex flex-wrap gap-x-4 text-[12px]">
+        {rows.map(([label, , state]) => state && <StatusIndicator key={label} tone={tones[state]}>
+          {label} {frameBudgetStyles[state].label}
+        </StatusIndicator>)}
+      </div>
     </div>
   </figure>
 }
