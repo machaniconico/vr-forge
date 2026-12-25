@@ -135,3 +135,64 @@ export const SAMPLE_BENCHMARKS: readonly Benchmark[] = SAMPLE_ARTIFACTS.map((wor
   notes: ['教材用の模擬計測。', ...work.reproduction].join('\n'),
   source: 'simulation', inputs: { sample: true },
 }))
+
+export type PortfolioTemplate = Required<Pick<PortfolioArtifact,
+  'title' | 'category' | 'summary' | 'starProblem' | 'starApproach' | 'starResult' | 'starLearning' |
+  'tags' | 'reproduction'>> & {
+  id: string
+  targetHeadset?: string
+  metrics: readonly string[]
+  tools: readonly DeepLink[]
+}
+
+export const PORTFOLIO_TEMPLATES: readonly PortfolioTemplate[] = [
+  {
+    id: 'mr-playspace', title: 'MR パススルー ＆ プレイエリア安全設計', category: 'ux',
+    summary: '［対象の部屋と操作］で、実物と仮想 UI の配置を検証する。',
+    tags: ['MR', 'Passthrough', 'Guardian', 'ルームスケール'],
+    starProblem: '［操作］で手が［障害物］に近づく。必要な余白を［目標値］cm とした根拠を書く。',
+    starApproach: '［腕の到達距離］と［位置ずれ］を見込み、操作位置と境界警告をどう調整したかを書く。',
+    starResult: '最小余白は［変更前］→［変更後］cm。余白が不足した姿勢と回数を示す。',
+    starLearning: '［映像だけでは判断しにくい障害物］と、境界を取得できない場合の対応を書く。',
+    metrics: ['最小余白 (cm)', '余白不足 (回)'],
+    reproduction: ['部屋の寸法と障害物の位置を記録する。', 'MR プレイエリアで腕の長さと追跡誤差を固定する。', '変更前後の配置で同じ操作を模擬し、最小余白を比較する。'],
+    tools: [{ targetTab: 'calculators', presetParams: { panel: 'mr-playspace' } }],
+  },
+  {
+    id: 'hand-tracking', title: 'OpenXR 26 関節ハンドトラッキング誤検出低減', category: 'spatial',
+    summary: '［操作対象］のピンチ判定を、正解を付けた手の動きで評価する。',
+    tags: ['OpenXR', 'XR_EXT_hand_tracking', 'ピンチ', 'ヒステリシス'],
+    starProblem: '［手の姿勢］でピンチが誤発火する。許容する誤検出率と応答時間を書く。',
+    starApproach: '指先の距離に開始［ ］mm・解除［ ］mm を設定し、関節が無効な間の処理を書く。',
+    starResult: '非ピンチ［ ］試行中の誤検出は［ ］→［ ］件。認識遅延の変化を添える。',
+    starLearning: '［遮蔽や手の大きさ］による判定の差と、次に追加する試験を書く。',
+    metrics: ['誤検出率 (%)', '認識遅延 p95 (ms)'],
+    reproduction: ['左右の手でピンチと非ピンチを記録し、正解時刻を付ける。', '遮蔽を含む同一の関節列を単一のしきい値で再生する。', '開始・解除を分けて再生し、誤検出と遅延を集計する。'],
+    tools: [{ targetTab: 'studio', presetParams: { panel: 'hand-tracking' } }],
+  },
+  {
+    id: 'texture-budget', title: 'Quest 向け ASTC 圧縮 ＆ VRAM 最適化パイプライン', category: 'graphics',
+    targetHeadset: 'Quest',
+    summary: '［シーン］のテクスチャを用途別に圧縮し、画質と常駐容量を比較する。',
+    tags: ['Quest', 'ASTC', 'VRAM', 'Mipmaps'],
+    starProblem: '［対象素材］が予算を［ ］MiB 超えた。維持すべき文字や法線の細部を示す。',
+    starApproach: '用途別に［ブロック寸法］を選び、インポート設定をどう統一したかを書く。',
+    starResult: '常駐容量は［ ］→［ ］MiB。予算との差と、実機で劣化が見えた箇所を書く。',
+    starLearning: '［見積もりと実測がずれた要因］と、圧縮設定の例外にした素材を書く。',
+    metrics: ['テクスチャ常駐量 (MiB)', 'ロード時間 (ms)'],
+    reproduction: ['素材の枚数・解像度・ミップ設定を固定する。', 'テクスチャ予算で ASTC のブロック寸法別に容量を見積もる。', '同一端末で各ビルドを起動し、同じ視点で容量・時間・画質を比較する。'],
+    tools: [{ targetTab: 'lab', presetParams: { panel: 'texture-budget' } }],
+  },
+  {
+    id: 'xr-ci', title: 'XR パフォーマンス回帰 CI ＆ クラッシュ解析運用', category: 'pipeline',
+    summary: '［対象ビルド］の性能低下と異常終了を検出し、調査手順を標準化する。',
+    tags: ['CI', 'Android', 'Tombstone', 'ベンチマーク'],
+    starProblem: '［変更内容］の後に発生した性能低下と異常終了を、どの条件で検出したいかを書く。',
+    starApproach: '基準ビルドからの許容差［ ］% と、終了時に保存するログ・シンボルの対応を書く。',
+    starResult: 'GPU p95 は［ ］→［ ］ms。クラッシュの再現回数と修正後の再試験結果を書く。',
+    starLearning: '［測定ばらつきと回帰を分ける再試験条件］と、調査に足りなかった情報を書く。',
+    metrics: ['GPU p95 (ms)', 'クラッシュ件数 (件)'],
+    reproduction: ['端末・表示周期・経路・試行回数をそろえて基準を測る。', 'CI で候補ビルドを同条件で測り、回帰判定を保存する。', '異常終了時は Tombstone と同じ Build ID のシンボルで発生箇所を調べ、修正後に再試験する。'],
+    tools: [{ targetTab: 'studio', presetParams: { panel: 'xr-ci' } }, { targetTab: 'devices', presetParams: { panel: 'crash' } }],
+  },
+]

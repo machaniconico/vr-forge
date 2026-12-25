@@ -39,6 +39,9 @@ export function preflightArtifact(artifact: PortfolioArtifact, benchmarks: reado
   ] as const
   const warnings = star.flatMap(([label, text]) => substantiveLength(text) < STAR_MIN_CHARS
     ? [`STAR「${label}」を ${STAR_MIN_CHARS} 文字以上で具体的に記述してください。`] : [])
+  if ([artifact.summary, ...star.map(([, text]) => text)].some((text) => /［[^］]+］/.test(text))) {
+    warnings.push('テンプレートの未記入箇所（［…］）を自分の内容に書き換えてください。')
+  }
   const pairs = [artifact, ...lookup].flatMap(({ beforeMetrics, afterMetrics }) => metricDeltas(beforeMetrics, afterMetrics))
   if (!pairs.length || !pairs.some(({ delta }) => delta !== undefined)) warnings.push('同じ指標の Before / After 数値を登録してください。')
   else {

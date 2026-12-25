@@ -49,6 +49,8 @@ function normalizeArtifact(a: Record<string, unknown>): PortfolioArtifact {
     title: str(a.title, '無題'),
     ...(Array.isArray(a.tags) ? { tags: strings(a.tags) } : {}),
     ...(Array.isArray(a.reproduction) ? { reproduction: strings(a.reproduction) } : {}),
+    ...(typeof a.portfolioTemplateId === 'string' ? { portfolioTemplateId: a.portfolioTemplateId } : {}),
+    ...(Array.isArray(a.metricLabels) ? { metricLabels: strings(a.metricLabels) } : {}),
     ...(typeof a.sampleTemplateId === 'string' ? { sampleTemplateId: a.sampleTemplateId } : {}),
     category: str(a.category),
     targetHeadset: str(a.targetHeadset),

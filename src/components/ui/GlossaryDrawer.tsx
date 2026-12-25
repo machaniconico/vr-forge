@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { TRACKS, type TrackId } from '@/data/curriculumIndex'
-import { findGlossaryEntry, searchGlossary, type GlossaryLevel } from '@/data/glossary'
+import { ACADEMY_GLOSSARY, GLOSSARY, TOOL_GLOSSARY, findGlossaryEntry, searchGlossary, type GlossaryLevel } from '@/data/glossary'
 import { AcademyLink } from '@/features/learn/AcademyLink'
 import { app, digits, isGlossaryShortcut, Modal, openGlossaryDrawer, useGlossaryDrawer } from './common'
 import { EmptyState } from './EmptyState'
@@ -35,7 +35,7 @@ export function GlossaryBrowser({ term }: { term: string }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const moveFocus = useRef(false)
 
-  const entries = searchGlossary(query, category, level)
+  const entries = searchGlossary(query, category, level, ACADEMY_GLOSSARY)
   const current = entries.find((entry) => entry.id === id) ?? entries[0]
   const currentButton = () => list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
 
@@ -105,7 +105,9 @@ export function GlossaryBrowser({ term }: { term: string }) {
           ))}
         </select>
       </label>
-      <span className="num" role="status">{entries.length} 件</span>
+      <span className="num" role="status">{entries.length} 件
+        {entries.length === ACADEMY_GLOSSARY.length && <small>（標準 {GLOSSARY.length} 件・ツール別 {TOOL_GLOSSARY.length} 件）</small>}
+      </span>
       {current ? (
         <>
           <div className="glossary-list" ref={list} role="group" aria-label="用語一覧">

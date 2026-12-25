@@ -27,6 +27,8 @@ export interface PortfolioArtifact {
   benchmarkIds: string[]
   isSample: boolean
   sampleTemplateId?: string
+  portfolioTemplateId?: string
+  metricLabels?: readonly string[]
   createdAt: string
   tags?: readonly string[]
   reproduction?: readonly string[]

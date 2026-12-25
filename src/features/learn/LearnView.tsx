@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CheckCircle, XCircle, Bot, Check } from 'lucide-react'
 import { LESSONS, TRACKS, type DeepLink, type TrackId } from '@/data/curriculum'
 import { QUIZZES, INTERVIEW_DRILLS, PROFILE_CASES, CODE_CHALLENGES } from '@/data/drills'
-import { GLOSSARY, searchGlossary, type GlossaryLevel } from '@/data/glossary'
+import { ACADEMY_GLOSSARY, searchGlossary, type GlossaryLevel } from '@/data/glossary'
 import { useAppStore, type AcademyPanel } from '@/store/useAppStore'
 import { app, Tabs, useKey, hub, digits } from '@/components/ui/common'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -203,7 +203,7 @@ function Practice() {
   )
 }
 
-const glossaryById = new Map(GLOSSARY.map((entry) => [entry.id, entry]))
+const glossaryById = new Map(ACADEMY_GLOSSARY.map((entry) => [entry.id, entry]))
 /** フォーカスを渡し終えた deepLink。タブの切り替えで用語集が作り直されても奪い直さない */
 const focusedLinks = new WeakSet<DeepLink>()
 
@@ -236,7 +236,7 @@ function Glossary() {
   // Modal がフォーカスを戻そうとした後に動かすため useEffect を使う
   useEffect(() => focusGlossaryArrival(app().deepLinkPayload, heading.current, input.current), [])
 
-  const entries = searchGlossary(query, category, level)
+  const entries = searchGlossary(query, category, level, ACADEMY_GLOSSARY)
   const current = entries.find((entry) => entry.id === id) ?? entries[0]
   useEffect(() => {
     if (!moveFocus.current) return

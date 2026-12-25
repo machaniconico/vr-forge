@@ -407,22 +407,117 @@ export const GLOSSARY: readonly GlossaryEntry[] = (Object.keys(terms) as TrackId
     return { id: term, term, category, level, plainSummary, definition, aliases, whyItMatters, relatedIds, deepLink: links[tool], sourceUrl: sources[term] }
   }))
 
+const playspace = { targetTab: 'calculators', presetParams: { panel: 'mr-playspace' } } as const
+const hands = { targetTab: 'studio', presetParams: { panel: 'hand-tracking' } } as const
+const textures = { targetTab: 'lab', presetParams: { panel: 'texture-budget' } } as const
+const foveation = { targetTab: 'calculators', presetParams: { panel: 'foveated-rendering' } } as const
+const color = { targetTab: 'lab', presetParams: { panel: 'vr-color-lab' } } as const
+
+export const TOOL_GLOSSARY: readonly GlossaryEntry[] = [
+  {
+    id: 'passthrough', term: 'パススルー / MR', aliases: 'Passthrough 複合現実', category: 'ux', level: 'intro',
+    plainSummary: 'ゴーグルを着けたまま、部屋の映像に仮想の物を重ねて見られます。',
+    definition: '外向きカメラの映像を装着者の視点に合わせて表示する技術。映像透過型 MR ではその上に仮想物を合成する。',
+    whyItMatters: '手を動かすと映像の遅れや歪みが目立つ。実物と仮想の操作面がどこでずれるかを確認する。',
+    relatedIds: ['Passthrough Depth API', 'guardian-boundary'], deepLink: playspace,
+  },
+  {
+    id: 'guardian-boundary', term: 'ガーディアン境界 / プレイエリア', aliases: 'Guardian 安全余白', category: 'ux', level: 'basic',
+    plainSummary: '部屋に引いた境界の内側でも、腕を伸ばすぶんだけ余白を取ります。',
+    definition: 'Guardian が警告する境界を基準に、腕の到達距離や追跡のずれを差し引いて操作できる領域を見積もる考え方。',
+    whyItMatters: '頭が境界内でも手は外へ出る。家具の位置を別途確認し、余白が足りない場合は操作対象を手前に移す。',
+    relatedIds: ['プレイ境界', '到達範囲', 'passthrough'], deepLink: playspace,
+  },
+  {
+    id: 'openxr-hand-tracking', term: 'OpenXR ハンドトラッキング 26 関節', aliases: 'Hand Tracking 手指骨格', category: 'spatial', level: 'basic',
+    plainSummary: '手のひらや手首、指先など片手の26か所を使って、手の形を表します。',
+    definition: 'OpenXR の既定の手関節セット。手のひらと手首、親指の4点、残り4本の指の各5点で構成する。',
+    whyItMatters: 'ピンチには親指と人差し指の先端を使う。片方でも位置が無効なら距離を使った判定を保留する。',
+    relatedIds: ['XR_EXT_hand_tracking', 'gesture-hysteresis'], deepLink: hands,
+  },
+  {
+    id: 'gesture-hysteresis', term: 'ジェスチャーヒステリシス', aliases: 'Gesture Hysteresis ピンチ', category: 'pipeline', level: 'field',
+    plainSummary: 'つまんだときと離したときで判定の基準を変え、指の震えによる誤操作を減らします。',
+    definition: '直前の認識状態に応じて異なるしきい値を使う方式。指先の距離なら開始値より解除値を大きくする。',
+    whyItMatters: 'しきい値の差が広すぎると、離したつもりでも物を持ち続ける。誤検出率と解除の遅れを併せて測る。',
+    relatedIds: ['openxr-hand-tracking', 'レイテンシー'], deepLink: hands,
+  },
+  {
+    id: 'astc-compression', term: 'ASTC テクスチャ圧縮', aliases: 'Adaptive Scalable Texture Compression', category: 'graphics', level: 'basic',
+    plainSummary: '画像を小さな区画に分け、区画の広さで画質とメモリ使用量を調整します。',
+    definition: '各ブロックを128ビットに符号化する GPU 向け圧縮形式。4×4 なら画素あたり8ビット、8×8 なら2ビットになる。',
+    whyItMatters: '大きなブロックでは細い文字や法線の変化が潰れやすい。ミップを含む容量と実機の見え方を比べる。',
+    relatedIds: ['テクスチャ', 'ktx2-basisu'], deepLink: textures,
+  },
+  {
+    id: 'ktx2-basisu', term: 'KTX2 / Basis Universal', aliases: 'BasisU ETC1S UASTC', category: 'pipeline', level: 'field',
+    plainSummary: '画像をまとめて配り、読み込む端末に合った形式へ変換して使えます。',
+    definition: 'KTX2 はテクスチャの格納形式。Basis Universal で符号化したデータを格納し、読み込み時に対応する GPU 形式へ変換できる。',
+    whyItMatters: '配布ファイルのサイズから常駐容量は決まらない。端末ごとの変換先と変換時間、ピークメモリを記録する。',
+    relatedIds: ['astc-compression', 'GLB'], deepLink: textures,
+  },
+  {
+    id: 'android-tombstone', term: 'Android Tombstone / Native クラッシュ', aliases: 'ネイティブクラッシュ バックトレース', category: 'pipeline', level: 'field',
+    plainSummary: 'アプリが突然止まったとき、どの処理を実行していたかを調べる記録です。',
+    definition: 'Android がネイティブコードの異常終了時に残す診断記録。シグナルやスレッドごとの呼び出し履歴などを含む。',
+    whyItMatters: '別のビルドのシンボルを使うと発生箇所を取り違える。ライブラリの Build ID を照合してから関数名を復元する。',
+    relatedIds: ['再現手順', 'xr-regression-ci'], deepLink: { targetTab: 'devices', presetParams: { panel: 'crash' } },
+  },
+  {
+    id: 'etfr-dfr', term: '視線追跡フォービエーション ETFR / DFR', aliases: 'Eye Tracked Foveated Rendering', category: 'graphics', level: 'field',
+    plainSummary: '目の向きを測り、見ている場所に合わせて細かく描く範囲を移動します。',
+    definition: '高精細領域を動かす DFR のうち、視線追跡を用いて領域の中心を制御する方式が ETFR。',
+    whyItMatters: '瞬きや追跡喪失で中心がずれる。視線が無効な間の固定位置と、復帰時に領域を戻す条件を決める。',
+    relatedIds: ['Dynamic Foveated Rendering', 'FFR', 'saccade-latency'], deepLink: foveation,
+  },
+  {
+    id: 'saccade-latency', term: 'サッカード追従遅延 / Eye-to-Photon', aliases: 'Saccade 視線遅延', category: 'optics', level: 'field',
+    plainSummary: '視線をさっと移したあと、新しく見た場所がくっきり映るまでの遅れです。',
+    definition: '急速な眼球運動に対し、視線計測、処理、描画、表示を経て高精細領域の移動が発光に反映されるまでの時間。',
+    whyItMatters: '遅れが大きいと移動先で粗い画像が見える。高精細領域を広げたときの画質と GPU 負荷を比較する。',
+    relatedIds: ['Motion-to-Photon', 'etfr-dfr'], deepLink: foveation,
+  },
+  {
+    id: 'oled-black-smear', term: 'OLED ブラックスミア / 暗部リフト', aliases: 'Black Smear 黒浮き', category: 'optics', level: 'basic',
+    plainSummary: '暗い場面で顔を動かすと、黒い部分が尾を引いたように見えることがあります。',
+    definition: '一部の OLED で消灯状態からの応答が遅く、動く暗部の輪郭がにじむ現象。暗部リフトは最低輝度を引き上げる対策。',
+    whyItMatters: '持ち上げすぎると黒が灰色に見える。実機で同じ暗い場面を静止時と旋回時の両方で評価する。',
+    relatedIds: ['Micro-OLED', 'agx-aces-tonemap'], deepLink: color,
+  },
+  {
+    id: 'agx-aces-tonemap', term: 'AgX / ACES トーンマッピング', aliases: 'Tone Mapping HDR', category: 'graphics', level: 'field',
+    plainSummary: 'まぶしい光から暗い影までを、画面に収まる明るさと色に整えます。',
+    definition: '広い輝度範囲を表示向けに変換する処理。AgX と ACES 系の出力変換では高輝度での階調や彩度の変化が異なる。',
+    whyItMatters: '発光する UI の色や警告表示の区別が変わる。露出を固定し、明部の色と暗部の読みやすさを比べる。',
+    relatedIds: ['シェーダー', 'oled-black-smear'], deepLink: color,
+  },
+  {
+    id: 'xr-regression-ci', term: 'XR パフォーマンス回帰 CI', aliases: 'Continuous Integration 性能回帰', category: 'pipeline', level: 'field',
+    plainSummary: '変更を加えるたびに同じ場面を測り、以前より重くなっていないかを自動で調べます。',
+    definition: '継続的インテグレーションで XR の性能指標を基準ビルドと比較し、許容幅を超えた悪化を検出する仕組み。',
+    whyItMatters: '端末の発熱や表示周期の差でも結果が変わる。条件をそろえて再測定し、途中終了は性能判定と分けて扱う。',
+    relatedIds: ['ベンチマーク', 'android-tombstone', 'A/B 比較'], deepLink: { targetTab: 'studio', presetParams: { panel: 'xr-ci' } },
+  },
+]
+
+export const ACADEMY_GLOSSARY = [...GLOSSARY, ...TOOL_GLOSSARY]
+
 const normalize = (part: string) => part.normalize('NFKC').toLowerCase()
 
 /** ID または用語名(全角半角と大小は無視)が一致する語 */
 export function findGlossaryEntry(key: string) {
   const target = normalize(key).trim()
-  return GLOSSARY.find((entry) => entry.id === key) ?? GLOSSARY.find((entry) => normalize(entry.term) === target)
+  return ACADEMY_GLOSSARY.find((entry) => normalize(entry.id) === target || normalize(entry.term) === target)
 }
 
 /** 空白区切りの全語を含むものを返す。用語名や別名が一致するものを先に並べる */
-export function searchGlossary(query: string, category?: TrackId, level?: GlossaryLevel) {
+export function searchGlossary(query: string, category?: TrackId, level?: GlossaryLevel, entries: readonly GlossaryEntry[] = GLOSSARY) {
   const keywords = normalize(query).trim().split(/\s+/).filter(Boolean)
   const byName: GlossaryEntry[] = []
   const byText: GlossaryEntry[] = []
-  for (const entry of GLOSSARY) {
+  for (const entry of entries) {
     if ((category && entry.category !== category) || (level && entry.level !== level)) continue
-    const name = normalize(`${entry.term} ${entry.aliases ?? ''}`)
+    const name = normalize(`${entry.id} ${entry.term} ${entry.aliases ?? ''}`)
     const searchable = `${name} ${normalize(`${entry.definition} ${entry.plainSummary}`)}`
     if (!keywords.every((word) => searchable.includes(word))) continue
     ;(keywords.every((word) => name.includes(word)) ? byName : byText).push(entry)

@@ -1,4 +1,4 @@
-import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
+import { MODEL_AUDIT_CATEGORY, workspaceName } from '@/data/catalog'
 import { importScreenshot, sceneNames, snapshotTitle } from '@/core/snapshots'
 import { errorMessage, formatTimestamp } from '@/core/display'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -21,7 +21,7 @@ import { calculateReadiness } from '@/core/readiness'
 import { exportPortfolio } from './exportPortfolio'
 import { orderedShots, preflightArtifact } from '@/core/portfolioEvidence'
 import { benchmarkSourceLabels } from '@/core/benchmarks'
-import { copySampleArtifact, getSampleTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
+import { copySampleArtifact, getSampleTemplate, PORTFOLIO_TEMPLATES, type PortfolioTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
 import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
 import { CompareImages, FrameTimeEvidence } from './CaseEvidence'
 const profileFields = {
@@ -97,7 +97,7 @@ function Preview({ input }: { input: PortfolioInput }) {
 function Metrics({ item }: { item: PortfolioArtifact }) {
   const [name, set] = useState('')
   const keys = Array.from(
-    new Set([...Object.keys(item.beforeMetrics ?? {}), ...Object.keys(item.afterMetrics ?? {})]),
+    new Set([...(item.metricLabels ?? []), ...Object.keys(item.beforeMetrics ?? {}), ...Object.keys(item.afterMetrics ?? {})]),
   )
   return (
     <div className="stack pb-4">
@@ -129,7 +129,7 @@ function Metrics({ item }: { item: PortfolioArtifact }) {
                   afterMetrics = { ...item.afterMetrics }
                 delete beforeMetrics[k]
                 delete afterMetrics[k]
-                app().saveArtifact({ ...item, beforeMetrics, afterMetrics })
+                app().saveArtifact({ ...item, beforeMetrics, afterMetrics, metricLabels: item.metricLabels?.filter((label) => label !== k) })
               }}
             >
               <X />
@@ -159,11 +159,12 @@ function Metrics({ item }: { item: PortfolioArtifact }) {
     </div>
   )
 }
-function Editor({ item }: { item: PortfolioArtifact }) {
+function Editor({ item, problem }: { item: PortfolioArtifact; problem: React.Ref<HTMLTextAreaElement> }) {
   const savedSnapshots = useAppStore((s) => s.snapshots),
     savedBenchmarks = useAppStore((s) => s.benchmarks),
     saveArtifact = useAppStore((s) => s.saveArtifact)
   const sample = getSampleTemplate(item)
+  const template = PORTFOLIO_TEMPLATES.find(({ id }) => id === item.portfolioTemplateId)
   const { snapshots, benchmarks, sampleSnapshots } = resolvePortfolioAttachments(item, { snapshots: savedSnapshots, benchmarks: savedBenchmarks })
   const [removeImage, setRemoveImage] = useState<string>()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -197,7 +198,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
             {label}
             {k in star ||
             ['code', 'summary', 'designIntent', 'selfMadeScope', 'externalAssets'].includes(k) ? (
-              <textarea rows={k === 'code' ? 6 : 3} className="num" {...props} />
+              <textarea ref={k === 'starProblem' ? problem : undefined} rows={k === 'code' ? 6 : 3} className="num" {...props} />
             ) : (
               <input className="num" {...props} />
             )}
@@ -224,6 +225,26 @@ function Editor({ item }: { item: PortfolioArtifact }) {
         <summary>作品情報</summary>
         {fields(metadata)}
       </details>
+      {template && <details open>
+        <summary>タグと再現手順</summary>
+        <div className="stack py-3">
+          <label className="field">
+            技術タグ（カンマ区切り）
+            <input defaultValue={item.tags?.join(', ')} onChange={(e) =>
+              saveArtifact({ ...item, tags: e.target.value.split(/[,、，]/).map(tag => tag.trim()).filter(Boolean) })} />
+          </label>
+          <label className="field">
+            再現手順（1 行に 1 手順）
+            <textarea rows={5} defaultValue={item.reproduction?.join('\n')} onChange={(e) =>
+              saveArtifact({ ...item, reproduction: e.target.value.split('\n').map(step => step.trim()).filter(Boolean) })} />
+          </label>
+          {template.tools.map((link) => (
+            <button key={link.targetTab} className="link self-start" onClick={() => app().openDeepLink(link)}>
+              {workspaceName(link.targetTab)} を開く
+            </button>
+          ))}
+        </div>
+      </details>}
       {sample && !!item.reproduction?.length && <details open>
         <summary>サンプルの再現条件</summary>
         <div className="reading stack py-3">
@@ -253,7 +274,7 @@ function Editor({ item }: { item: PortfolioArtifact }) {
           STAR をブラッシュアップ
         </button>
       </details>
-      <details>
+      <details open={!!template}>
         <summary>Before / After</summary>
         <Metrics item={item} />
         <FrameTimeEvidence before={item.beforeMetrics} after={item.afterMetrics} />
@@ -335,6 +356,11 @@ function Editor({ item }: { item: PortfolioArtifact }) {
     </>
   )
 }
+export function artifactFromTemplate(template: PortfolioTemplate) {
+  const { id, title, metrics, tools: _tools, ...fields } = template
+  return artifact(title, { ...structuredClone(fields), portfolioTemplateId: id, metricLabels: [...metrics] })
+}
+
 export default function PortfolioView() {
   const s = useAppStore(
       useShallow((state) => ({
@@ -423,6 +449,20 @@ export default function PortfolioView() {
     s.moveArtifact(s.artifacts[i].id, delta)
     announce(s.artifacts[i].title + ' ' + (i + delta + 1) + ' 位')
   }
+  const focusDraft = useRef(false)
+  const problem = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (focusDraft.current) problem.current?.focus()
+    focusDraft.current = false
+  }, [item?.id])
+  function createWork(work: PortfolioArtifact) {
+    focusDraft.current = !!work.portfolioTemplateId
+    s.saveArtifact(work)
+    select(work.id)
+    show(false)
+    expand(false)
+    setMeta((m) => m + 1)
+  }
   const [meta, setMeta] = useState(0)
   return (
     <>
@@ -470,21 +510,22 @@ export default function PortfolioView() {
         <aside className="panel column w-[260px] shrink-0">
           <div className="spread px-3 py-2">
             <h2>マイ作品</h2>
-            <button
-              onClick={() => {
-                const a = artifact('新規作品', { category: typeof p?.category === 'string' ? p.category : 'XR' })
-                s.saveArtifact(a)
-                select(a.id)
-                show(false)
-                expand(false)
-                setMeta((m) => m + 1)
-              }}
-            >
+            <button onClick={() => createWork(artifact('新規作品', {
+              category: typeof p?.category === 'string' ? p.category : 'XR',
+            }))}>
               <Plus />
               新規追加
             </button>
           </div>
           <div className="scroll p-1">
+            <div role="group" aria-label="テンプレートから新規作成" className="border-y px-2 py-2">
+              <h3>テンプレートから新規作成</h3>
+              {PORTFOLIO_TEMPLATES.map((template) => (
+                <button key={template.id} className="list" onClick={() => createWork(artifactFromTemplate(template))}>
+                  {template.title}
+                </button>
+              ))}
+            </div>
             {s.artifacts.map((a, i) => (
               <div key={a.id} className="flex items-center gap-1">
                 <input
@@ -597,7 +638,7 @@ export default function PortfolioView() {
               })}
             </div>
           </details>
-          {item && <Editor key={item.id + meta} item={item} />}
+          {item && <Editor key={item.id + meta} item={item} problem={problem} />}
         </section>
         <section className={'panel column flex-1 ' + (!preview ? 'wide' : '')}>
           <Preview input={input} />
