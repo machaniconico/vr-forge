@@ -431,6 +431,15 @@ export async function exportGlbFile(defaultName: string, bytes: Uint8Array): Pro
   return download(defaultName, new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }))
 }
 
+export async function exportUnityPackage(defaultName: string, bytes: Uint8Array): Promise<string | null> {
+  if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    throw new Error('Unity Package の gzip ヘッダーが無効です')
+  }
+  const fileName = defaultName.replace(/\.unitypackage$/i, '') + '.unitypackage'
+  if (inTauri()) return invoke<string | null>('save_unity_package', { defaultName: fileName, data: Array.from(bytes) })
+  return download(fileName, new Blob([new Uint8Array(bytes)], { type: 'application/gzip' }))
+}
+
 export async function exportBinaryZip(name: string, files: readonly BinaryFile[]): Promise<string | null> {
   const data = new Uint8Array(zipBundle(files))
   return inTauri()

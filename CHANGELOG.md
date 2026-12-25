@@ -1,5 +1,10 @@
 # 変更履歴
 
+## [Unreleased]
+
+- **Phase 25** で Tool Studio →「VRChat・Unity 素材」の全 4 モードに「.unitypackage 保存」を追加しました。デスクトップ版では保存ダイアログ、Web 版ではダウンロードを利用できます。
+- テクスチャの用途別設定と Android 向け ASTC 6×6 設定を `.meta` に含め、UnityEditor を使うスクリプトを `Editor/` に配置します。素材のパスから GUID を生成するため、再出力しても参照を維持できます。
+
 ## [v0.3.0]
 
 - **Phase 24** で Tool Studio に「VRChat・Unity 素材」を追加しました。テクスチャ・アイコン、アバターギミック、ワールド・Unity 素材、3D プロップ GLB の 4 モードを利用できます（`Ctrl+K` で `studio:vrchat-assets`）。

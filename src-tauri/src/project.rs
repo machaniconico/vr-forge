@@ -1249,9 +1249,9 @@ pub(crate) async fn save_project_zip(
     save_binary_file(app, format!("{name}.zip"), data, "ZIP", "zip").await
 }
 
-fn validate_glb(default_name: &str, data: &[u8]) -> Result<String, String> {
+fn binary_stem<'a>(default_name: &'a str, extension: &str, label: &str) -> Result<&'a str, String> {
     let stem = match default_name.rsplit_once('.') {
-        Some((stem, ext)) if ext.eq_ignore_ascii_case("glb") => stem,
+        Some((stem, ext)) if ext.eq_ignore_ascii_case(extension) => stem,
         _ => default_name,
     };
     if stem.is_empty()
@@ -1260,8 +1260,31 @@ fn validate_glb(default_name: &str, data: &[u8]) -> Result<String, String> {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
     {
-        return Err("GLB ファイル名が無効です。".into());
+        return Err(format!("{label} ファイル名が無効です。"));
     }
+    Ok(stem)
+}
+
+fn validate_unity_package(default_name: &str, data: &[u8]) -> Result<String, String> {
+    let stem = binary_stem(default_name, "unitypackage", "Unity Package")?;
+    if !(18..=PROJECT_ZIP_LIMIT).contains(&data.len()) || !data.starts_with(b"\x1f\x8b") {
+        return Err("Unity Package のサイズまたはヘッダーが無効です。".into());
+    }
+    Ok(format!("{stem}.unitypackage"))
+}
+
+#[tauri::command]
+pub(crate) async fn save_unity_package(
+    app: AppHandle,
+    default_name: String,
+    data: Vec<u8>,
+) -> Result<Option<String>, String> {
+    let file_name = validate_unity_package(&default_name, &data)?;
+    save_binary_file(app, file_name, data, "Unity Package", "unitypackage").await
+}
+
+fn validate_glb(default_name: &str, data: &[u8]) -> Result<String, String> {
+    let stem = binary_stem(default_name, "glb", "GLB")?;
     if !(12..=PROJECT_ZIP_LIMIT).contains(&data.len())
         || &data[..4] != b"glTF"
         || u32::from_le_bytes(data[4..8].try_into().unwrap()) != 2
@@ -1319,6 +1342,45 @@ async fn save_binary_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unity_package_bounds_and_suffix() {
+        let mut data = vec![0; PROJECT_ZIP_LIMIT + 1];
+        data[..2].copy_from_slice(b"\x1f\x8b");
+        assert_eq!(
+            validate_unity_package("A_1-b", &data[..18]).unwrap(),
+            "A_1-b.unitypackage"
+        );
+        let stem = "a".repeat(64);
+        assert_eq!(
+            validate_unity_package(&format!("{stem}.UnityPackage"), &data[..PROJECT_ZIP_LIMIT])
+                .unwrap(),
+            format!("{stem}.unitypackage")
+        );
+        assert!(validate_unity_package("a", &data[..17]).is_err());
+        assert!(validate_unity_package("a", &data).is_err());
+        data[1] = 0;
+        assert!(validate_unity_package("a", &data[..18]).is_err());
+    }
+
+    #[test]
+    fn unity_package_rejects_invalid_names() {
+        let mut data = [0; 18];
+        data[..2].copy_from_slice(b"\x1f\x8b");
+        for name in [
+            "",
+            ".unitypackage",
+            "../Prop",
+            r"a\b",
+            "a b",
+            "小物",
+            "a.zip",
+            "a.unitypackage.unitypackage",
+            &"a".repeat(65),
+        ] {
+            assert!(validate_unity_package(name, &data).is_err(), "{name}");
+        }
+    }
 
     fn glb_bytes(len: usize) -> Vec<u8> {
         let mut data = vec![0; len];

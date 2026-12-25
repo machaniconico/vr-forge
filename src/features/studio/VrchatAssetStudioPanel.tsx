@@ -3,6 +3,7 @@ import { Copy, Download, Plus, Save, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { fail, toast } from '@/components/ui/common'
 import type { GeneratedFile } from '@/core/generators'
+import { buildUnityPackage, unityPackageStem, type UnityPackageEntry, type UnityTextureRole } from '@/core/unityPackage'
 import { safeName } from '@/core/safeName'
 import {
   VRCHAT_TEXTURE_PRESETS, encodeRgbaToPng, generateVrchatTexture, generateWorldPbrSet,
@@ -18,7 +19,7 @@ import {
 import {
   PROP_GLB_PRESETS, buildPropMesh, encodePropToGlb, generatePropUnitySetup, projectPropSvgPreview, type PropGlbInput,
 } from '@/core/vrchatPropGlb'
-import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, exportTextFile } from '@/lib/tauriBridge'
+import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, exportTextFile, exportUnityPackage } from '@/lib/tauriBridge'
 import { CodeHighlight } from './CodeHighlight'
 
 type Editor<T> = { input: T; change: (value: T) => void }
@@ -109,6 +110,32 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
 }
 
 const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }) => ({ relativePath: filename, content }))
+
+function packageAction(folder: string, stem: string, entries: () => UnityPackageEntry[]): Action {
+  return {
+    label: '.unitypackage 保存',
+    message: stem + '.unitypackage を保存しました',
+    run: () => {
+      const files = entries().map(entry => /_(SetupEditor|Import|PrefabSetup)\.cs$/.test(entry.relativePath)
+        ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
+        : entry)
+      const { bytes } = buildUnityPackage(files, { rootFolder: `Assets/VRForge/${folder}/${stem}` })
+      return exportUnityPackage(stem, bytes)
+    },
+  }
+}
+
+const textureRoles: Record<VrchatTextureInput['kind'], UnityTextureRole> = {
+  matcap: 'matcap', 'toon-ramp': 'toon-ramp', 'expression-icon': 'icon',
+  'emission-mask': 'linear-mask', 'world-pbr': 'albedo',
+}
+
+function pbrEntry(relativePath: string, content: Uint8Array): UnityPackageEntry {
+  const textureRole = relativePath.endsWith('_normal.png') ? 'normal'
+    : relativePath.endsWith('_roughness.png') ? 'linear-mask' : 'albedo'
+  return { relativePath, content, textureRole }
+}
+
 function Files({ files, actions }: { files: GeneratedFile[]; actions: Action[] }) {
   const [index, select] = useState(0)
   const file = files[index]
@@ -202,17 +229,20 @@ const png = (image: RgbaImage) => encodeRgbaToPng(image.width, image.height, ima
 export function Textures({ input, change }: Editor<VrchatTextureInput>) {
   const maps = useMemo(() => input.kind === 'world-pbr' ? generateWorldPbrSet(input) : null, [input])
   const stem = safeName(input.name || input.kind)
+  const pkgStem = unityPackageStem(input.name || input.kind, input.kind)
   const image = maps ? { ...maps.albedo, filename: stem + '_albedo.png' } : generateVrchatTexture(input)
   const actions: Action[] = [{
     label: maps ? 'Albedo PNG 保存' : 'PNG 保存', message: image.filename + ' を保存しました',
     run: () => exportPngFile(image.filename, pngToDataUrl(png(image))),
   }]
+  const entries = (name: string) => maps
+    ? Object.entries(maps).map(([key, map]) => pbrEntry(name + '_' + key + '.png', png(map)))
+    : [{ relativePath: name + '.png', content: png(image), textureRole: textureRoles[input.kind] }]
   if (maps) actions.push({
     label: 'PBR ZIP 保存', message: 'PNG 3 枚を ZIP に保存しました',
-    run: () => exportBinaryZip(stem, Object.entries(maps).map(([key, map]) => ({
-      relativePath: stem + '_' + key + '.png', content: png(map),
-    }))),
+    run: () => exportBinaryZip(stem, entries(stem)),
   })
+  actions.push(packageAction('Textures', pkgStem, () => entries(pkgStem)))
   return <Split controls={<>
     {preset(VRCHAT_TEXTURE_PRESETS, input, change, p => p.name ?? p.kind)}
     <label className="field">種類
@@ -248,6 +278,8 @@ function nextName(prefix: string, used: string[]) {
 export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
   const f = fields(input, change)
   const { items, physBones } = input
+  const stem = safeName(input.avatarName)
+  const pkgStem = unityPackageStem(input.avatarName)
   const report = evaluateAvatarGimmick(input)
   const over = report.status === 'over'
   const errors = over ? [...report.errors, '同期パラメータが 256 bit を超えています'] : report.errors
@@ -327,8 +359,9 @@ export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
     </ul>}
     <Files files={files} actions={[{
       label: 'ZIP 保存', message: '3 ファイルを ZIP に保存しました',
-      run: () => exportProjectZip(safeName(input.avatarName), textEntries(files)),
-    }]} />
+      run: () => exportProjectZip(stem, textEntries(files)),
+    }, packageAction('Avatars', pkgStem, () => textEntries(pkgStem === stem
+      ? files : generateAvatarGimmickBundle({ ...input, avatarName: pkgStem })))]} />
   </Split>
 }
 
@@ -339,7 +372,16 @@ const WorldMaps = memo(function WorldMaps(texture: Pbr) {
 
 export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
   const f = fields(input, change)
-  const { textFiles, textureInput } = previewWorldPackFiles(input)
+  const { stem, textFiles, textureInput } = previewWorldPackFiles(input)
+  const pkgStem = unityPackageStem(input.name)
+  const packageInput = pkgStem === safeName(input.name) && input.name.trim() ? input : { ...input, name: pkgStem }
+  const entries = (source: WorldPackInput) => {
+    const pack = generateWorldPackFiles(source)
+    return [
+      ...pack.binaryFiles.map(({ filename, bytes }) => pbrEntry(filename, bytes)),
+      ...textEntries(pack.textFiles),
+    ]
+  }
   const canSync = normalizeWorldPackInput({ ...input, synced: true }).synced
   return <Split controls={<>
     {preset(WORLD_PACK_PRESETS, input, change, p => p.name)}
@@ -355,14 +397,8 @@ export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
     <WorldMaps {...textureInput} />
     <Files files={textFiles} actions={[{
       label: 'フルパック ZIP 保存', message: 'PNG 3 枚とテキスト 4 ファイルを ZIP に保存しました',
-      run: () => {
-        const { stem, binaryFiles } = generateWorldPackFiles(input)
-        return exportBinaryZip(stem, [
-          ...binaryFiles.map(({ filename, bytes }) => ({ relativePath: filename, content: bytes })),
-          ...textEntries(textFiles),
-        ])
-      },
-    }]} />
+      run: () => exportBinaryZip(stem, entries(input)),
+    }, packageAction('Worlds', pkgStem, () => entries(packageInput))]} />
   </Split>
 }
 
@@ -399,7 +435,9 @@ function PropPreview({ input }: { input: PropGlbInput }) {
 export function PropEditor({ input, change }: Editor<PropGlbInput>) {
   const f = fields(input, change)
   const { stem, filename, glb, stats } = encodePropToGlb(input)
+  const pkgStem = unityPackageStem(input.name)
   const files = generatePropUnitySetup(input, filename)
+  const entries = () => [{ relativePath: filename, content: glb }, ...textEntries(files)]
   return <Split controls={<>
     {preset(PROP_GLB_PRESETS, input, change, p => p.name)}
     {f.select('target', 'ターゲット', ['vrchat-avatar', 'vrchat-world', 'unity-urp'],
@@ -422,7 +460,16 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
     <Files files={files} actions={[
       { label: 'GLB 保存', message: filename + ' を保存しました', run: () => exportGlbFile(filename, glb) },
       { label: 'フル ZIP 保存', message: 'GLB、Prefab 設定スクリプト、README を ZIP に保存しました',
-        run: () => exportBinaryZip(stem, [{ relativePath: filename, content: glb }, ...textEntries(files)]) },
+        run: () => exportBinaryZip(stem, entries()) },
+      packageAction('Props', pkgStem, () => {
+        if (pkgStem === safeName(input.name)) return entries()
+        const packageInput = { ...input, name: pkgStem }
+        const asset = encodePropToGlb(packageInput)
+        return [
+          { relativePath: asset.filename, content: asset.glb },
+          ...textEntries(generatePropUnitySetup(packageInput, asset.filename)),
+        ]
+      }),
     ]} />
   </Split>
 }

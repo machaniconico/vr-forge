@@ -54,6 +54,7 @@ pub fn run() {
             project::write_project_files,
             project::save_project_zip,
             project::save_glb_file,
+            project::save_unity_package,
             project::read_project_text_file,
             project::apply_project_patch,
             project::list_project_patch_backups,

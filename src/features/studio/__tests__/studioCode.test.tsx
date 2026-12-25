@@ -134,6 +134,7 @@ it('opens the tenth tab with the texture canvas and all four asset modes', () =>
   }
   expect(html).toContain('<canvas')
   expect(html).toContain('Arctic_Steel.png')
+  expect(buttonTag(html, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(buttonTag(html, 'PNG 保存')).toBeDefined()
 })
 
@@ -143,21 +144,24 @@ it('blocks invalid and over-budget avatar bundles before generation', () => {
   const valid = renderToStaticMarkup(<AvatarEditor input={spec} change={() => {}} />)
   expect(valid).toContain('9 / 256 bit')
   expect(valid).toContain('_SetupEditor.cs')
+  expect(buttonTag(valid, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(buttonTag(valid, 'ZIP 保存')).not.toContain('disabled')
   const over = Array.from({ length: 33 }, (_, i) => ({ ...item, id: String(i), paramName: 'P' + i }))
   for (const items of [[{ ...item, targetPath: '' }], over]) {
     const html = renderToStaticMarkup(<AvatarEditor input={{ ...spec, items }} change={() => {}} />)
     expect(html).toContain('role="alert"')
     expect(html).not.toContain('<pre')
-    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存']) expect(buttonTag(html, label)).toContain('disabled')
+    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存']) expect(buttonTag(html, label)).toContain('disabled')
   }
 })
 
 it('previews world maps, shader and scripts and the prop geometry and setup', () => {
   const world = renderToStaticMarkup(<WorldEditor input={WORLD_PACK_PRESETS[2]} change={() => {}} />)
+  expect(buttonTag(world, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(world.match(/<canvas/g)).toHaveLength(3)
   for (const name of ['_Stereo.shader', '_Gimmick.cs', '_Import.cs', 'README_World_Pack.md']) expect(world).toContain(name)
   const prop = renderToStaticMarkup(<PropEditor input={PROP_GLB_PRESETS[3]} change={() => {}} />)
+  expect(buttonTag(prop, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(prop).toContain('<polygon')
   expect(prop.match(/type="range"/g)).toHaveLength(2)
   for (const name of ['_PrefabSetup.cs', 'README_Prop.md', 'GLB 保存', 'Quest Rank']) expect(prop).toContain(name)
@@ -168,5 +172,6 @@ it('offers individual albedo and three-map ZIP exports for world PBR', () => {
   const html = renderToStaticMarkup(<Textures input={input} change={() => {}} />)
   expect(html.match(/<canvas/g)).toHaveLength(3)
   expect(buttonTag(html, 'Albedo PNG 保存')).toBeDefined()
+  expect(buttonTag(html, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(buttonTag(html, 'PBR ZIP 保存')).toBeDefined()
 })

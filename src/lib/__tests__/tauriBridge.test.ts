@@ -2,7 +2,7 @@ import { adbDumpRecentLogcat, adbListDeviceFiles, adbPullDeviceFile, adbPushDevi
   inspectApkArchive, adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportBinaryZip, exportGlbFile, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
+import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportBinaryZip, exportGlbFile, exportUnityPackage, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
   exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -235,4 +235,37 @@ it('downloads GLB views and ZIP blobs on Web, checking magic before download', a
   expect(model.type).toBe('model/gltf-binary')
   expect(new Uint8Array(await model.arrayBuffer())).toEqual(bytes)
   expect(unzipSync(new Uint8Array(await archive.arrayBuffer()))['test.glb']).toEqual(bytes)
+})
+
+it('normalizes Unity package names and passes exact bytes and dialog cancellation through Tauri', async () => {
+  vi.stubGlobal('window', {})
+  const bytes = new Uint8Array(18)
+  bytes.set([31, 139])
+  for (const invalid of [bytes.subarray(1), bytes.subarray(0, 17), new Uint8Array(18)]) {
+    await expect(exportUnityPackage('Prop', invalid)).rejects.toThrow()
+  }
+  expect(invoke).not.toHaveBeenCalled()
+  for (const result of [null, '/models/Prop.unitypackage']) {
+    vi.mocked(invoke).mockResolvedValueOnce(result)
+    await expect(exportUnityPackage('Prop.UnityPackage', bytes)).resolves.toBe(result)
+    expect(invoke).toHaveBeenLastCalledWith('save_unity_package', {
+      defaultName: 'Prop.unitypackage', data: Array.from(bytes),
+    })
+  }
+})
+
+it('downloads a Unity package as gzip on Web', async () => {
+  const link = { click: vi.fn(), remove: vi.fn(), download: '' }
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:test')
+  vi.stubGlobal('document', { createElement: () => link, body: { append: vi.fn() } })
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() })
+  vi.stubGlobal('setTimeout', vi.fn())
+  const bytes = new Uint8Array(20).subarray(2)
+  bytes.set([31, 139])
+  expect(await exportUnityPackage('World', bytes)).toBe('World.unitypackage')
+  expect(link.download).toBe('World.unitypackage')
+  expect(link.click).toHaveBeenCalledOnce()
+  const blob = createObjectURL.mock.calls[0][0]
+  expect(blob.type).toBe('application/gzip')
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes)
 })
