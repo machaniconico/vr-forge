@@ -1,3 +1,4 @@
+import { HmdPortingPanel } from './HmdPortingPanel'
 import { BottleneckWizardPanel } from './BottleneckWizardPanel'
 import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
 import { MrPlayspacePanel } from './MrPlayspacePanel'
@@ -309,6 +310,7 @@ export default function CalculatorsView() {
         ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
         ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
         ids[index] === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
+        ids[index] === 'hmd-porting' ? <HmdPortingPanel /> :
         ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
