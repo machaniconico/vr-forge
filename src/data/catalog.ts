@@ -24,6 +24,7 @@ export const CALCULATOR_PANELS = [
   { id: 'spatial-ui', name: '空間 UI 可読性', commandLabel: '空間 UI 可読性（VAC）', keywords: '輻輳調節矛盾 快適性 フォント' },
   { id: 'netcode-budget', name: 'ネットコード帯域', keywords: 'マルチプレイヤー VR 同期遅延 MTU RTT Opus' },
   { id: 'mr-playspace', name: 'MR プレイエリア', commandLabel: 'MR パススルー・プレイエリア設計', keywords: 'MR 複合現実 パススルー Guardian Depth 空間アンカー プレイエリア' },
+  { id: 'foveated-rendering', name: 'フォービエーション', commandLabel: 'アイトラッキング・フォービエーション設計', keywords: 'FFR DFR ETFR VRS フォービエイテッド アイトラッキング 視線追跡' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

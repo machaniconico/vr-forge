@@ -1,3 +1,4 @@
+import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
 import { MrPlayspacePanel } from './MrPlayspacePanel'
 import { NetcodeBudgetPanel, netcodeFields } from './NetcodeBudgetPanel'
 import { SpatialUiChecker, spatialFields } from './SpatialUiChecker'
@@ -305,6 +306,7 @@ export default function CalculatorsView() {
       {ids[index] === 'store-preflight' ? <PreflightAuditPanel /> :
         ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
         ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
+        ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
         ids[index] === 'spatial-ui' ?
         <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
         ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?

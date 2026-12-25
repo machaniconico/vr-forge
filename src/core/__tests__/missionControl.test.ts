@@ -58,7 +58,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(10)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(11)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -261,6 +261,21 @@ describe('deep link rendering', () => {
     expect(html).toContain('デスクトップ版')
     expect(html).toContain('type="checkbox"')
     expect(html).toContain('Markdown を保存')
+  })
+
+  it.each(['foveated-rendering', 'DFR ETFR VRS', 'アイトラッキング 視線追跡'])('opens the foveation lab via %s', query => {
+    const command = filterCommands(buildCommands({ native: false, oscListening: false }), query)[0]
+    expect(command).toMatchObject({
+      id: 'calculator:foveated-rendering', group: COMMAND_GROUPS.calculator,
+      run: { type: 'link', link: { targetTab: 'calculators', presetParams: { panel: 'foveated-rendering' } } },
+    })
+    if (command.run.type !== 'link') throw new Error('リンクが必要です')
+    const html = render(command.run.link, CalculatorsView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>フォービエーション</)
+    expect(html).toContain('シェーディング削減率')
+    expect(html).toContain('aria-label="片眼 FOV')
+    expect(html).toContain('OVRManager.fixedFoveatedRenderingLevel')
+    expect(html).not.toContain('Eye-to-Photon 遅延')
   })
 
   it.each(['netcode-budget', 'ネットコード帯域', '同期遅延 MTU'])('opens the netcode simulator via %s', query => {
