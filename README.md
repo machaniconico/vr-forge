@@ -31,9 +31,16 @@ Dashboard のランチャーから6つのワークスペースへ移動できま
 ## Phase 14〜17 の追加機能
 
 - **Phase 14 | Calculators → MR プレイエリア** では部屋寸法・家具占有率・身長・パススルー設定・室内照度から Guardian 安全距離・残りアプリ GPU 予算・MR UI コントラスト比を算出し、2D 俯瞰図と Unity / Unreal / Godot / WebXR の MR セットアップコードを出力できます。
-- **Phase 15 | Tool Studio → ハンドトラッキング** では OpenXR `XR_EXT_hand_tracking` 26 関節の骨格 SVG ビューア上でピンチ距離・5 指カール・掌向き・トラッキング雑音・ヒステリシス（Enter/Exit）を検証し、4 エンジン向けジェスチャー判定コードを出力できます。
+- **Phase 15 | Tool Studio → ハンドトラッキング** では OpenXR `XR_EXT_hand_tracking` 26 関節の骨格 SVG ビューア上でピンチ距離・5 指カール・掌向き・ノイズ振幅・ヒステリシス（Enter/Exit）を検証し、4 エンジン向けジェスチャー判定コードを出力できます。
 - **Phase 16 | 3D Lab → テクスチャ圧縮・VRAM** では ASTC（4×4/6×6/8×8）・BC7・BC1・ETC2・RGBA8/16F のブロック切り上げ VRAM と帯域を Quest 2 / Quest 3 / PCVR 予算で比較し、画像劣化プレビューと `toktx` / `astcenc` / `basisu` / Unity `AssetPostprocessor` スクリプトを生成できます。
-- **Phase 17 | Devices → クラッシュ解析** では Logcat（`-v time` / `threadtime` / UTF-16LE BOM 対応）から Native シグナル・Java/Kotlin 例外・ANR・OOM・OpenXR エラー・GPU Watchdog を分類し、シリアル・パス・メール・IP を匿名化した Markdown 再現レポートを出力できます。Logcat タブから 1 クリックでログを送り込めるほか、Web 版でもサンプルや外部ログで試せます。
+- **Phase 17 | Devices → クラッシュ解析** では Logcat（`-v time` / `threadtime` / UTF-16LE BOM 対応）から Native シグナル・Java/Kotlin 例外・ANR・OOM・OpenXR エラー・GPU Watchdog を分類し、シリアル・パス・メール・IP を匿名化した Markdown 再現レポートを出力できます。Desktop 版では接続中の実機から直近 500 行を 1 クリック取得でき、Web 版でもサンプルや外部ログで試せます。
+
+## Phase 18〜20 ＆ v0.2.0 の追加機能
+
+- **Phase 18 | Calculators → フォービエーション** では固定フォービエーション（FFR）と視線追跡フォービエーション（ETFR）のシェーディング削減率・推定 GPU 時間短縮・サッカード追従遅延リスクを 2D 視野リング図で比較し、Unity / Unreal / Godot 4 / OpenXR C++ 設定を出力できます。
+- **Phase 19 | 3D Lab → VR カラー・OLED** では Fast-LCD / Mini-LED / Micro-OLED の黒レベル・コントラスト・Black Smear 対策暗部リフトと None / Reinhard / ACES Filmic / AgX トーンマッパーを Canvas リアルタイム比較およびトーンカーブ SVG で評価できます。
+- **Phase 20 | Tool Studio → XR 回帰 CI** では目標 FPS・GPU/APK/VRAM 予算・ABI 条件から、GitHub Actions ワークフロー（`.github/workflows/xr-preflight-ci.yml`）・ゼロ依存 Python 検証スクリプト（`scripts/check_xr_budget.py`）・設定 JSON を一括生成して ZIP 保存できます。
+- **エンジン監査拡充 ＆ ビルド最適化（v0.2.0）**: Unity（IL2CPP / ARM64 / Linear）・Unreal（Instanced Stereo / MobileHDR / Passthrough）・Godot（Foveation / VRS / VSync）のローカル監査＆安全パッチを拡充し、Vite 8 チャンク分割で初期エントリを 140 kB 台へ軽量化しました。Windows ポータブル EXE は `pnpm build:win`（`scripts/build-win.sh`）で 1 コマンド生成できます。
 
 ### ネットコードの試算条件
 
