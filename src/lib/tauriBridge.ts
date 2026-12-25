@@ -1,3 +1,4 @@
+import type { DeployAssetFile, UnityDeployPlanItem } from '../core/unityDirectDeploy'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { strToU8, zipSync } from 'fflate'
@@ -411,6 +412,18 @@ export const inspectOpenXrDiagnostics = async (): Promise<OpenXrDiagnostics> => 
   : { active: await inspectOpenXrRuntime(), candidates: [], layers: [], advice: [] }
 
 export interface PatchApplyResult { backupId: string; appliedFiles: string[]; createdFiles: string[] }
+function unityDeployArgs(rootPath: string, files: readonly DeployAssetFile[]) {
+  return { rootPath, files: files.map(({ relativePath, bytes }) => ({ relativePath, bytes: Array.from(bytes) })) }
+}
+export const previewUnityDeploy = (rootPath: string, files: readonly DeployAssetFile[]) =>
+  desktopInvoke<UnityDeployPlanItem[]>('preview_unity_deploy', unityDeployArgs(rootPath, files))
+export const deployUnityAssets = (rootPath: string, files: readonly DeployAssetFile[]) =>
+  desktopInvoke<PatchApplyResult>('deploy_unity_assets', unityDeployArgs(rootPath, files))
+export const listUnityDeployBackups = (rootPath: string) =>
+  desktopInvoke<string[]>('list_unity_deploy_backups', { rootPath })
+export const rollbackUnityDeploy = (rootPath: string, backupId: string) =>
+  desktopInvoke<string[]>('rollback_unity_deploy', { rootPath, backupId })
+
 export const readProjectTextFile = (rootPath: string, relativePath: string) =>
   desktopInvoke<string | null>('read_project_text_file', { rootPath, relativePath })
 export const applyProjectPatch = (rootPath: string, files: readonly ExportFile[], expected?: readonly (string | null)[]) =>

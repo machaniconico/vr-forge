@@ -1,5 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Box, Copy, Download, Radio, Plus, Save, Trash2 } from 'lucide-react'
+import { buildUnityDeployFiles, EDITOR_SCRIPT_RE, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
+import {
+  deployUnityAssets, getPlatformCapabilities, listUnityDeployBackups, pickProjectDirectory, previewUnityDeploy, rollbackUnityDeploy,
+} from '@/lib/tauriBridge'
+import { Fragment, createContext, useContext, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FolderOpen, Undo2, Box, Copy, Download, Radio, Plus, Save, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
 import { useAppStore, type LabPreviewInput } from '@/store/useAppStore'
@@ -96,8 +100,150 @@ function Split({ controls, children }: { controls: ReactNode; children: ReactNod
   </div>
 }
 
-type Action = { label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
+type BuildFiles = () => DeployAssetFile[]
+const DeployContext = createContext<((build: BuildFiles) => void) | null>(null)
+const deployLabels = { create: '新規', overwrite: '上書き', unchanged: '変更なし' }
+type Preview = { files: DeployAssetFile[]; plan: UnityDeployPlanItem[] }
+
+function UnityTarget({ children }: { children: ReactNode }) {
+  const desktop = getPlatformCapabilities().directProjectExport
+  const [root, setRoot] = useState('')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [backupId, setBackupId] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const heading = useRef<HTMLHeadingElement>(null)
+  const trigger = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (preview) heading.current?.focus()
+    else trigger.current?.focus()
+  }, [preview])
+
+  function target(path: string) {
+    if (path !== root) {
+      setRoot(path)
+      setBackupId('')
+      setNotice('')
+    }
+    setError('')
+  }
+
+  async function run(label: string, task: () => Promise<void>, refreshAfter = false) {
+    if (busy) return
+    setBusy(label)
+    setError('')
+    try {
+      await task()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (refreshAfter) await refreshBackups(root)
+      setBusy('')
+    }
+  }
+
+  async function refreshBackups(path: string) {
+    try {
+      const ids = await listUnityDeployBackups(path)
+      setBackupId(ids[0] ?? '')
+    } catch (err) {
+      setError(previous => [previous, 'バックアップ一覧を取得できませんでした。' + String(err)].filter(Boolean).join(' '))
+    }
+  }
+
+  async function pick() {
+    const path = await pickProjectDirectory(false)
+    if (path) {
+      target(path)
+      await refreshBackups(path)
+    }
+    return path
+  }
+
+  function review(build: BuildFiles) {
+    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    void run('配置先を確認中…', async () => {
+      const path = root || await pick()
+      if (!path) return
+      const files = build()
+      const plan = await previewUnityDeploy(path, files)
+      setPreview({ files, plan })
+    })
+  }
+
+  function confirm() {
+    if (!preview) return
+    void run('バックアップと配置を実行中…', async () => {
+      try {
+        const result = await deployUnityAssets(root, preview.files)
+        setBackupId(result.backupId)
+        setNotice(result.appliedFiles.length + ' 件を配置しました。')
+      } finally {
+        setPreview(null)
+      }
+    }, true)
+  }
+
+  function rollback() {
+    if (!backupId) return
+    void run('復元中…', async () => {
+      const restored = await rollbackUnityDeploy(root, backupId)
+      setNotice(restored.length + ' 件を配置前の状態に戻しました。')
+      setBackupId('')
+    }, true)
+  }
+
+  const changes = preview?.plan.filter(item => item.status !== 'unchanged').length
+  return <div className="column flex-1 gap-3">
+    {desktop ? <div className="row flex-wrap text-sm" aria-label="Unity プロジェクト" role="group">
+      <button disabled={!!busy || !!preview} onClick={() => void run('選択中…', async () => { await pick() })}>
+        <FolderOpen />{root ? '配置先を変更' : 'Unity プロジェクトを選択'}
+      </button>
+      {root && <>
+        <span className="num min-w-0 flex-1 basis-48 break-all" dir="auto">{root}</span>
+        <button disabled={!!busy || !!preview} onClick={() => target('')}>クリア</button>
+      </>}
+      <span role="status">{busy || (!preview && notice)}</span>
+      {backupId && !preview && <>
+        <span className="num min-w-0 break-all text-xs">{backupId}</span>
+        <button disabled={!!busy} onClick={rollback}><Undo2 />直前の配置をロールバック</button>
+      </>}
+    </div> : <p className="text-xs text-muted-foreground">Unity プロジェクトへの直接配置はデスクトップ版で利用できます。</p>}
+    {error && <p role="alert" className="text-warning break-all">{error}</p>}
+    {preview && <section className="panel column flex-1 gap-3 pad" aria-labelledby="unity-review"
+      onKeyDown={e => { if (e.key === 'Escape' && !busy) setPreview(null) }}>
+      <h2 id="unity-review" ref={heading} tabIndex={-1}>Unity への配置内容を確認</h2>
+      <div className="row flex-wrap tabular-nums">
+        {Object.entries(deployLabels).map(([status, label]) =>
+          <span key={status}>{label} {preview.plan.filter(item => item.status === status).length} 件</span>)}
+      </div>
+      <ul className="scroll text-sm" tabIndex={0} aria-label="配置ファイル">
+        {preview.plan.map(item => <li className="row py-1" key={item.relativePath}>
+          <span className={'w-20 shrink-0 ' + (item.status === 'overwrite' ? 'text-warning' : '')}>{deployLabels[item.status]}</span>
+          <span className="num min-w-0 flex-1 break-all">{item.relativePath}</span>
+          <span className="text-muted-foreground tabular-nums">{item.nextBytes.toLocaleString('ja-JP')} B</span>
+        </li>)}
+      </ul>
+      <div className="spread flex-wrap">
+        <p className="text-sm text-muted-foreground">{changes ? '上書きするファイルは配置前にバックアップします。' : 'すべて配置済みです。'}</p>
+        <div className="row">
+          <button disabled={!!busy} onClick={() => setPreview(null)}>{changes ? 'キャンセル' : '閉じる'}</button>
+          <button className="primary" disabled={!!busy || !changes} onClick={confirm}>配置を実行</button>
+        </div>
+      </div>
+    </section>}
+    <DeployContext.Provider value={desktop ? review : null}>
+      <div className="column flex-1 gap-3" style={preview ? { display: 'none' } : undefined} inert={!!busy}>
+        {children}
+      </div>
+    </DeployContext.Provider>
+  </div>
+}
+
+type Action = { buildDeploy?: BuildFiles; label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
 function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean }) {
+  const review = useContext(DeployContext)
   const [busy, setBusy] = useState('')
   async function perform(action: Action) {
     if (busy || disabled) return
@@ -111,30 +257,40 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
     }
   }
   return <div className="row flex-wrap" aria-busy={!!busy}>
-    {actions.map(action => <button key={action.label} className={action.primary ? 'primary' : undefined}
-      disabled={!!busy || disabled} onClick={() => void perform(action)}>
-      {action.icon ?? (action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />)}
-      {busy === action.label ? '処理中' : action.label}
-    </button>)}
+    {actions.map(action => {
+      const build = action.buildDeploy
+      return <Fragment key={action.label}>
+        <button className={action.primary ? 'primary' : undefined}
+          disabled={!!busy || disabled} onClick={() => void perform(action)}>
+          {action.icon ?? (action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />)}
+          {busy === action.label ? '処理中' : action.label}
+        </button>
+        {review && build && <button disabled={!!busy || disabled} onClick={() => review(build)}>
+          <FolderOpen />Unity へ直接配置
+        </button>}
+      </Fragment>
+    })}
   </div>
 }
 
 const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }) => ({ relativePath: filename, content }))
 
 function unityEntry(entry: UnityPackageEntry): UnityPackageEntry {
-  return /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor)\.cs$/.test(entry.relativePath)
+  return EDITOR_SCRIPT_RE.test(entry.relativePath)
     ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
     : entry
 }
 
 function packageAction(folder: string, stem: string, entries: () => UnityPackageEntry[]): Action {
+  const rootFolder = `Assets/VRForge/${folder}/${stem}`
   return {
+    buildDeploy: () => buildUnityDeployFiles(entries(), rootFolder),
     label: '.unitypackage 保存',
     primary: true,
     message: stem + '.unitypackage を保存しました',
     run: () => {
       const files = entries().map(unityEntry)
-      const { bytes } = buildUnityPackage(files, { rootFolder: `Assets/VRForge/${folder}/${stem}` })
+      const { bytes } = buildUnityPackage(files, { rootFolder })
       return exportUnityPackage(stem, bytes)
     },
   }
@@ -781,7 +937,7 @@ export function VrchatAssetStudioPanel() {
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
-  return <div className="column flex-1 gap-3">
+  return <UnityTarget>
     <div className="row flex-wrap" role="group" aria-label="素材の種類">
       {modes.map((label, i) => <button key={label} aria-pressed={mode === i} className={mode === i ? 'primary' : ''}
         onClick={() => select(i)}>{label}</button>)}
@@ -792,5 +948,5 @@ export function VrchatAssetStudioPanel() {
     {mode === 3 && <PropEditor input={prop} change={setProp} />}
     {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}
     {mode === 5 && <AtlasEditor input={atlas} change={setAtlas} />}
-  </div>
+  </UnityTarget>
 }

@@ -34,6 +34,7 @@ const IGNORED: &[&str] = &[
 #[derive(Default)]
 pub(crate) struct ProjectSelection {
     export: Mutex<Option<Directory>>,
+    unity_preview: Arc<Mutex<Option<(PathBuf, String)>>>,
     audit: Arc<Mutex<Option<Directory>>>,
 }
 
@@ -267,22 +268,26 @@ fn open_project_entry(path: &Path) -> io::Result<fs::File> {
 }
 
 fn read_config(path: &Path, before: &fs::Metadata) -> io::Result<String> {
-    if !before.is_file() || before.len() > CONFIG_LIMIT {
-        return Err(io::Error::other("Unsupported or oversized config"));
+    String::from_utf8(read_bytes(path, before, CONFIG_LIMIT)?).map_err(io::Error::other)
+}
+
+fn read_bytes(path: &Path, before: &fs::Metadata, limit: u64) -> io::Result<Vec<u8>> {
+    if !before.is_file() || crate::storage::is_link(before) || before.len() > limit {
+        return Err(io::Error::other("Unsupported or oversized file"));
     }
     let file = open_project_entry(path)?;
     let opened = file.metadata()?;
     if !opened.is_file() || crate::storage::is_link(&opened) {
-        return Err(io::Error::other("Unsafe project config"));
+        return Err(io::Error::other("Unsafe project file"));
     }
     #[cfg(target_os = "linux")]
     if !same_inode(before, &opened) {
-        return Err(io::Error::other("Project config changed while opening"));
+        return Err(io::Error::other("Project file changed while opening"));
     }
-    let mut content = String::new();
-    file.take(CONFIG_LIMIT + 1).read_to_string(&mut content)?;
-    if content.len() as u64 > CONFIG_LIMIT {
-        return Err(io::Error::other("Oversized config"));
+    let mut content = Vec::new();
+    file.take(limit + 1).read_to_end(&mut content)?;
+    if content.len() as u64 > limit {
+        return Err(io::Error::other("Oversized file"));
     }
     Ok(content)
 }
@@ -875,20 +880,24 @@ impl Directory {
     }
 
     fn text(&self, path: &Path) -> io::Result<Option<String>> {
+        self.bytes(path, CONFIG_LIMIT)?
+            .map(|bytes| {
+                if bytes.contains(&0) {
+                    return Err(io::Error::other("Binary project file"));
+                }
+                String::from_utf8(bytes).map_err(io::Error::other)
+            })
+            .transpose()
+    }
+
+    fn bytes(&self, path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
         self.check_location()?;
         let read = || {
             let dir = self.parent_for(path, false)?;
             let file = dir.access_path().join(path.file_name().unwrap());
-            let meta = fs::symlink_metadata(&file)?;
-            if crate::storage::is_link(&meta) {
-                return Err(io::Error::other("Unsafe config link"));
-            }
-            let text = read_config(&file, &meta)?;
-            if text.contains('\0') {
-                return Err(io::Error::other("Binary project file"));
-            }
+            let bytes = read_bytes(&file, &fs::symlink_metadata(&file)?, limit)?;
             dir.check_location()?;
-            Ok(text)
+            Ok::<_, io::Error>(bytes)
         };
         match read() {
             Ok(text) => Ok(Some(text)),
@@ -904,6 +913,8 @@ struct BackupEntry {
     relative_path: String,
     original_hash: Option<String>,
     applied_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meta_guid: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -914,9 +925,9 @@ pub(crate) struct PatchApplyResult {
     created_files: Vec<String>,
 }
 
-fn digest(text: &str) -> String {
+fn digest(text: impl AsRef<[u8]>) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes())
+    Sha256::digest(text)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
@@ -924,8 +935,8 @@ fn digest(text: &str) -> String {
 
 struct Change {
     path: PathBuf,
-    before: Option<String>,
-    after: Option<String>,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
 }
 
 impl Change {
@@ -940,7 +951,7 @@ impl Change {
         let mut temp = None;
         if let Some(content) = value {
             let mut file = tempfile::NamedTempFile::new_in(dir.access_path())?;
-            file.write_all(content.as_bytes())?;
+            file.write_all(content)?;
             if expected.is_some() {
                 let meta = fs::symlink_metadata(&target)?;
                 if !meta.is_file()
@@ -954,9 +965,9 @@ impl Change {
             file.as_file().sync_all()?;
             temp = Some(file);
         }
-        if root.text(&self.path)? != *expected {
+        if root.bytes(&self.path, expected.as_ref().map_or(0, |v| v.len() as u64))? != *expected {
             return Err(io::Error::other(
-                "設定ファイルが変更されました。再スキャンしてください。",
+                "ファイルが変更されました。再確認してください。",
             ));
         }
         dir.check_location()?;
@@ -973,13 +984,36 @@ impl Change {
     }
 }
 
-fn commit_changes(root: &Directory, changes: &[Change], id: &str) -> io::Result<()> {
+fn mark_rolled_back(backup: &Directory, marker: &str) -> io::Result<()> {
+    Change {
+        path: PathBuf::from(marker),
+        before: None,
+        after: Some(Vec::new()),
+    }
+    .write(backup, false)
+}
+
+fn commit_changes(
+    root: &Directory,
+    changes: &[Change],
+    id: &str,
+    unity_backup: Option<&Directory>,
+) -> io::Result<()> {
     for (index, change) in changes.iter().enumerate() {
         if let Err(err) = change.write(root, false) {
             let mut failed = Vec::new();
             for previous in changes[..index].iter().rev() {
                 if previous.write(root, true).is_err() {
                     failed.push(&previous.path);
+                }
+            }
+            if failed.is_empty() {
+                if let Some(backup) = unity_backup {
+                    mark_rolled_back(backup, UNITY_ROLLED_BACK).map_err(|marker_err| {
+                        io::Error::other(format!(
+                            "{err} (backup: {id}, rollback marker: {marker_err})"
+                        ))
+                    })?;
                 }
             }
             return Err(io::Error::other(format!(
@@ -1001,11 +1035,7 @@ fn apply(
     {
         return Err(io::Error::other("Invalid patch size"));
     }
-    let mut entries = Vec::new();
-    let mut copies = Vec::new();
-    let mut changes = Vec::<Change>::new();
-    let mut created_files = Vec::new();
-    let mut applied_files = Vec::new();
+    let mut changes = Vec::new();
     let mut paths = HashSet::<PathBuf>::new();
     for (i, file) in files.into_iter().enumerate() {
         let path = patch_write_path(&file.relative_path)?;
@@ -1025,44 +1055,87 @@ fn apply(
                 "プレビュー後に変更されました。再スキャンしてください。",
             ));
         }
-        entries.push(BackupEntry {
-            relative_path: file.relative_path.clone(),
-            original_hash: before.as_deref().map(digest),
-            applied_hash: digest(&file.content),
-        });
-        if let Some(content) = &before {
-            copies.push(ExportFile {
-                relative_path: format!("original/{i}"),
-                content: content.clone(),
-            });
-        } else {
-            created_files.push(file.relative_path.clone());
-        }
-        applied_files.push(file.relative_path);
         changes.push(Change {
             path,
-            before,
-            after: Some(file.content),
+            before: before.map(String::into_bytes),
+            after: Some(file.content.into_bytes()),
         });
     }
-    let manifest = serde_json::to_string(&entries)?;
+    backup_and_apply(root, &changes, "")
+}
+
+fn unity_meta_guid(bytes: &[u8]) -> Option<&str> {
+    let mut fields = std::str::from_utf8(bytes)
+        .ok()?
+        .lines()
+        .filter_map(|line| line.strip_prefix("guid:"));
+    let guid = fields.next()?.strip_prefix(' ')?;
+    (fields.next().is_none() && guid.len() == 32 && guid.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(guid)
+}
+
+fn change_manifest(changes: &[Change]) -> io::Result<String> {
+    let entries: Vec<_> = changes
+        .iter()
+        .map(|change| {
+            let applied = change.after.as_deref().expect("deployment has content");
+            let relative_path = change.path.to_string_lossy().replace('\\', "/");
+            BackupEntry {
+                meta_guid: if relative_path.ends_with(".meta") {
+                    unity_meta_guid(applied).map(str::to_owned)
+                } else {
+                    None
+                },
+                relative_path,
+                original_hash: change.before.as_deref().map(digest),
+                applied_hash: digest(applied),
+            }
+        })
+        .collect();
+    Ok(serde_json::to_string(&entries)?)
+}
+
+fn backup_and_apply(
+    root: &Directory,
+    changes: &[Change],
+    prefix: &str,
+) -> io::Result<PatchApplyResult> {
+    let manifest = change_manifest(changes)?;
+    let mut created_files = Vec::new();
+    let mut applied_files = Vec::new();
     let backups = root.child(BACKUPS.as_ref(), true)?;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_nanos();
-    let backup_id = format!("{nonce}-{}", digest(&manifest));
+    let backup_id = format!("{prefix}{nonce}-{}", digest(&manifest));
     backups.check_location()?;
     fs::create_dir(backups.access_path().join(&backup_id))?;
     let backup = backups.child(backup_id.as_ref(), false)?;
+    for (i, change) in changes.iter().enumerate() {
+        let name = change.path.to_string_lossy().replace('\\', "/");
+        if let Some(bytes) = &change.before {
+            let originals = backup.child("original".as_ref(), true)?;
+            let mut file = tempfile::NamedTempFile::new_in(originals.access_path())?;
+            file.write_all(bytes)?;
+            file.as_file().sync_all()?;
+            originals.check_location()?;
+            file.persist_noclobber(originals.access_path().join(i.to_string()))?;
+        } else {
+            created_files.push(name.clone());
+        }
+        applied_files.push(name);
+    }
     // Publish the manifest last, after all originals are synced and persisted.
-    copies.push(ExportFile {
-        relative_path: "manifest.json".into(),
-        content: manifest,
-    });
-    write_files(&backup, copies).map_err(io::Error::other)?;
+    Change {
+        path: "manifest.json".into(),
+        before: None,
+        after: Some(manifest.into_bytes()),
+    }
+    .write(&backup, false)?;
     backup.check_location()?;
-    commit_changes(root, &changes, &backup_id)?;
+    let unity_backup = (prefix == UNITY_PREFIX).then_some(&backup);
+    commit_changes(root, changes, &backup_id, unity_backup)?;
     Ok(PatchApplyResult {
         backup_id,
         applied_files,
@@ -1083,6 +1156,15 @@ fn backup_id_parts(id: &str) -> Option<(u128, &str)> {
 }
 
 fn list_backups(root: &Directory) -> io::Result<Vec<String>> {
+    pending_backups(root, "", ROLLED_BACK)
+}
+
+fn list_unity_backups(root: &Directory) -> io::Result<Vec<String>> {
+    unity_root(root)?;
+    pending_backups(root, UNITY_PREFIX, UNITY_ROLLED_BACK)
+}
+
+fn pending_backups(root: &Directory, prefix: &str, marker: &str) -> io::Result<Vec<String>> {
     root.check_location()?;
     let backups = match root.child(BACKUPS.as_ref(), false) {
         Ok(dir) => dir,
@@ -1095,7 +1177,7 @@ fn list_backups(root: &Directory) -> io::Result<Vec<String>> {
         let Ok(id) = entry.file_name().into_string() else {
             continue;
         };
-        let Some((timestamp, _)) = backup_id_parts(&id) else {
+        let Some((timestamp, _)) = id.strip_prefix(prefix).and_then(backup_id_parts) else {
             continue;
         };
         let meta = fs::symlink_metadata(entry.path())?;
@@ -1103,7 +1185,7 @@ fn list_backups(root: &Directory) -> io::Result<Vec<String>> {
             continue;
         }
         let backup = backups.child(id.as_ref(), false)?;
-        if backup.text(Path::new(ROLLED_BACK))?.is_none()
+        if backup.text(Path::new(marker))?.is_none()
             && backup.text(Path::new("manifest.json"))?.is_some()
         {
             ids.push((timestamp, id));
@@ -1114,13 +1196,213 @@ fn list_backups(root: &Directory) -> io::Result<Vec<String>> {
     Ok(ids.into_iter().map(|(_, id)| id).collect())
 }
 
+const UNITY_ROLLED_BACK: &str = ".rolled-back";
+const UNITY_PREFIX: &str = "unity-deploy-";
+const UNITY_LIMIT: u64 = 64 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeployAssetFile {
+    relative_path: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UnityDeployPlanItem {
+    relative_path: String,
+    status: String,
+    existing_bytes: Option<usize>,
+    next_bytes: usize,
+}
+
+fn unity_root(root: &Directory) -> io::Result<()> {
+    root.check_location()?;
+    for name in ["Assets", "ProjectSettings"] {
+        root.child(name.as_ref(), false).map_err(|_| {
+            io::Error::other(
+                "Assets と ProjectSettings がある Unity プロジェクトを選択してください。",
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn unity_path(name: &str, seen: &mut HashSet<PathBuf>) -> io::Result<PathBuf> {
+    let path = patch_path(name)?;
+    let key = PathBuf::from(name.to_lowercase());
+    if !name.starts_with("Assets/VRForge/")
+        || name.contains('\\')
+        || name.contains("..")
+        || !matches!(
+            key.extension().and_then(|s| s.to_str()),
+            Some("png" | "glb" | "cs" | "shader" | "json" | "md" | "txt" | "meta")
+        )
+        || seen
+            .iter()
+            .any(|other| key.starts_with(other) || other.starts_with(&key))
+    {
+        return Err(io::Error::other(format!(
+            "配置先が無効または重複しています: {name}"
+        )));
+    }
+    seen.insert(key);
+    Ok(path)
+}
+
+fn unity_bytes(dir: &Directory, path: &Path, remaining: &mut u64) -> io::Result<Option<Vec<u8>>> {
+    let value = dir.bytes(path, *remaining)?;
+    *remaining -= value.as_ref().map_or(0, |v| v.len() as u64);
+    Ok(value)
+}
+
+fn unity_changes(root: &Directory, files: Vec<DeployAssetFile>) -> io::Result<Vec<Change>> {
+    unity_root(root)?;
+    if !(1..=64).contains(&files.len())
+        || files.iter().map(|f| f.bytes.len() as u64).sum::<u64>() > UNITY_LIMIT
+    {
+        return Err(io::Error::other(
+            "配置できるのは 1〜64 ファイル、合計 64 MiB までです。",
+        ));
+    }
+    let mut seen = HashSet::new();
+    let mut remaining = UNITY_LIMIT;
+    files
+        .into_iter()
+        .map(|file| {
+            let path = unity_path(&file.relative_path, &mut seen)?;
+            let before = unity_bytes(root, &path, &mut remaining)?;
+            Ok(Change {
+                path,
+                before,
+                after: Some(file.bytes),
+            })
+        })
+        .collect()
+}
+
+fn unity_plan(changes: &[Change]) -> Vec<UnityDeployPlanItem> {
+    changes
+        .iter()
+        .map(|change| UnityDeployPlanItem {
+            relative_path: change.path.to_string_lossy().replace('\\', "/"),
+            status: if change.before.is_none() {
+                "create"
+            } else if change.before == change.after {
+                "unchanged"
+            } else {
+                "overwrite"
+            }
+            .into(),
+            existing_bytes: change.before.as_ref().map(Vec::len),
+            next_bytes: change.after.as_ref().map_or(0, Vec::len),
+        })
+        .collect()
+}
+
+fn deploy_unity(
+    root: &Directory,
+    mut changes: Vec<Change>,
+    expected: &str,
+) -> io::Result<PatchApplyResult> {
+    if digest(change_manifest(&changes)?) != expected {
+        return Err(io::Error::other(
+            "プレビュー後に変更されました。配置内容を再確認してください。",
+        ));
+    }
+    changes.retain(|change| change.before != change.after);
+    if changes.is_empty() {
+        return Err(io::Error::other("すべて配置済みです。"));
+    }
+    backup_and_apply(root, &changes, UNITY_PREFIX)
+}
+
+#[tauri::command]
+pub(crate) async fn preview_unity_deploy(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    files: Vec<DeployAssetFile>,
+) -> Result<Vec<UnityDeployPlanItem>, String> {
+    let preview = selection.unity_preview.clone();
+    with_project(selection, root_path, move |root| {
+        let changes = unity_changes(root, files)?;
+        *preview
+            .lock()
+            .map_err(|_| io::Error::other("Preview unavailable"))? =
+            Some((root.path.clone(), digest(change_manifest(&changes)?)));
+        Ok(unity_plan(&changes))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn deploy_unity_assets(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    files: Vec<DeployAssetFile>,
+) -> Result<PatchApplyResult, String> {
+    let preview = selection.unity_preview.clone();
+    with_project(selection, root_path, move |root| {
+        let (_, expected) = preview
+            .lock()
+            .map_err(|_| io::Error::other("Preview unavailable"))?
+            .take()
+            .filter(|(path, _)| path == &root.path)
+            .ok_or_else(|| io::Error::other("配置内容を再確認してください。"))?;
+        deploy_unity(root, unity_changes(root, files)?, &expected)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_unity_deploy_backups(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+) -> Result<Vec<String>, String> {
+    with_project(selection, root_path, list_unity_backups).await
+}
+
+#[tauri::command]
+pub(crate) async fn rollback_unity_deploy(
+    selection: State<'_, ProjectSelection>,
+    root_path: String,
+    backup_id: String,
+) -> Result<Vec<String>, String> {
+    with_project(selection, root_path, move |root| {
+        rollback_unity(root, &backup_id)
+    })
+    .await
+}
+
+fn rollback_unity(root: &Directory, id: &str) -> io::Result<Vec<String>> {
+    unity_root(root)?;
+    let suffix = id
+        .strip_prefix(UNITY_PREFIX)
+        .ok_or(io::Error::other("Invalid Unity backup ID"))?;
+    restore_backup(root, id, suffix, true)
+}
+
 fn rollback(root: &Directory, id: &str) -> io::Result<Vec<String>> {
-    let (_, hash) = backup_id_parts(id).ok_or(io::Error::other("Invalid backup ID"))?;
+    restore_backup(root, id, id, false)
+}
+
+fn restore_backup(
+    root: &Directory,
+    id: &str,
+    suffix: &str,
+    unity: bool,
+) -> io::Result<Vec<String>> {
+    let marker = if unity {
+        UNITY_ROLLED_BACK
+    } else {
+        ROLLED_BACK
+    };
+    let (_, hash) = backup_id_parts(suffix).ok_or(io::Error::other("Invalid backup ID"))?;
     root.check_location()?;
     let backup = root
         .child(BACKUPS.as_ref(), false)?
         .child(id.as_ref(), false)?;
-    if backup.text(Path::new(ROLLED_BACK))?.is_some() {
+    if backup.text(Path::new(marker))?.is_some() {
         return Ok(Vec::new());
     }
     let manifest = backup
@@ -1135,20 +1417,50 @@ fn rollback(root: &Directory, id: &str) -> io::Result<Vec<String>> {
     }
     let mut changes = Vec::new();
     let mut restored = Vec::new();
+    let mut seen = HashSet::new();
+    let mut current_budget = UNITY_LIMIT + 1024 * 1024;
+    let mut original_budget = UNITY_LIMIT;
     for (i, entry) in entries.into_iter().enumerate() {
-        let path = patch_write_path(&entry.relative_path)?;
-        let before = root.text(&path)?;
+        let path = if unity {
+            unity_path(&entry.relative_path, &mut seen)?
+        } else {
+            patch_write_path(&entry.relative_path)?
+        };
+        let before = if unity {
+            unity_bytes(root, &path, &mut current_budget).map_err(|err| {
+                io::Error::other(format!(
+                    "配置後のファイルを確認できないため、復元を中止しました: {} ({err})",
+                    entry.relative_path
+                ))
+            })?
+        } else {
+            root.text(&path)?.map(String::into_bytes)
+        };
         let current_hash = before.as_deref().map(digest);
         if current_hash == entry.original_hash {
             continue;
         }
-        if current_hash.as_deref() != Some(entry.applied_hash.as_str()) {
-            return Err(io::Error::other(
-                "適用後に変更されたファイルがあります。復元を中止しました。",
-            ));
+        // Unity may rewrite importer settings while preserving the asset GUID.
+        if current_hash.as_deref() != Some(entry.applied_hash.as_str())
+            && !(unity
+                && entry.relative_path.ends_with(".meta")
+                && entry
+                    .meta_guid
+                    .as_deref()
+                    .is_some_and(|guid| before.as_deref().and_then(unity_meta_guid) == Some(guid)))
+        {
+            return Err(io::Error::other(format!(
+                "適用後に変更されたため、復元を中止しました: {}",
+                entry.relative_path
+            )));
         }
         let after = if entry.original_hash.is_some() {
-            backup.text(Path::new(&format!("original/{i}")))?
+            let original = PathBuf::from(format!("original/{i}"));
+            if unity {
+                unity_bytes(&backup, &original, &mut original_budget)?
+            } else {
+                backup.text(&original)?.map(String::into_bytes)
+            }
         } else {
             None
         };
@@ -1162,13 +1474,8 @@ fn rollback(root: &Directory, id: &str) -> io::Result<Vec<String>> {
         });
         restored.push(entry.relative_path);
     }
-    commit_changes(root, &changes, id)?;
-    Change {
-        path: PathBuf::from(ROLLED_BACK),
-        before: None,
-        after: Some(String::new()),
-    }
-    .write(&backup, false)?;
+    commit_changes(root, &changes, id, None)?;
+    mark_rolled_back(&backup, marker)?;
     Ok(restored)
 }
 
@@ -1197,7 +1504,10 @@ pub(crate) async fn read_project_text_file(
     root_path: String,
     relative_path: String,
 ) -> Result<Option<String>, String> {
-    with_project(selection, root_path, move |dir| dir.read_patch_text(&relative_path)).await
+    with_project(selection, root_path, move |dir| {
+        dir.read_patch_text(&relative_path)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1342,6 +1652,255 @@ async fn save_binary_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn asset(path: &str, bytes: &[u8]) -> DeployAssetFile {
+        DeployAssetFile {
+            relative_path: path.into(),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    fn unity_fixture() -> (tempfile::TempDir, Directory) {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("Assets")).unwrap();
+        fs::create_dir(root.path().join("ProjectSettings")).unwrap();
+        let dir = Directory::open_tree(root.path()).unwrap();
+        (root, dir)
+    }
+
+    #[test]
+    fn unity_rejects_invalid_roots_paths_and_limits() {
+        let (root, dir) = unity_fixture();
+        let valid = "Assets/VRForge/A.png";
+        for path in [
+            "Assets/A.png",
+            "Assets/VRForgeX/A.png",
+            "Assets/VRForge/A.exe",
+            "Assets/VRForge/../A.png",
+            "Assets/VRForge/a\\A.png",
+            "Assets/VRForge/a//A.png",
+            "Assets/VRForge/COM1.png",
+            "Assets/VRForge/a\n.png",
+            "Assets/VRForge/a.PNG",
+        ] {
+            assert!(
+                unity_changes(&dir, vec![asset(valid, b""), asset(path, b"")]).is_err(),
+                "{path}"
+            );
+        }
+        assert!(unity_changes(&dir, vec![]).is_err());
+        assert!(unity_changes(
+            &dir,
+            (0..65)
+                .map(|i| asset(&format!("Assets/VRForge/{i}.txt"), b""))
+                .collect()
+        )
+        .is_err());
+        assert!(unity_changes(
+            &dir,
+            vec![DeployAssetFile {
+                relative_path: valid.into(),
+                bytes: vec![0; UNITY_LIMIT as usize + 1]
+            }]
+        )
+        .is_err());
+        fs::remove_dir(root.path().join("ProjectSettings")).unwrap();
+        assert!(unity_changes(&dir, vec![asset(valid, b"")]).is_err());
+        assert!(!root.path().join(BACKUPS).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unity_rejects_linked_directories_and_targets() {
+        use std::os::unix::fs::symlink;
+        let (root, dir) = unity_fixture();
+        let outside = tempfile::tempdir().unwrap();
+        let path = "Assets/VRForge/A.png";
+        for name in ["Assets", "ProjectSettings", "Assets/VRForge", path] {
+            let target = root.path().join(name);
+            if target.exists() {
+                fs::remove_dir(&target).unwrap();
+            }
+            symlink(outside.path(), &target).unwrap();
+            assert!(unity_changes(&dir, vec![asset(path, b"")]).is_err());
+            fs::remove_file(&target).unwrap();
+            fs::create_dir(target).unwrap();
+        }
+    }
+
+    #[test]
+    fn unity_reverses_prior_writes_when_a_later_target_changes() {
+        let (root, dir) = unity_fixture();
+        let first = "Assets/VRForge/A.png";
+        let last = "Assets/VRForge/B.txt";
+        fixture(root.path(), first, "original");
+        let changes =
+            unity_changes(&dir, vec![asset(first, &[0, 255]), asset(last, b"new")]).unwrap();
+        let expected = digest(change_manifest(&changes).unwrap());
+        // Simulate a concurrent write after the plan was revalidated.
+        fixture(root.path(), last, "concurrent");
+        assert!(deploy_unity(&dir, changes, &expected).is_err());
+        assert_eq!(fs::read(root.path().join(first)).unwrap(), b"original");
+        assert_eq!(fs::read(root.path().join(last)).unwrap(), b"concurrent");
+    }
+
+    #[test]
+    fn unity_preview_and_binary_roundtrip() {
+        let (root, dir) = unity_fixture();
+        let png = "Assets/VRForge/A.png";
+        let glb = "Assets/VRForge/props/B.glb";
+        let script = "Assets/VRForge/Editor/C.cs";
+        let same = "Assets/VRForge/C.txt";
+        fixture(root.path(), same, "same");
+        fs::write(root.path().join(png), [255, 0, 128]).unwrap();
+        let changes = unity_changes(
+            &dir,
+            vec![
+                asset(png, &[137, 0]),
+                asset(glb, b"glTF\0\xff"),
+                asset(script, "日本語".as_bytes()),
+                asset(same, b"same"),
+            ],
+        )
+        .unwrap();
+        let plan = unity_plan(&changes);
+        assert_eq!(
+            plan.iter().map(|v| v.status.as_str()).collect::<Vec<_>>(),
+            ["overwrite", "create", "create", "unchanged"]
+        );
+        assert_eq!((plan[0].existing_bytes, plan[0].next_bytes), (Some(3), 2));
+        assert!(!root.path().join(glb).exists());
+        assert!(!root.path().join(BACKUPS).exists());
+        let expected = digest(change_manifest(&changes).unwrap());
+        let result = deploy_unity(&dir, changes, &expected).unwrap();
+        assert_eq!(result.created_files, [glb, script]);
+        assert_eq!(result.applied_files, [png, glb, script]);
+        assert_eq!(fs::read(root.path().join(glb)).unwrap(), b"glTF\0\xff");
+        assert_eq!(
+            fs::read_to_string(root.path().join(script)).unwrap(),
+            "日本語"
+        );
+        let id = &result.backup_id;
+        let backup = root.path().join(BACKUPS).join(id);
+        assert!(id.starts_with(UNITY_PREFIX));
+        assert!(rollback(&dir, id).is_err());
+        assert!(rollback_unity(&dir, "../bad").is_err());
+        fs::write(backup.join("original/0"), [0]).unwrap();
+        assert!(rollback_unity(&dir, id).is_err());
+        fs::write(backup.join("original/0"), [255, 0, 128]).unwrap();
+        assert_eq!(rollback_unity(&dir, id).unwrap(), [png, glb, script]);
+        assert!(backup.join(".rolled-back").exists());
+        assert_eq!(fs::read(root.path().join(png)).unwrap(), [255, 0, 128]);
+        assert!(!root.path().join(glb).exists());
+        assert!(!root.path().join(script).exists());
+        assert!(rollback_unity(&dir, id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unity_refuses_stale_preview_and_modified_rollback_before_writing() {
+        let (root, dir) = unity_fixture();
+        let first = "Assets/VRForge/a.txt";
+        let last = "Assets/VRForge/b.txt";
+        let prepare =
+            || unity_changes(&dir, vec![asset(first, b"new"), asset(last, b"new")]).unwrap();
+        let stale = digest(change_manifest(&prepare()).unwrap());
+        fixture(root.path(), last, "old");
+        assert!(deploy_unity(&dir, prepare(), &stale).is_err());
+        assert!(!root.path().join(first).exists());
+        let id = deploy_unity(
+            &dir,
+            prepare(),
+            &digest(change_manifest(&prepare()).unwrap()),
+        )
+        .unwrap()
+        .backup_id;
+        fixture(root.path(), last, "edited-by-user");
+        assert!(rollback_unity(&dir, &id)
+            .unwrap_err()
+            .to_string()
+            .contains("変更"));
+        assert_eq!(fs::read(root.path().join(first)).unwrap(), b"new");
+        fixture(root.path(), last, "new");
+        fixture(&root.path().join(BACKUPS).join(&id), "manifest.json", "[]");
+        assert!(rollback_unity(&dir, &id).is_err());
+        assert!(root.path().join(first).exists());
+    }
+
+    fn deploy_fixture(dir: &Directory, files: Vec<DeployAssetFile>) -> String {
+        let changes = unity_changes(dir, files).unwrap();
+        let expected = digest(change_manifest(&changes).unwrap());
+        deploy_unity(dir, changes, &expected).unwrap().backup_id
+    }
+
+    #[test]
+    fn recovered_unity_deploy_does_not_shadow_earlier_backup() {
+        let (root, dir) = unity_fixture();
+        let a = "Assets/VRForge/A.png";
+        let b = "Assets/VRForge/B.png";
+        let first = deploy_fixture(&dir, vec![asset(a, b"a")]);
+        let changes = unity_changes(&dir, vec![asset(a, b"b"), asset(b, b"new")]).unwrap();
+        let expected = digest(change_manifest(&changes).unwrap());
+        fixture(root.path(), b, "concurrent");
+        assert!(deploy_unity(&dir, changes, &expected).is_err());
+        assert_eq!(list_unity_backups(&dir).unwrap(), vec![first]);
+    }
+
+    #[test]
+    fn unity_rollback_skips_already_deleted_assets() {
+        let (root, dir) = unity_fixture();
+        let a = "Assets/VRForge/A.png";
+        let b = "Assets/VRForge/B.png";
+        let id = deploy_fixture(&dir, vec![asset(a, b"a"), asset(b, b"b")]);
+        fs::remove_file(root.path().join(a)).unwrap();
+        assert_eq!(rollback_unity(&dir, &id).unwrap(), [b]);
+        assert!(!root.path().join(b).exists());
+    }
+
+    #[test]
+    fn unity_rollback_accepts_reserialized_meta_only_with_same_guid() {
+        let (root, dir) = unity_fixture();
+        let png = "Assets/VRForge/A.png";
+        let meta = "Assets/VRForge/A.png.meta";
+        let yaml = "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n";
+        let id = deploy_fixture(&dir, vec![asset(png, b"png"), asset(meta, yaml.as_bytes())]);
+        for edited in [
+            yaml.replace("0123", "abcd").into_bytes(),
+            b"fileFormatVersion: 2\n".to_vec(),
+            [yaml.as_bytes(), b"\xff"].concat(),
+            yaml.repeat(2).into_bytes(),
+        ] {
+            fs::write(root.path().join(meta), edited).unwrap();
+            assert!(rollback_unity(&dir, &id).is_err());
+            assert!(root.path().join(png).exists());
+        }
+        fixture(
+            root.path(),
+            meta,
+            &format!("{yaml}TextureImporter:\n  serializedVersion: 13\n"),
+        );
+        assert_eq!(rollback_unity(&dir, &id).unwrap(), [png, meta]);
+        assert!(!root.path().join(png).exists());
+        assert!(!root.path().join(meta).exists());
+    }
+
+    #[test]
+    fn lists_pending_unity_deploy_backups_newest_first_after_reopening() {
+        let (root, dir) = unity_fixture();
+        let path = "Assets/VRForge/A.png";
+        let first = deploy_fixture(&dir, vec![asset(path, b"first")]);
+        let second = deploy_fixture(&dir, vec![asset(path, b"second")]);
+        let patch_id = apply(&dir, vec![patch("project.godot")], None)
+            .unwrap()
+            .backup_id;
+        drop(dir);
+        let dir = Directory::open_tree(root.path()).unwrap();
+        assert_eq!(list_backups(&dir).unwrap(), [patch_id]);
+        assert_eq!(
+            list_unity_backups(&dir).unwrap(),
+            [second.clone(), first.clone()]
+        );
+        rollback_unity(&dir, &second).unwrap();
+        assert_eq!(list_unity_backups(&dir).unwrap(), [first]);
+    }
 
     #[test]
     fn unity_package_bounds_and_suffix() {
