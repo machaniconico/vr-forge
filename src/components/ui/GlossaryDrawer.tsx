@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Maximize2 } from 'lucide-react'
-import { TRACKS, type TrackId } from '@/data/curriculum'
+import { TRACKS, type TrackId } from '@/data/curriculumIndex'
 import { findGlossaryEntry, searchGlossary, type GlossaryLevel } from '@/data/glossary'
 import { AcademyLink } from '@/features/learn/AcademyLink'
 import { app, digits, isGlossaryShortcut, Modal, openGlossaryDrawer, useGlossaryDrawer } from './common'

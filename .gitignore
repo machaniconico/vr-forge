@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-win/
+VR Forge.lnk
 coverage/
 src-tauri/target/
 src-tauri/gen/schemas/

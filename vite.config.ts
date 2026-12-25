@@ -34,6 +34,24 @@ export default defineConfig({
       return 'export default ' + JSON.stringify(bundle.output[0].code)
     },
   }],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /[/\\]node_modules[/\\](?:react|react-dom|scheduler|zustand)[/\\]/ },
+            { name: 'icons', test: /[/\\]node_modules[/\\]lucide-react[/\\]/ },
+            {
+              name: 'learning-data',
+              test: /[/\\]src[/\\]data[/\\]/,
+              entriesAware: true,
+              includeDependenciesRecursively: false,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
