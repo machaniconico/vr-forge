@@ -159,13 +159,22 @@ it('blocks invalid and over-budget avatar bundles before generation', () => {
 it('previews world maps, shader and scripts and the prop geometry and setup', () => {
   const world = renderToStaticMarkup(<WorldEditor input={WORLD_PACK_PRESETS[2]} change={() => {}} />)
   expect(buttonTag(world, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
+  expect(buttonTag(world, '3D Lab で PBR 試着')).toMatch(/^<button(?![^>]*disabled)/)
   expect(world.match(/<canvas/g)).toHaveLength(3)
   for (const name of ['_Stereo.shader', '_Gimmick.cs', '_Import.cs', 'README_World_Pack.md']) expect(world).toContain(name)
   const prop = renderToStaticMarkup(<PropEditor input={PROP_GLB_PRESETS[3]} change={() => {}} />)
   expect(buttonTag(prop, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
+  expect(buttonTag(prop, '3D Lab で 3D 試着')).toMatch(/^<button(?![^>]*disabled)/)
   expect(prop).toContain('<polygon')
   expect(prop.match(/type="range"/g)).toHaveLength(2)
   for (const name of ['_PrefabSetup.cs', 'README_Prop.md', 'GLB 保存', 'Quest Rank']) expect(prop).toContain(name)
+})
+
+it.each(VRCHAT_TEXTURE_PRESETS)('offers Lab try-on only for material textures ($kind)', input => {
+  const html = renderToStaticMarkup(<Textures input={input} change={() => {}} />)
+  const button = buttonTag(html, '3D Lab で試着')
+  if (['world-pbr', 'matcap', 'toon-ramp'].includes(input.kind)) expect(button).toMatch(/^<button(?![^>]*disabled)/)
+  else expect(button).toBeUndefined()
 })
 
 it('offers individual albedo and three-map ZIP exports for world PBR', () => {

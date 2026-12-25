@@ -289,3 +289,22 @@ it('shows a desktop recovery warning without saving it into the workspace', asyn
     vi.doUnmock('@tauri-apps/api/core')
   }
 })
+
+it('sequences repeated Lab handoffs without saving preview buffers', async () => {
+  const storage = mockStorage(null)
+  const { useAppStore } = await import('../useAppStore')
+  const app = useAppStore.getState
+  await app().loadPersistence()
+  expect(app().labPreviewAsset).toBeNull()
+  const asset = { kind: 'glb' as const, name: 'session-only.glb', bytes: new Uint8Array([1, 2]) }
+  app().setLabPreviewAsset(asset)
+  const first = app().labPreviewAsset!.seq
+  app().setLabPreviewAsset(null)
+  app().setLabPreviewAsset(asset)
+  expect(app().labPreviewAsset!.seq).toBeGreaterThan(first)
+  expect(app().unsaved).toBe(false)
+  await app().savePersistence()
+  const serialized = storage.setItem.mock.calls.at(-1)![1]
+  expect(JSON.parse(serialized)).not.toHaveProperty('labPreviewAsset')
+  expect(serialized).not.toContain(asset.name)
+})

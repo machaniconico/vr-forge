@@ -1,8 +1,11 @@
+import type { LabPreviewAsset } from '@/store/useAppStore'
 import { readGlbJson } from '@/core/glb'
 import {
   Bone, Box3, BufferGeometry, CapsuleGeometry, Color, Float32BufferAttribute, Group, LoadingManager, MeshStandardMaterial,
   Skeleton, SkinnedMesh, Sphere, SphereGeometry, Uint16BufferAttribute, Vector3,
-  type Material, type Mesh, type Object3D, type Texture,
+  ClampToEdgeWrapping, DataTexture, LinearSRGBColorSpace, Mesh, MeshMatcapMaterial, MeshToonMaterial,
+  LinearFilter, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, SRGBColorSpace,
+  type ColorSpace, type Material, type Object3D, type Texture,
 } from 'three'
 import { inspectGltfScene, materialTextures, type ModelStats } from '@/core/vrmAudit'
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
@@ -31,6 +34,7 @@ export interface AuditedModel {
   bytes?: Uint8Array
   file?: File
   sample: boolean
+  materialPreview?: boolean
   release: () => void
 }
 
@@ -82,6 +86,47 @@ function prepare(scene: Object3D, scenes: readonly Object3D[], name: string, fil
     releaseModels(scenes)
     throw error
   }
+}
+
+export function createMaterialTryOnModel(asset: Exclude<LabPreviewAsset, { kind: 'glb' }>): AuditedModel {
+  function texture(name: string, data: Uint8Array, colorSpace: ColorSpace = SRGBColorSpace) {
+    const map = new DataTexture(data, asset.width, asset.height)
+    map.name = name
+    map.colorSpace = colorSpace
+    map.wrapS = map.wrapT = asset.kind === 'pbr' ? RepeatWrapping : ClampToEdgeWrapping
+    // Studio writes the top row first. PBR and MatCap UVs point up.
+    map.flipY = asset.kind !== 'toon-ramp'
+    if (asset.kind === 'toon-ramp') {
+      map.minFilter = map.magFilter = NearestFilter
+      map.generateMipmaps = false
+    } else {
+      map.minFilter = LinearMipmapLinearFilter
+      map.magFilter = LinearFilter
+      map.generateMipmaps = true
+    }
+    map.needsUpdate = true
+    return map
+  }
+  const material = asset.kind === 'pbr' ? new MeshStandardMaterial({
+    map: texture('Albedo', asset.albedo),
+    normalMap: texture('Normal', asset.normal, LinearSRGBColorSpace),
+    roughnessMap: texture('Roughness', asset.roughness, LinearSRGBColorSpace),
+    roughness: 1, metalness: 0.15,
+  }) : asset.kind === 'matcap'
+    ? new MeshMatcapMaterial({ matcap: texture('MatCap', asset.rgba) })
+    : new MeshToonMaterial({ gradientMap: texture('Toon Ramp', asset.rgba) })
+  const scene = new Group()
+  scene.add(new Mesh(new SphereGeometry(0.75, 48, 32), material))
+  return { ...prepare(scene, [scene], asset.name), materialPreview: true }
+}
+
+export function applyModelWireframe(model: AuditedModel, wireframe: boolean): void {
+  model.scene.traverse(object => {
+    if (!(object instanceof Mesh)) return
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (material && 'wireframe' in material) material.wireframe = wireframe
+    }
+  })
 }
 
 export function modelReadings(model: AuditedModel) {

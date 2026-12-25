@@ -633,7 +633,7 @@ function Experiment({ spec }: { spec: LabScene }) {
       const snapshot: Snapshot = {
         ...data,
         id: crypto.randomUUID(),
-        params: auditing ? { ...params, sampleAvatar: model.current?.sample === true } : params,
+        params: auditing ? { ...params, sampleAvatar: model.current?.sample === true && !model.current.materialPreview } : params,
         sceneId: spec.id,
         headsetId: h.id,
         capturedAt: new Date().toISOString(),

@@ -1,7 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Copy, Download, Plus, Save, Trash2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
-import { fail, toast } from '@/components/ui/common'
+import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
+import type { LabPreviewInput } from '@/store/useAppStore'
+import { app, fail, toast } from '@/components/ui/common'
 import type { GeneratedFile } from '@/core/generators'
 import { buildUnityPackage, unityPackageStem, type UnityPackageEntry, type UnityTextureRole } from '@/core/unityPackage'
 import { safeName } from '@/core/safeName'
@@ -228,12 +230,28 @@ function textureFields(t: VrchatTextureInput, change: (t: VrchatTextureInput) =>
   }
 }
 
+function tryOn(asset: LabPreviewInput) {
+  app().setLabPreviewAsset(asset)
+  app().openDeepLink({ targetTab: 'lab', presetParams: { sceneId: MODEL_AUDIT_CATEGORY } })
+}
+
+function tryPbr(name: string, { albedo, normal, roughness }: ReturnType<typeof generateWorldPbrSet>) {
+  tryOn({ kind: 'pbr', name, width: albedo.width, height: albedo.height,
+    albedo: new Uint8Array(albedo.rgba), normal: new Uint8Array(normal.rgba), roughness: new Uint8Array(roughness.rgba) })
+}
+
 const png = (image: RgbaImage) => encodeRgbaToPng(image.width, image.height, image.rgba)
 export function Textures({ input, change }: Editor<VrchatTextureInput>) {
   const maps = useMemo(() => input.kind === 'world-pbr' ? generateWorldPbrSet(input) : null, [input])
   const stem = safeName(input.name || input.kind)
   const pkgStem = unityPackageStem(input.name || input.kind, input.kind)
   const image = maps ? { ...maps.albedo, filename: stem + '_albedo.png' } : generateVrchatTexture(input)
+  const kind = input.kind
+  const name = input.name || stem
+  const preview = maps ? () => tryPbr(name, maps)
+    : kind === 'matcap' || kind === 'toon-ramp'
+      ? () => tryOn({ kind, name, width: image.width, height: image.height, rgba: new Uint8Array(image.rgba) })
+      : null
   const actions: Action[] = [{
     label: maps ? 'Albedo PNG 保存' : 'PNG 保存', message: image.filename + ' を保存しました',
     run: () => exportPngFile(image.filename, pngToDataUrl(png(image))),
@@ -260,6 +278,7 @@ export function Textures({ input, change }: Editor<VrchatTextureInput>) {
       <h2 className="num break-all">{image.filename} · {image.width} × {image.height}</h2>
       <Actions actions={actions} />
     </div>
+    {preview && <button type="button" className="self-start" onClick={preview}>3D Lab で試着</button>}
     {maps ? <Maps maps={maps} /> : <Canvas image={image} label={input.kind} />}
   </Split>
 }
@@ -370,7 +389,11 @@ export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
 
 // Scalar props keep map rendering independent of script-only edits.
 const WorldMaps = memo(function WorldMaps(texture: Pbr) {
-  return <Maps maps={generateWorldPbrSet(texture)} />
+  const maps = generateWorldPbrSet(texture)
+  return <>
+    <button type="button" className="self-start" onClick={() => tryPbr(texture.name || texture.kind, maps)}>3D Lab で PBR 試着</button>
+    <Maps maps={maps} />
+  </>
 })
 
 export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
@@ -397,7 +420,7 @@ export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
     {pbrFields(textureInput, ({ pattern, primaryHex, secondaryHex, accentHex, repeat, roughnessBase }) =>
       change({ ...input, pbrPattern: pattern, primaryHex, secondaryHex, accentHex, repeat, roughnessBase }))}
   </>}>
-    <WorldMaps {...textureInput} />
+    <WorldMaps {...textureInput} name={input.name || stem} />
     <Files files={textFiles} actions={[{
       label: 'フルパック ZIP 保存', message: 'PNG 3 枚とテキスト 4 ファイルを ZIP に保存しました',
       run: () => exportBinaryZip(stem, entries(input)),
@@ -459,6 +482,9 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
       <span>三角形 {stats.triangleCount}</span><span>頂点 {stats.vertexCount}</span><span>{stats.byteLength} B</span>
       <StatusIndicator tone="warn">Quest Rank 要確認</StatusIndicator>
     </div>
+    <button type="button" className="self-start" onClick={() => tryOn({ kind: 'glb', name: filename, bytes: glb })}>
+      3D Lab で 3D 試着
+    </button>
     <p className="text-muted-foreground">{stats.questRankNote}</p>
     <Files files={files} actions={[
       { label: 'GLB 保存', message: filename + ' を保存しました', run: () => exportGlbFile(filename, glb) },

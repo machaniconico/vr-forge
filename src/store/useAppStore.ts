@@ -71,8 +71,18 @@ export interface StudioSession {
 export interface RecentViews { calculatorsPanel?: string; labScene?: string; artifactId?: string }
 export type AcademyPanel = 'curriculum' | 'guide' | 'practice' | 'glossary' | 'projects'
 
+type PreviewImage = { width: number; height: number }
+export type LabPreviewInput = { name: string } & (
+  | { kind: 'glb'; bytes: Uint8Array }
+  | (PreviewImage & { kind: 'pbr'; albedo: Uint8Array; normal: Uint8Array; roughness: Uint8Array })
+  | (PreviewImage & { kind: 'matcap'; rgba: Uint8Array })
+  | (PreviewImage & { kind: 'toon-ramp'; rgba: Uint8Array })
+)
+export type LabPreviewAsset = LabPreviewInput & { seq: number }
+
 /** ここから下の session 系の値は永続化しない */
 interface SessionData {
+  labPreviewAsset: LabPreviewAsset | null
   studio: StudioSession
   academyPanel: AcademyPanel
   /** 入門・機材ガイドで開いているモジュール ID。未選択は null。ID の検証は表示側で行う */
@@ -101,6 +111,7 @@ export interface AppState extends WorkspaceData, SessionData {
   restoreTab: (tab: WorkspaceTab) => void
   setAcademyPanel: (panel: AcademyPanel) => void
   setGuideModule: (id: string) => void
+  setLabPreviewAsset: (asset: LabPreviewInput | null) => void
   openDeepLink: (link: DeepLink) => void
   clearDeepLink: () => void
   selectHeadset: (id: HeadsetId) => void
@@ -247,6 +258,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 type WorkspaceEdit = (workspace: WorkspaceData) => Partial<WorkspaceData>
 
 export const useAppStore = create<AppState>((set, get) => {
+  let previewSeq = 0
   let hydrated = false
   let hydration: Promise<void> | undefined
   let pendingSave: Promise<void> = Promise.resolve()
@@ -282,6 +294,8 @@ export const useAppStore = create<AppState>((set, get) => {
       : { activeTab, deepLinkPayload: null, academyPanel: 'curriculum', guideReturn: false }),
     setAcademyPanel: (academyPanel) => set({ academyPanel }),
     setGuideModule: (guideModuleId) => set({ guideModuleId }),
+    labPreviewAsset: null,
+    setLabPreviewAsset: asset => set({ labPreviewAsset: asset && { ...asset, seq: ++previewSeq } }),
     openDeepLink: (link) => {
       const deepLinkPayload = sanitizeLink(link)
       pushWorkspaceTab(deepLinkPayload.targetTab)

@@ -7,7 +7,8 @@ import { FileDrop } from '@/components/ui/FileDrop'
 import { app, fail, toast } from '@/components/ui/common'
 import { errorMessage, formatBytes } from '@/core/display'
 import { morphEntries, auditModel, performanceRanks, type PerformanceRank } from '@/core/vrmAudit'
-import { createAuditSample, loadAuditModel, type AuditedModel } from './modelAuditScene'
+import { useAppStore, type LabPreviewAsset } from '@/store/useAppStore'
+import { applyModelWireframe, createAuditSample, createMaterialTryOnModel, loadAuditModel, type AuditedModel } from './modelAuditScene'
 
 import { MODEL_AUDIT_CATEGORY } from '@/data/catalog'
 
@@ -92,6 +93,10 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
   recording: boolean
   initialSample: boolean
 }) {
+  const asset = useAppStore(state => state.labPreviewAsset)
+  const lastSeq = useRef<number | undefined>(undefined)
+  const [previewKind, setPreviewKind] = useState<LabPreviewAsset['kind']>()
+  const [wireframe, setWireframe] = useState(false)
   const [model, setModel] = useState<AuditedModel>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -102,14 +107,25 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
   const owned = useRef<AuditedModel>(undefined)
   useEffect(() => {
     active.current = true
-    if (initialSample) void load()
+    if (initialSample && !asset) void load()
     return () => {
       active.current = false
       owned.current?.release()
       owned.current = undefined
+      if (!pending.current) lastSeq.current = undefined
     }
   }, [])
-  async function load(file?: File) {
+  useEffect(() => {
+    if (!asset || asset.seq === lastSeq.current || pending.current || recording) return
+    lastSeq.current = asset.seq
+    const file = asset.kind === 'glb'
+      ? new File([new Uint8Array(asset.bytes)], asset.name, { type: 'model/gltf-binary' })
+      : undefined
+    void load(file, asset)
+    if (app().labPreviewAsset?.seq === asset.seq) app().setLabPreviewAsset(null)
+  }, [asset, loading, recording])
+
+  async function load(file?: File, preview?: LabPreviewAsset) {
     if (pending.current || recording) return
     pending.current = true
     setLoading(true)
@@ -117,12 +133,15 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
     setError('')
     let next: AuditedModel | undefined
     try {
-      next = file ? await loadAuditModel(file) : createAuditSample()
+      next = file ? await loadAuditModel(file)
+        : preview && preview.kind !== 'glb' ? createMaterialTryOnModel(preview) : createAuditSample()
       if (!active.current) return
       onModel(next)
       owned.current?.release()
       owned.current = next
       setModel(next)
+      setPreviewKind(preview?.kind)
+      setWireframe(false)
     } catch (cause) {
       if (active.current) setError(errorMessage(cause, 'モデルを読み込めませんでした。'))
     } finally {
@@ -163,14 +182,25 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
     <FileDrop label="監査するモデル" hint="GLB / VRM をドロップ（最大 100 MB）" accept=".glb,.vrm"
       disabled={loading || recording} onFile={load}>
       <button type="button" className="min-h-11" disabled={loading || recording} onClick={() => void load()}>
-        内蔵テストアバターを読み込む
+        {previewKind ? '内蔵モデルに戻す' : '内蔵テストアバターを読み込む'}
       </button>
     </FileDrop>
     {loading && <p role="status">モデルを読み込み中</p>}
     {error && <p role="alert" className="row text-destructive"><TriangleAlert />{error}</p>}
     <PreviewPanel file={model?.file} loading={loading} />
     {model && result && <>
-      <h3 className="wrap-anywhere">{model.name}</h3>
+      {previewKind ? <p role="status" className="wrap-anywhere">
+        {{ glb: 'GLB', pbr: 'PBR', matcap: 'MatCap', 'toon-ramp': 'Toon Ramp' }[previewKind]} 試着中　{model.name}
+      </p> : <h3 className="wrap-anywhere">{model.name}</h3>}
+      <label className="row">
+        <input type="checkbox" checked={wireframe} onChange={event => {
+          const enabled = event.target.checked
+          applyModelWireframe(model, enabled)
+          setWireframe(enabled)
+          invalidate()
+        }} />
+        ワイヤーフレーム表示
+      </label>
       <RankBadge label="VRChat PC" rank={result.pc.rank} />
       <RankBadge label="Quest (Android)" rank={result.quest.rank} />
       <p className="text-sm text-muted-foreground">形状と RGBA8 換算からの推定です。Unity 固有コンポーネントや圧縮後の容量は SDK で確認できます。</p>

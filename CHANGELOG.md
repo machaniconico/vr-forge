@@ -1,6 +1,8 @@
 # 変更履歴
 
 ## [Unreleased]
+- **Phase 27** で Tool Studio の GLB プロップ、PBR 3 枚組、MatCap、Toon ランプを 3D Lab の「GLB / VRM 監査」で直接試着できるようになりました。ワイヤーフレーム表示を切り替えられ、モデルの交換時と画面を閉じたときに GPU リソースを解放します。
+
 
 - **Phase 26** で Tool Studio →「VRChat・Unity 素材」に「アバターランク診断・最適化」を追加しました。GLB / VRM の読み込みと手入力に対応し、PC・Quest の推定ランクを 11 項目で比較できます。
 - 目標に応じた削減計画、診断 JSON、選択したアバターの描画構成を確認して画像のインポート設定を調整する Unity Editor 用 C# を、個別・ZIP・`.unitypackage` で保存できます。
