@@ -196,20 +196,22 @@ function UnityTarget({ children }: { children: ReactNode }) {
 
   const changes = preview?.plan.filter(item => item.status !== 'unchanged').length
   return <div className="column flex-1 gap-3">
-    {desktop ? <div className="row flex-wrap text-sm" aria-label="Unity プロジェクト" role="group">
-      <button disabled={!!busy || !!preview} onClick={() => void run('選択中…', async () => { await pick() })}>
-        <FolderOpen />{root ? '配置先を変更' : 'Unity プロジェクトを選択'}
-      </button>
-      {root && <>
-        <span className="num min-w-0 flex-1 basis-48 break-all" dir="auto">{root}</span>
-        <button disabled={!!busy || !!preview} onClick={() => target('')}>クリア</button>
-      </>}
-      <span role="status">{busy || (!preview && notice)}</span>
-      {backupId && !preview && <>
-        <span className="num min-w-0 break-all text-xs">{backupId}</span>
-        <button disabled={!!busy} onClick={rollback}><Undo2 />直前の配置をロールバック</button>
-      </>}
-    </div> : <p className="text-xs text-muted-foreground">Unity プロジェクトへの直接配置はデスクトップ版で利用できます。</p>}
+    <div className="shrink-0 rounded-control border border-border-strong bg-surface-2 px-3 py-2 text-sm">
+      {desktop ? <div className="row flex-wrap" aria-label="Unity プロジェクト" role="group">
+        <button disabled={!!busy || !!preview} onClick={() => void run('選択中…', async () => { await pick() })}>
+          <FolderOpen />{root ? '配置先を変更' : 'Unity プロジェクトを選択'}
+        </button>
+        {root && <>
+          <span className="num min-w-0 flex-1 basis-48 break-all" dir="auto">{root}</span>
+          <button disabled={!!busy || !!preview} onClick={() => target('')}>クリア</button>
+        </>}
+        <span role="status">{busy || (!preview && notice)}</span>
+        {backupId && !preview && <>
+          <span className="num min-w-0 break-all text-xs">{backupId}</span>
+          <button disabled={!!busy} onClick={rollback}><Undo2 />直前の配置をロールバック</button>
+        </>}
+      </div> : <p>Unity プロジェクトへの直接配置はデスクトップ版で利用できます。</p>}
+    </div>
     {error && <p role="alert" className="text-warning break-all">{error}</p>}
     {preview && <section className="panel column flex-1 gap-3 pad" aria-labelledby="unity-review"
       onKeyDown={e => { if (e.key === 'Escape' && !busy) setPreview(null) }}>
@@ -748,7 +750,7 @@ export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
     </div>
     <p className="text-muted-foreground">11 項目の推定です。PhysBone、画像メモリ、容量は SDK の実測値で補正してください。外部画像は集計対象外です。</p>
     <div className="shrink-0 overflow-x-auto">
-      <table aria-label="PC・Quest ランク診断" className="whitespace-nowrap tabular-nums [&_td]:py-1.5 [&_th]:py-1.5">
+      <table aria-label="PC・Quest ランク診断" className="whitespace-nowrap tabular-nums [&_tr>:not(:first-child)]:text-right [&_td]:py-1.5 [&_th]:py-1.5">
         <thead><tr><th>項目</th><th className="text-right">現在値</th><th className="text-right">目標上限</th><th>PC</th><th>Quest</th></tr></thead>
         <tbody>{report.metrics.map(m => <tr key={m.metric}>
           <th scope="row">{m.label}</th>
@@ -861,7 +863,7 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
     }
   }
 
-  return <Split controls={<fieldset disabled={loading} className="stack min-w-0" aria-busy={loading}>
+  return <Split controls={<fieldset disabled={loading} className="atlas-slots stack min-w-0" aria-busy={loading}>
     {preset(ATLAS_PRESETS, input, change, p => p.atlasName)}
     {f.text('atlasName', 'アトラス名')}
     {f.select('grid', 'グリッド', ['2x2', '4x4'])}
@@ -875,14 +877,20 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
       void upload(images)
     }} />
     <button onClick={() => picker.current?.click()}><Plus />{loading ? '読み込み中…' : '画像をまとめて読み込む'}</button>
-    <p className="text-xs text-muted-foreground">PNG・JPEG・WebP（各 16 MiB 以下）。{empty.length
-      ? `空き ${empty.length} 枠に順番に配置します。` : '先頭から順番に上書きします。'}</p>
+    <p className="text-xs text-muted-foreground text-balance">
+      PNG・JPEG・WebP（各 16 MiB 以下）<br />
+      {empty.length ? `空き ${empty.length} 枠に順番に配置します。` : '先頭から順番に上書きします。'}
+    </p>
     {slots.map(({ id, name, source }, i) => {
       const label = `スロット ${i + 1}`
-      return <div key={id} className="row">
-        <span className="num">{i + 1}</span>
-        <SlotName label={label} name={name} commit={name => update(i, { name })} />
-        <select className="min-w-0 flex-1" aria-label={label + ' の画像'}
+      return <div key={id} className="grid min-w-0 gap-2 rounded-control border border-border p-2">
+        <div className="row">
+          <span className="num">{i + 1}</span>
+          <SlotName label={label} name={name} commit={name => update(i, { name })} />
+          <button aria-label={label + ' をクリア'} disabled={source.kind === 'empty'}
+            onClick={() => update(i, { source: { kind: 'empty' }, name: '' })}><Trash2 /></button>
+        </div>
+        <select className="min-w-0 w-full" aria-label={label + ' の画像'}
           value={source.kind === 'preset' ? source.presetIndex : source.kind}
           onChange={e => {
             const presetIndex = Number(e.target.value)
@@ -893,8 +901,6 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
           {source.kind === 'custom' && <option value="custom" disabled>読込画像</option>}
           {VRCHAT_TEXTURE_PRESETS.map((p, index) => <option key={index} value={index}>{p.name}</option>)}
         </select>
-        <button aria-label={label + ' をクリア'} disabled={source.kind === 'empty'}
-          onClick={() => update(i, { source: { kind: 'empty' }, name: '' })}><Trash2 /></button>
       </div>
     })}
   </fieldset>}>
@@ -912,13 +918,14 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
         run: async () => tryOn({ kind: 'atlas', name: atlasName, width: atlasSize, height: atlasSize, rgba: new Uint8Array(packed.image.rgba) }) },
     ]} />
     <div className="shrink-0 overflow-x-auto">
-      <table className="whitespace-nowrap tabular-nums [&_td]:py-1.5 [&_th]:py-1.5">
+      <table className="whitespace-nowrap tabular-nums [&_tr>:not(:first-child)]:text-right [&_td]:py-1.5 [&_th]:py-1.5">
         <caption className="text-left">Unity UV（左下原点） · 1 枠 {packed.innerSize} px</caption>
         <thead><tr>{['スロット', 'Offset X', 'Offset Y', 'Scale X', 'Scale Y'].map(label =>
           <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{packed.entries.map(({ id, name, kind, uv }, i) => <tr key={id}>
           <th scope="row">{i + 1} · {kind === 'empty' ? '空き' : name}</th>
-          <td>{uv.offsetX}</td><td>{uv.offsetY}</td><td>{uv.scaleX}</td><td>{uv.scaleY}</td>
+          <td>{uv.offsetX.toFixed(4)}</td><td>{uv.offsetY.toFixed(4)}</td>
+          <td>{uv.scaleX.toFixed(4)}</td><td>{uv.scaleY.toFixed(4)}</td>
         </tr>)}</tbody>
       </table>
     </div>

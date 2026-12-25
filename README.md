@@ -1,4 +1,4 @@
-# VR Forge v0.4.0
+# VR Forge v0.5.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -48,18 +48,21 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 判定は設計用の目安です。MTU 超過、端末下り 1000 kbps 以上、サーバー総下り 50 Mbps 以上、体感遅延 100 ms 以上のいずれかで「注意」とします。端末下り 3000 kbps 以上、サーバー総下り 150 Mbps 以上、体感遅延 180 ms 以上のいずれかで「過負荷」を優先します。
 
-## Phase 21〜28 ＆ Academy / Portfolio 拡充
+## Phase 21〜32 ＆ Academy / Portfolio 拡充
 
 - **Phase 21 | Calculators → ボトルネック診断** では CPU / GPU のフレーム時間、VRAM、メモリ帯域、サーマル、遅延・再投影から原因候補の上位 3 件と優先対策を提示します。対策から関連ツールを 1 クリックで開き、診断レポートを Markdown で出力できます。`Ctrl+K` の検索語は `bottleneck-wizard` です。
 - **Phase 22 | Calculators → HMD 比較・移植** では 15 種の HMD プロファイルから最大 6 台を選び、仕様をマトリクスで横並びに比較できます。移植元から移植先への差分、推定難易度、優先順のチェックリストを確認し、移植計画を Markdown で出力できます。`Ctrl+K` の検索語は `hmd-porting` です。
 - **Phase 23 | Tool Studio → XR シナリオ** では 6DoF、ハンドジェスチャー、OSC、予算アサーションを組み合わせた決定論的リプレイシナリオを編集できます。4 トラックの SVG タイムラインでイベントを確認し、JSON / Node.js / Unity C# で出力できます。`Ctrl+K` の検索語は `studio:xr-scenario` です。
 - **Phase 24 | Tool Studio → VRChat・Unity 素材** では MatCap・Toon ランプ・Expression アイコン・Emission マスク・シームレス PBR（Albedo / Normal / Roughness）の PNG 生成、VRChat アバターギミック／PhysBone／256 bit 予算検証、VRChat（UdonSharp）＆ Unity 6 URP（XRI 3.x / HLSL Stereo シェーダー）切替対応のワールド素材パック、5 種の簡易 3D プロップ GLB＋Unity Prefab セットアップ C# を一括生成できます。`Ctrl+K` の検索語は `studio:vrchat-assets` です。
+- **Phase 32 | Helium High の表示改善**　通知は右下に表示されます。OSC の送信・待受ポートを横に並べ、ログ操作を右側にまとめました。アトラスの名前と画像は上下に分け、UV 表は小数点以下 4 桁で表示します。JSON と C# の出力精度は変わりません。
+- **Phase 31 | Unity プロジェクトへの直接配置**　デスクトップ版の「VRChat・Unity 素材」で Unity プロジェクトを選び、「Unity へ直接配置」で新規・上書き・変更なしの一覧を確認してから配置できます。配置前のバックアップと SHA-256 による整合性確認に対応し、「直前の配置をロールバック」で元に戻せます。
+- **Phase 30 | テクスチャアトラス**　「VRChat・Unity 素材」で画像を 2×2 または 4×4 にまとめ、Quest 向けの DrawCall 削減見込みを確認できます。PNG と Unity 用の UV 情報を書き出す前に「3D Lab で試着」で仕上がりを確認できます。
 - **Phase 29 | アバターギミックのライブテスト**　Tool Studio → VRChat・Unity 素材 → モード 2 で「OSC ライブテストへ送る」を押すと、OSC テスターに現在の設定が開きます。VRChat 側で OSC を有効にして、Host と送信 Port（初期値 `127.0.0.1:9000`）を確認してください。トグル・発光量・衣装番号を操作すると、デスクトップ版は `/avatar/parameters/<パラメータ名>` に即時送信します。Web 版は引数とログのプレビューのみです。「初期値へ全リセット」は全項目の初期値を送信し、「クリア」は送信せずにパッドを閉じます。パッドとギミックの編集内容はセッション内だけで保持します。
 - **Phase 28 | 表示と操作の改善**　3D プロップの輪郭と床のグリッドで暗い素材の形状を確認できます。アバター診断では PC・Quest のランクを色分けし、削減項目があるときはプランを開いた状態で表示します。
 - **Phase 27 | 3D Lab で試着**　「VRChat・Unity 素材」のテクスチャ、ワールド素材、3D プロップから試着ボタンを押すと、ファイルを保存せずに「GLB / VRM 監査」で WebGL プレビューが開きます。GLB は生成した形状を表示し、PBR 3 枚組・MatCap・Toon ランプは球体に適用します。素材試着時の統計は表示用の球体を含みます。「ワイヤーフレーム表示」で三角形の分割を確認できます。試着データは `workspace.json` に保存されません。
 - **Phase 26 | アバターランク診断・最適化** は Tool Studio →「VRChat・Unity 素材」の第 5 モードです。64 MiB 以下の GLB / VRM または 4 種のプリセットから、PC・Quest の推定ランクと目標までの削減量を確認できます。11 項目の簡易診断で、PhysBone は揺れ物から、画像メモリは埋め込み PNG / JPEG から、ダウンロード容量は入力ファイルのサイズから推定します。実測値は手入力でき、最終判定は VRChat SDK で確認してください。
   - 優先順の計画（Markdown）、診断結果（JSON）、Unity Editor 用 C# を個別・ZIP・`.unitypackage` で保存できます。Unity でルートを選び、`Tools/VR Forge/Avatar Optimizer` から診断します。設定を適用すると共有テクスチャの Max Size と Android の ASTC 6×6 設定が変わります。元画像は保持されます。
-- **Phase 25 | Unity パッケージの直接出力** では「VRChat・Unity 素材」の全 5 モードから「.unitypackage 保存」で素材と設定をまとめて書き出せます。デスクトップ版では保存先を選択でき（上限 16 MiB）、Web 版ではブラウザーからダウンロードできます。Unity にインポートすると、素材は `Assets/VRForge/` 内の種類別フォルダーに、エディター専用 C# は各素材の `Editor/` に入ります。同じパスの素材は再出力時も同じ GUID を使います。
+- **Phase 25 | Unity パッケージの直接出力** では「VRChat・Unity 素材」の全 6 モードから「.unitypackage 保存」で素材と設定をまとめて書き出せます。デスクトップ版では保存先を選択でき（上限 16 MiB）、Web 版ではブラウザーからダウンロードできます。Unity にインポートすると、素材は `Assets/VRForge/` 内の種類別フォルダーに、エディター専用 C# は各素材の `Editor/` に入ります。同じパスの素材は再出力時も同じ GUID を使います。
 - **Academy ＆ Portfolio Studio 拡充** では Phase 14〜20 の専門用語 12 語を追加し、用語集は計 124 語になりました。追加用語から対応ツールを直接開けます。Portfolio Studio では MR 安全設計、ハンドトラッキング、テクスチャ圧縮、XR 回帰 CI の 4 種の STAR テンプレートを使え、提出前チェックで概要と STAR 欄の未記入箇所を検出します。
 
 ## 主な機能（7 ワークスペース）
@@ -75,7 +78,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 ## 開発・ビルドコマンド
 
-v0.4.0 のテスト構成はフロントエンド 66 ファイル・837 テストと Rust 104 テストです。
+v0.5.0 のフロントエンドテストは 70 ファイル・883 件です。
 
 ```bash
 pnpm install

@@ -48,7 +48,7 @@ function GimmickPad({ pad, send }: { pad: OscGimmickPad; send: (payload: OscGimm
   return <section className="stack rounded-lg border border-border p-3" aria-label="アバターギミック ライブパッド">
     <header>
       <h2>アバターギミック ライブパッド</h2>
-      <p className="break-words text-muted-foreground">{pad.avatarName} · {pad.controls.length} 件</p>
+      <p className="break-words text-muted-foreground">{pad.avatarName}・<span className="whitespace-nowrap">OSC パラメータ {pad.controls.length} 件</span></p>
     </header>
     <div className="row flex-wrap">
       <button type="button" disabled={!pad.controls.length} onClick={reset}>初期値へ全リセット</button>
@@ -284,8 +284,44 @@ function Osc() {
           }
         }}
       >
-        <div className="stack">
+        <div className="column gap-2">
           {!native && <p className="text-warning">ブラウザプレビューでは UDP を使えません</p>}
+          <label className="field">
+            Host
+            <input className="num" required value={host} onChange={(e) => setHost(e.target.value)} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="field">
+              送信 Port
+              <input
+                type="number"
+                className="num"
+                min={1}
+                max={65535}
+                required
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              待受 Port
+              <input
+                disabled={oscListening || pending}
+                className="num"
+                type="number"
+                min={LISTEN_PORT_MIN}
+                max={LISTEN_PORT_MAX}
+                aria-invalid={!!error}
+                value={receive}
+                onChange={(e) => setReceive(e.target.value)}
+              />
+            </label>
+          </div>
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
           {oscGimmickPad && <GimmickPad pad={oscGimmickPad} send={send} />}
           <label className="field">
             VRChat プリセット
@@ -305,24 +341,6 @@ function Osc() {
               ))}
             </select>
           </label>
-          <div className="row">
-            <label className="field flex-1">
-              Host
-              <input className="num" required value={host} onChange={(e) => setHost(e.target.value)} />
-            </label>
-            <label className="field w-24">
-              送信 Port
-              <input
-                type="number"
-                className="num"
-                min={1}
-                max={65535}
-                required
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-              />
-            </label>
-          </div>
           <label className="field">
             Address
             <input className="num" required value={addr} onChange={(e) => setAddr(e.target.value)} />
@@ -334,24 +352,6 @@ function Osc() {
           <button disabled={!native || sending} title={native ? undefined : 'UDP 送信はデスクトップ版専用です'} className="primary">
             {sending ? '送信中' : '送信 (Ctrl+Enter)'}
           </button>
-          <label className="field">
-            待受 Port
-            <input
-              disabled={oscListening || pending}
-              className="num"
-              type="number"
-              min={LISTEN_PORT_MIN}
-              max={LISTEN_PORT_MAX}
-              aria-invalid={!!error}
-              value={receive}
-              onChange={(e) => setReceive(e.target.value)}
-            />
-          </label>
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
           {native && (
             <label className="row">
               <input type="checkbox" checked={allowLan} disabled={oscListening || pending}
@@ -455,17 +455,19 @@ function Osc() {
         </div>
         <div className="spread px-4 pb-3">
           <h2>{source === 'capture' ? '録画リプレイ' : source === 'sample' ? '同梱サンプル' : 'OSC ログ'}</h2>
-          {!replay && <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
-            {paused ? 'ログ再開' : 'ログ一時停止'}
-          </button>}
-          {!replay && <button
-            onClick={() => {
-              app().clearOscLogs()
-              if (paused) pause([])
-            }}
-          >
-            クリア
-          </button>}
+          {!replay && <div className="row">
+            <button aria-pressed={!!paused} onClick={() => pause(paused ? null : oscLogs)}>
+              {paused ? 'ログ再開' : 'ログ一時停止'}
+            </button>
+            <button
+              onClick={() => {
+                app().clearOscLogs()
+                if (paused) pause([])
+              }}
+            >
+              クリア
+            </button>
+          </div>}
         </div>
         <div className="px-4 pb-3">
           <label>

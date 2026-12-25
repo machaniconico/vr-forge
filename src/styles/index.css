@@ -486,6 +486,11 @@ code {
   width: 460px;
   border-radius: var(--radius-surface) 0 0 var(--radius-surface);
 }
+.fixed[aria-live='polite']:has(> .toast) {
+  top: auto;
+  right: 20px;
+  bottom: 20px;
+}
 .toast {
   padding: 12px;
   overflow-wrap: anywhere;
@@ -950,6 +955,7 @@ iframe:focus {
 .osc-tree button { min-height: 32px; max-width: 100%; white-space: normal; text-align: left; }
 .osc-tree button[aria-pressed="true"] { color: var(--color-accent); }
 .studio-code { grid-template-columns: minmax(175px, 260px) minmax(0, 1fr); }
+.studio-code:where(:has(.atlas-slots)) { grid-template-columns: minmax(175px, 300px) minmax(0, 1fr); }
 .code-highlight {
   background: var(--color-surface-0);
   border: 1px solid var(--color-border-strong);
