@@ -56,7 +56,8 @@ export function LauncherRail({ checklist }: { checklist: readonly SubmissionChec
       link: { targetTab: 'lab', presetParams: { sceneId } },
       icon: Box,
       state: digits(`撮影 ${shots.length} 件`),
-      detail: sceneId === 'texture-budget' ? 'テクスチャ圧縮・VRAM' : sceneNames.get(sceneId) ?? 'Stereo Frustum',
+      detail: sceneId === 'vr-color-lab' ? 'VR カラー・OLED'
+        : sceneId === 'texture-budget' ? 'テクスチャ圧縮・VRAM' : sceneNames.get(sceneId) ?? 'Stereo Frustum',
       thumbnail: latestShot?.pngBase64 ? { src: latestShot.pngBase64, alt: latestShot.alt } : undefined,
     },
     {

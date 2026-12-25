@@ -127,6 +127,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       keywords: 'lab:texture-budget 3D Lab テクスチャ 予算 ASTC KTX2 BC7 VRAM 圧縮',
       run: link('lab', { panel: 'texture-budget' }),
     },
+    {
+      id: 'lab:vr-color-lab',
+      group: COMMAND_GROUPS.action,
+      label: 'VR カラー・OLED を開く',
+      keywords: 'lab:vr-color-lab 3D Lab HDR Black Smear Mura 暗部 トーンマッピング ACES AgX',
+      run: link('lab', { panel: 'vr-color-lab' }),
+    },
     action('capture', '3D Lab で撮影する', 'capture screenshot png スクリーンショット'),
     ...(native
       ? [action('toggle-osc', oscListening ? 'OSC の待受を停止する' : 'OSC の待受を開始する', 'udp listen vrchat')]

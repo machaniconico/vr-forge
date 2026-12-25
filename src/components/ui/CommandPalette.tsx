@@ -14,7 +14,8 @@ export function perform(action: CommandAction) {
   else if (action === 'toggle-osc') void toggleOsc()
   else if (action === 'capture') {
     // 3D Lab 表示中は画面を作り直さず、いまの条件のまま撮影する
-    if (app().activeTab === 'lab' && app().recent.labScene !== 'texture-budget') window.dispatchEvent(new Event(CAPTURE_EVENT))
+    const { activeTab, recent: { labScene } } = app()
+    if (activeTab === 'lab' && labScene !== 'texture-budget' && labScene !== 'vr-color-lab') window.dispatchEvent(new Event(CAPTURE_EVENT))
     else app().openDeepLink({ targetTab: 'lab', presetParams: { action: 'capture' } })
   } else {
     const work = artifact('新規作品')
