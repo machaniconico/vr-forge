@@ -23,7 +23,7 @@ import {
 } from '@/core/vrchatPropGlb'
 import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, exportTextFile, exportUnityPackage } from '@/lib/tauriBridge'
 import {
-  AVATAR_RANK_PRESETS, analyzeAvatarGlb, evaluateAvatarRank, generateAvatarOptimizerBundle, type AvatarRankInput,
+  AVATAR_RANK_PRESETS, analyzeAvatarGlb, evaluateAvatarRank, generateAvatarOptimizerBundle, type AvatarRankInput, type VrchatRank,
 } from '@/core/vrchatAvatarOptimizer'
 import { CodeHighlight } from './CodeHighlight'
 
@@ -92,7 +92,7 @@ function Split({ controls, children }: { controls: ReactNode; children: ReactNod
   </div>
 }
 
-type Action = { label: string; message: string; run: () => Promise<string | null | void> }
+type Action = { label: string; primary?: boolean; message: string; run: () => Promise<string | null | void> }
 function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean }) {
   const [busy, setBusy] = useState('')
   async function perform(action: Action) {
@@ -107,7 +107,8 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
     }
   }
   return <div className="row flex-wrap" aria-busy={!!busy}>
-    {actions.map(action => <button key={action.label} disabled={!!busy || disabled} onClick={() => void perform(action)}>
+    {actions.map(action => <button key={action.label} className={action.primary ? 'primary' : undefined}
+      disabled={!!busy || disabled} onClick={() => void perform(action)}>
       {action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />}
       {busy === action.label ? '処理中' : action.label}
     </button>)}
@@ -119,6 +120,7 @@ const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }
 function packageAction(folder: string, stem: string, entries: () => UnityPackageEntry[]): Action {
   return {
     label: '.unitypackage 保存',
+    primary: true,
     message: stem + '.unitypackage を保存しました',
     run: () => {
       const files = entries().map(entry => /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor)\.cs$/.test(entry.relativePath)
@@ -441,13 +443,16 @@ function PropPreview({ input }: { input: PropGlbInput }) {
   return <>
     <svg role="img" aria-label="3D プロップのプレビュー" viewBox="0 0 256 256"
       className="h-[clamp(9rem,28vh,18rem)] w-full bg-surface-0" fill={input.baseHex}>
+      <path d="M16 208H240 M8 224H248 M0 240H256 M128 194V252 M80 200L48 252 M176 200L208 252"
+        fill="none" stroke="var(--color-border)" strokeWidth={0.8} aria-hidden="true" />
       {faces.map(({ points, shade, depth }, i) => {
-        const light = shade * (1 - 0.7 * (near - depth) / span)
+        const light = Math.min(1, Math.max(0.32, shade * (1 - 0.7 * (near - depth) / span)))
         const fill = `color-mix(in srgb, ${tint} ${light * 100}%, var(--color-surface-0))`
-        return <polygon key={i} points={points} fill={fill} stroke={fill} strokeWidth={0.6} />
+        const stroke = `color-mix(in srgb, var(--color-foreground) 22%, ${fill})`
+        return <polygon key={i} points={points} fill={fill} stroke={stroke} strokeWidth={0.6} />
       })}
     </svg>
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-5">
       <label className="field num">Yaw {yaw}°
         <input type="range" min={-180} max={180} value={yaw} onChange={e => setYaw(e.target.valueAsNumber)} />
       </label>
@@ -479,7 +484,7 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
   </>}>
     <PropPreview key={input.kind} input={input} />
     <div className="row flex-wrap num">
-      <span>三角形 {stats.triangleCount}</span><span>頂点 {stats.vertexCount}</span><span>{stats.byteLength} B</span>
+      <span>三角形 {stats.triangleCount} · 頂点 {stats.vertexCount} · {stats.byteLength} B</span>
       <StatusIndicator tone="warn">Quest Rank 要確認</StatusIndicator>
     </div>
     <button type="button" className="self-start" onClick={() => tryOn({ kind: 'glb', name: filename, bytes: glb })}>
@@ -505,6 +510,14 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
 
 function displayMetric(metric: string, value: number) {
   return metric.endsWith('MiB') ? value.toFixed(2) : value.toLocaleString('ja-JP')
+}
+
+const rankClass: Record<VrchatRank, string> = {
+  Excellent: 'text-success',
+  Good: 'text-success',
+  Medium: 'text-warning',
+  Poor: 'text-warning',
+  'Very Poor': 'text-destructive',
 }
 
 export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
@@ -551,7 +564,10 @@ export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
     </fieldset>
   </>}>
     <div className="spread flex-wrap" role="status">
-      <h2>PC {report.pcRank}　Quest {report.questRank}</h2>
+      <h2 className="flex flex-wrap gap-x-4">
+        <span className={rankClass[report.pcRank]}>PC {report.pcRank}</span>
+        <span className={rankClass[report.questRank]}>Quest {report.questRank}</span>
+      </h2>
       <StatusIndicator tone={report.targetMet ? 'ok' : 'warn'}>
         {input.targetPlatform === 'pc' ? 'PC' : 'Quest'} {input.targetRank} {report.targetMet ? '達成' : '未達'}
       </StatusIndicator>
@@ -566,11 +582,12 @@ export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
             {displayMetric(m.metric, m.current)}
           </StatusIndicator></td>
           <td className="text-right">{displayMetric(m.metric, m.targetLimit)}</td>
-          <td>{m.pcRank}</td><td>{m.questRank}</td>
+          <td className={rankClass[m.pcRank]}>{m.pcRank}</td>
+          <td className={rankClass[m.questRank]}>{m.questRank}</td>
         </tr>)}</tbody>
       </table>
     </div>
-    {report.reductionPlan.length > 0 && <details>
+    {report.reductionPlan.length > 0 && <details open>
       <summary className="cursor-pointer">削減プラン（{report.reductionPlan.length} 件）・最優先は {report.reductionPlan[0].label}</summary>
       <ol className="list-decimal space-y-2 pl-6 pt-2">
         {report.reductionPlan.map(s => <li key={s.metric}>

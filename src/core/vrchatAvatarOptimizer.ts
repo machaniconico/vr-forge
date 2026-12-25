@@ -68,7 +68,7 @@ export type AvatarRankReport = {
 }
 
 export const AVATAR_RANK_PRESETS: AvatarRankInput[] = [
-  { avatarName: 'BOOTH 衣装フル装備 (Very Poor)', targetPlatform: 'pc', targetRank: 'Good',
+  { avatarName: 'BOOTH 衣装フル装備', targetPlatform: 'pc', targetRank: 'Good',
     polygons: 112000, skinnedMeshes: 12, basicMeshes: 6, materialSlots: 36, bones: 310,
     physBoneComponents: 24, physBoneTransforms: 180, physBoneColliders: 18, physBoneCollisionChecks: 540,
     textureMemoryMiB: 240, downloadSizeMiB: 115 },
