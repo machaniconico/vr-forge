@@ -314,6 +314,53 @@ fn collect_settings(
     }
 }
 
+fn collect_unity_player(text: &str, settings: &mut BTreeMap<String, String>) {
+    collect_settings(
+        text,
+        &["AndroidTargetArchitectures", "m_ActiveColorSpace"],
+        ':',
+        settings,
+    );
+    // Android also appears in other platform maps. Only read direct children of scriptingBackend.
+    let mut backend_indent = None;
+    let mut child_indent = None;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or_default().trim_end();
+        if line.is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if line.trim_start() == "scriptingBackend:" {
+            backend_indent = Some(indent);
+            child_indent = None;
+        } else if let Some(parent) = backend_indent {
+            if indent <= parent {
+                backend_indent = None;
+            } else if indent == *child_indent.get_or_insert(indent) {
+                if let Some(value) = line.trim_start().strip_prefix("Android:") {
+                    if let Ok(value) = value.trim().parse::<u32>() {
+                        settings.insert("scriptingBackend.Android".into(), value.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for (key, label) in [
+        ("scriptingBackend.Android", "Android IL2CPP"),
+        ("AndroidTargetArchitectures", "Android ARM64"),
+        ("m_ActiveColorSpace", "Linear Color Space"),
+    ] {
+        if let Some(value) = settings.get(key).and_then(|s| s.parse::<u32>().ok()) {
+            let enabled = if key == "AndroidTargetArchitectures" {
+                value & 2 != 0
+            } else {
+                value == 1
+            };
+            settings.insert(label.into(), enabled.to_string());
+        }
+    }
+}
+
 fn scan(
     root: &Path,
     max_files: usize,
@@ -464,6 +511,9 @@ fn scan(
                     _ => report.skipped_entries += 1,
                 }
             } else if settings {
+                if relative == Path::new("ProjectSettings/ProjectSettings.asset") {
+                    collect_unity_player(&content, &mut report.unity_settings);
+                }
                 collect_settings(
                     &content,
                     &[
@@ -485,6 +535,8 @@ fn scan(
                         "vr.InstancedStereo",
                         "vr.MobileMultiView",
                         "r.MobileHDR",
+                        "r.MobileMSAA",
+                        "bInsightPassthroughEnabled",
                         "r.MSAACount",
                         "r.ForwardShading",
                     ],
@@ -730,6 +782,9 @@ fn collect_godot(text: &str, settings: &mut BTreeMap<String, String>) {
                 key.as_str(),
                 "xr/openxr/enabled"
                     | "xr/shaders/enabled"
+                    | "xr/openxr/foveation_level"
+                    | "rendering/vrs/mode"
+                    | "display/window/vsync/vsync_mode"
                     | "rendering/renderer/rendering_method"
                     | "rendering/renderer/rendering_method.mobile"
                     | "rendering/anti_aliasing/quality/msaa_3d"
@@ -1498,6 +1553,49 @@ mod tests {
         let target = root.join(path);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(target, content).unwrap();
+    }
+
+    #[test]
+    fn scans_android_player_flags_only_in_player_settings() {
+        let root = tempfile::tempdir().unwrap();
+        fixture(
+            root.path(),
+            "ProjectSettings/QualitySettings.asset",
+            "m_ActiveColorSpace: 9",
+        );
+        for (backend, arch, color, expected) in [(1, 3, 1, "true"), (0, 5, 0, "false")] {
+            fixture(root.path(), "ProjectSettings/ProjectSettings.asset",
+                &format!("PlayerSettings:\n  scriptingBackend:\n    Standalone: 0\n    Android: {backend} # backend\n  other:\n    Android: 9\n  AndroidTargetArchitectures: {arch}\n  m_ActiveColorSpace: {color}"));
+            let settings = scan(root.path(), SCAN_LIMIT, SCAN_TIME, |_| true)
+                .unwrap()
+                .unity_settings;
+            assert_eq!(settings["scriptingBackend.Android"], backend.to_string());
+            assert_eq!(settings["AndroidTargetArchitectures"], arch.to_string());
+            assert_eq!(settings["m_ActiveColorSpace"], color.to_string());
+            for label in ["Android IL2CPP", "Android ARM64", "Linear Color Space"] {
+                assert_eq!(settings[label], expected);
+            }
+        }
+    }
+
+    #[test]
+    fn scans_mobile_renderer_passthrough_and_godot_xr_settings() {
+        let root = tempfile::tempdir().unwrap();
+        fixture(root.path(), "Config/DefaultEngine.ini",
+            "[/Script/Engine.RendererSettings]\nvr.InstancedStereo=True\nr.MobileHDR=False\nr.MobileMSAA=4 ; samples\n[XR]\nbInsightPassthroughEnabled=True");
+        fixture(root.path(), "project.godot",
+            "[xr]\nopenxr/foveation_level=2\n[rendering]\nvrs/mode=1\n[display]\nwindow/vsync/vsync_mode=0");
+        let report = scan(root.path(), SCAN_LIMIT, SCAN_TIME, |_| true).unwrap();
+        assert_eq!(report.unreal_settings["vr.InstancedStereo"], "True");
+        assert_eq!(report.unreal_settings["r.MobileHDR"], "False");
+        assert_eq!(report.unreal_settings["r.MobileMSAA"], "4");
+        assert_eq!(report.unreal_settings["bInsightPassthroughEnabled"], "True");
+        assert_eq!(report.godot_settings["xr/openxr/foveation_level"], "2");
+        assert_eq!(report.godot_settings["rendering/vrs/mode"], "1");
+        assert_eq!(
+            report.godot_settings["display/window/vsync/vsync_mode"],
+            "0"
+        );
     }
 
     #[test]

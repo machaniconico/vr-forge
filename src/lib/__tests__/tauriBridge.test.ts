@@ -1,4 +1,4 @@
-import { adbListDeviceFiles, adbPullDeviceFile, adbPushDeviceFile, adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
+import { adbDumpRecentLogcat, adbListDeviceFiles, adbPullDeviceFile, adbPushDeviceFile, adbEnableWireless, adbDisconnectWireless, adbApplyQuestTuning, adbSampleDevicePerf,
   inspectApkArchive, adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -175,4 +175,15 @@ it('guards device operations on Web and maps desktop payloads', async () => {
   expect(invoke).toHaveBeenLastCalledWith('detect_scrcpy')
   await stopScrcpy()
   expect(invoke).toHaveBeenLastCalledWith('stop_scrcpy')
+})
+
+it('rejects Logcat dumps on Web and forwards the serial and optional count on desktop', async () => {
+  await expect(adbDumpRecentLogcat('quest')).rejects.toThrow('デスクトップ版')
+  expect(invoke).not.toHaveBeenCalled()
+  vi.stubGlobal('window', {})
+  vi.mocked(invoke).mockResolvedValueOnce('log')
+  await expect(adbDumpRecentLogcat('quest')).resolves.toBe('log')
+  expect(invoke).toHaveBeenLastCalledWith('adb_dump_recent_logcat', { serial: 'quest', lines: null })
+  await adbDumpRecentLogcat('quest', 500)
+  expect(invoke).toHaveBeenLastCalledWith('adb_dump_recent_logcat', { serial: 'quest', lines: 500 })
 })

@@ -145,15 +145,24 @@ fn execution_error(status: ExitStatus, bytes: &[u8]) -> String {
     )
 }
 
+fn successful_stdout(
+    cmd: &mut Command,
+    seconds: u64,
+    recording: Option<&AdbRecordingState>,
+) -> Response<File> {
+    let (status, out, errors) = capture_output(cmd, seconds, recording)?;
+    if !status.success() {
+        return Err(execution_error(status, &failure_output(out, errors)?));
+    }
+    Ok(out)
+}
+
 fn output(
     cmd: &mut Command,
     seconds: u64,
     recording: Option<&AdbRecordingState>,
 ) -> Response<Vec<u8>> {
-    let (status, mut out, errors) = capture_output(cmd, seconds, recording)?;
-    if !status.success() {
-        return Err(execution_error(status, &failure_output(out, errors)?));
-    }
+    let mut out = successful_stdout(cmd, seconds, recording)?;
     let err = |e: std::io::Error| format!("ADB: {e}");
     out.rewind().map_err(err)?;
     let mut bytes = Vec::new();
@@ -762,6 +771,36 @@ pub(crate) async fn adb_record_screen(
 #[derive(Serialize)]
 pub(crate) struct AdbLogLine {
     text: String,
+}
+
+fn recent_logcat_command(path: &Path, serial: &str, lines: Option<u32>) -> Response<Command> {
+    let mut cmd = command(path, Some(serial))?;
+    let clamped = lines.unwrap_or(500).clamp(1, 2000);
+    cmd.args(["logcat", "-d", "-v", "time", "-t", &clamped.to_string()]);
+    Ok(cmd)
+}
+
+const LOGCAT_LIMIT: usize = 2 * 1024 * 1024;
+
+fn recent_logcat_text(mut out: File) -> std::io::Result<String> {
+    let start = out.metadata()?.len().saturating_sub(LOGCAT_LIMIT as u64);
+    out.seek(std::io::SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    out.take(LOGCAT_LIMIT as u64).read_to_end(&mut bytes)?;
+    // Replacement characters can expand invalid input beyond the byte budget.
+    let text = String::from_utf8_lossy(&bytes);
+    let offset = text.ceil_char_boundary(text.len().saturating_sub(LOGCAT_LIMIT));
+    Ok(text[offset..].to_owned())
+}
+
+#[tauri::command]
+pub(crate) async fn adb_dump_recent_logcat(serial: String, lines: Option<u32>) -> Response<String> {
+    worker(move || {
+        let mut cmd = recent_logcat_command(&adb_path()?, &serial, lines)?;
+        let out = successful_stdout(&mut cmd, 15, None)?;
+        recent_logcat_text(out).map_err(|e| format!("ADB: {e}"))
+    })
+    .await
 }
 
 fn logcat_header(line: &str) -> Option<&str> {
@@ -1485,6 +1524,46 @@ pub(crate) async fn launch_scrcpy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recent_logcat_validates_serial_and_bounds_lines() {
+        let path = Path::new("adb");
+        for (lines, count) in [
+            (None, "500"),
+            (Some(0), "1"),
+            (Some(5000), "2000"),
+            (Some(37), "37"),
+        ] {
+            let cmd = recent_logcat_command(path, "quest:5555", lines).unwrap();
+            assert_eq!(
+                cmd.get_args().collect::<Vec<_>>(),
+                [
+                    "-s",
+                    "quest:5555",
+                    "logcat",
+                    "-d",
+                    "-v",
+                    "time",
+                    "-t",
+                    count
+                ]
+            );
+        }
+        for bad in ["", "-d", "abc;id", "a b"] {
+            assert!(recent_logcat_command(path, bad, None).is_err());
+        }
+    }
+
+    #[test]
+    fn recent_logcat_keeps_a_bounded_utf8_tail() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![0xff; LOGCAT_LIMIT + 1]).unwrap();
+        file.write_all("直近".as_bytes()).unwrap();
+        let text = recent_logcat_text(file).unwrap();
+        assert!(text.len() <= LOGCAT_LIMIT);
+        assert!(text.ends_with("直近"));
+    }
+
     #[test]
     fn sdcard_paths_are_bounded_and_shell_safe() {
         for path in [

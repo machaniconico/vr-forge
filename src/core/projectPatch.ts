@@ -43,13 +43,22 @@ export function buildUnifiedDiff(before: string, after: string, path: string): s
 
 const newline = (s: string) => s.includes('\r\n') ? '\r\n' : '\n'
 
-function enableSettings(text: string, section: string, keys: string[], value: string) {
+function matchesValue(current: string | undefined, target: string) {
+  if (target === 'True' || target === 'true') return /^(true|1)$/i.test(current ?? '')
+  if (target === 'False') return /^(false|0)$/i.test(current ?? '')
+  return current === target
+}
+
+function setSettings(text: string, section: string, values: Record<string, string>) {
+  const keys = Object.keys(values)
+  if (!keys.length) return text
+  const godot = section === 'xr' || section === 'display'
   const eol = newline(text)
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
   const lines = text.slice(bom.length).split(/(?<=\n)/)
   let current = '', insert = -1
   const found = new Set<string>()
-  const normalize = (s: string) => section === 'xr' ? s : s.toLowerCase()
+  const normalize = (s: string) => godot ? s : s.toLowerCase()
   for (const [i, line] of lines.entries()) {
     const header = line.match(/^\s*\[([^\]]+)\]/)
     if (header) current = normalize(header[1])
@@ -57,17 +66,17 @@ function enableSettings(text: string, section: string, keys: string[], value: st
     const setting = line.match(/^([ \t]*([^=;#\s]+)[ \t]*=[ \t]*)([^;#\r\n]*?)([ \t]*(?:[;#].*)?)(?:\r?\n)?$/)
     if (!setting) continue
     const key = keys.find(k => (current === normalize(section) && normalize(setting[2]) === normalize(k)) ||
-      (section === 'xr' && !current && setting[2] === 'xr/' + k))
+      (godot && !current && setting[2] === section + '/' + k))
     if (!key) continue
     found.add(key)
-    if (!/^(true|1)$/i.test(setting[3])) lines[i] = setting[1] + value + line.slice(setting[1].length + setting[3].length)
+    if (!matchesValue(setting[3], values[key])) lines[i] = setting[1] + values[key] + line.slice(setting[1].length + setting[3].length)
   }
   const missing = keys.filter(k => !found.has(k))
   if (missing.length) {
     const index = insert < 0 ? lines.length : insert
     const prefix = index && !lines[index - 1].endsWith('\n') ? eol : ''
     const header = insert < 0 ? '[' + section + ']' + eol : ''
-    lines.splice(index, 0, prefix + header + missing.map(k => k + '=' + value).join(eol) + eol)
+    lines.splice(index, 0, prefix + header + missing.map(k => k + '=' + values[k]).join(eol) + eol)
   }
   return bom + lines.join('')
 }
@@ -128,19 +137,47 @@ export interface PatchCandidate {
 
 export function suggestProjectPatches(report: ProjectAuditReport): PatchCandidate[] {
   const candidates: PatchCandidate[] = []
-  const enabled = (value?: string) => /^(true|1)$/i.test(value ?? '')
-  const stereo = ['vr.InstancedStereo', 'r.ForwardShading']
-  if (report.engines.includes('Unreal') && stereo.some(k => !enabled(report.unrealSettings[k]))) {
-    candidates.push({ title: 'Unreal / Instanced Stereo と Forward Shading を有効化',
+  if (report.engines.includes('Unreal')) {
+    const settings = report.unrealSettings
+    const renderer: Record<string, string> = {}
+    const changes: string[] = []
+    if (!matchesValue(settings['vr.InstancedStereo'], 'True') || !matchesValue(settings['r.ForwardShading'], 'True')) {
+      renderer['vr.InstancedStereo'] = 'True'
+      renderer['r.ForwardShading'] = 'True'
+      changes.push('Instanced Stereo と Forward Shading を有効化')
+    }
+    if (Object.hasOwn(settings, 'r.MobileHDR') && !matchesValue(settings['r.MobileHDR'], 'False')) {
+      renderer['r.MobileHDR'] = 'False'
+      changes.push('Mobile HDR を無効化')
+    }
+    if (changes.length) candidates.push({ title: 'Unreal / ' + changes.join('、'),
       relativePath: 'Config/DefaultEngine.ini',
-      transform: before => enableSettings(before ?? '', '/Script/Engine.RendererSettings', stereo, 'True') })
+      transform: before => setSettings(before ?? '', '/Script/Engine.RendererSettings', renderer) })
   }
-  const xr = ['openxr/enabled', 'shaders/enabled']
-  if (report.engines.includes('Godot') && xr.some(k => !enabled(report.godotSettings?.['xr/' + k]))) {
-    candidates.push({ title: 'Godot / OpenXR と XR シェーダーを有効化', relativePath: 'project.godot',
+  if (report.engines.includes('Godot')) {
+    const settings = report.godotSettings ?? {}
+    const xr: Record<string, string> = {}
+    const display: Record<string, string> = {}
+    const changes: string[] = []
+    if (!matchesValue(settings['xr/openxr/enabled'], 'true') || !matchesValue(settings['xr/shaders/enabled'], 'true')) {
+      xr['openxr/enabled'] = 'true'
+      xr['shaders/enabled'] = 'true'
+      changes.push('OpenXR と XR シェーダーを有効化')
+    }
+    const foveation = settings['xr/openxr/foveation_level']
+    if (foveation !== undefined && foveation !== '2') {
+      xr['openxr/foveation_level'] = '2'
+      changes.push('フォービエーションを 2 に設定')
+    }
+    const vsync = settings['display/window/vsync/vsync_mode']
+    if (vsync !== undefined && vsync !== '0') {
+      display['window/vsync/vsync_mode'] = '0'
+      changes.push('VSync を無効化')
+    }
+    if (changes.length) candidates.push({ title: 'Godot / ' + changes.join('、'), relativePath: 'project.godot',
       transform: before => {
         if (before === null) throw new Error('project.godot が見つかりません。再スキャンしてください。')
-        return enableSettings(before, 'xr', xr, 'true')
+        return setSettings(setSettings(before, 'xr', xr), 'display', display)
       } })
   }
   if (report.engines.includes('Unity') && !Object.hasOwn(report.unitySettings, headTracking)) {

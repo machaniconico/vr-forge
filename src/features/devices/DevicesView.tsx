@@ -65,9 +65,10 @@ export default function DevicesView() {
     <Tabs names={Object.values(panelNames)} index={panels.indexOf(tab)} change={index => change(panels[index])}>
       <Activity mode={tab === 'crash' ? 'visible' : 'hidden'}>
         <CrashAnalyzerPanel rawLog={crashLog} deviceName={crashDeviceName}
+          deviceSerial={desktop && connected ? device.serial : undefined}
           onLogChange={(text, newSource) => {
             setCrashLog(text)
-            if (newSource) setCrashDeviceName('')
+            if (newSource) setCrashDeviceName(newSource === 'device' ? deviceName : '')
           }} />
       </Activity>
       <div hidden={tab === 'crash'} className={'scroll [overflow-wrap:anywhere]' + (desktop ? '' : ' w-full max-w-[920px] mx-auto')}>

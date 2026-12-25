@@ -81,6 +81,7 @@ pub fn run() {
             adb::adb_capture_screenshot,
             adb::adb_record_screen,
             adb::adb_setup_reverse,
+            adb::adb_dump_recent_logcat,
             adb::adb_start_logcat,
             adb::adb_stop_logcat,
             sys::inspect_openxr_diagnostics,

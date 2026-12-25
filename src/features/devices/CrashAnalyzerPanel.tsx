@@ -5,21 +5,24 @@ import {
   analyzeCrashLog, buildCrashReportMarkdown, CRASH_SAMPLES, crashCategoryLabels, crashEngineLabels,
   crashSeverityLabels, crashStatusLabels, decodeLogBytes, redactSensitiveLog, type CrashSeverity, type CrashStatus,
 } from '@/core/crashAnalyzer'
-import { exportTextFile } from '@/lib/tauriBridge'
+import { adbDumpRecentLogcat, exportTextFile, getPlatformCapabilities } from '@/lib/tauriBridge'
 
 const statusTones: Record<CrashStatus, StatusTone> = { clean: 'ok', warnings: 'warn', crashed: 'error' }
 const severityTones: Record<CrashSeverity, StatusTone> = { critical: 'error', high: 'warn', medium: 'warn', info: 'off' }
 const eventPageSize = 25
 
-export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
+export function CrashAnalyzerPanel({ rawLog, deviceName, deviceSerial, onLogChange }: {
   rawLog: string
   deviceName?: string
-  onLogChange: (log: string, newSource?: boolean) => void
+  deviceSerial?: string
+  onLogChange: (log: string, newSource?: boolean | 'device') => void
 }) {
   const fileId = useId()
   const samplesId = useId()
   const exportHintId = useId()
-  const fileRead = useRef(0)
+  const desktop = getPlatformCapabilities().adbDeviceHub
+  const [fetching, setFetching] = useState(false)
+  const logRead = useRef(0)
   const [fileState, setFileState] = useState({ reading: false, error: '' })
   const [fileSource, setFileSource] = useState<{ name: string; log: string }>()
   const [appVersion, setAppVersion] = useState('')
@@ -42,15 +45,32 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
   const shownEvents = Math.min(eventLimit, analysis.findings.length)
 
   useEffect(() => {
+    setFetching(false)
     setFileState(state => state.reading ? { reading: false, error: '' } : state)
-    return () => { fileRead.current++ }
+    return () => { logRead.current++ }
   }, [])
 
-  function replaceLog(text: string, newSource = false, importedName?: string) {
-    fileRead.current++
+  function replaceLog(text: string, newSource: boolean | 'device' = false, importedName?: string) {
+    logRead.current++
+    setFetching(false)
     setFileState({ reading: false, error: '' })
     setFileSource(importedName ? { name: importedName, log: text } : undefined)
     onLogChange(text, newSource)
+  }
+
+  async function fetchDeviceLog() {
+    if (!desktop || !deviceSerial || fetching || fileState.reading) return
+    const request = ++logRead.current
+    setFetching(true)
+    try {
+      const text = await adbDumpRecentLogcat(deviceSerial, 500)
+      if (request === logRead.current) replaceLog(text, 'device')
+    } catch (error) {
+      if (request === logRead.current) {
+        setFetching(false)
+        fail(error)
+      }
+    }
   }
 
   async function readFile(file: File) {
@@ -58,13 +78,13 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
       setFileState({ reading: false, error: '.log または .txt ファイルを選択してください。' })
       return
     }
-    const request = ++fileRead.current
+    const request = ++logRead.current
     setFileState({ reading: true, error: '' })
     try {
       const content = decodeLogBytes(new Uint8Array(await file.arrayBuffer()))
-      if (request === fileRead.current) replaceLog(content, true, file.name)
+      if (request === logRead.current) replaceLog(content, true, file.name)
     } catch {
-      if (request === fileRead.current) setFileState({ reading: false, error: 'ログを読み込めませんでした。ファイルを選び直してください。' })
+      if (request === logRead.current) setFileState({ reading: false, error: 'ログを読み込めませんでした。ファイルを選び直してください。' })
     }
   }
 
@@ -84,13 +104,22 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, onLogChange }: {
       <section className="panel scroll pad min-w-0 max-[760px]:max-h-none!" aria-label="ログ入力">
         <div className="stack">
           <h2>ログ入力</h2>
+          <button disabled={!desktop || !deviceSerial || fetching || fileState.reading}
+            aria-busy={fetching} onClick={fetchDeviceLog}>
+            {fetching ? '実機ログを取得中' : '実機から直近ログを取得'}
+          </button>
+          <p className="text-muted-foreground">
+            {!desktop ? '実機ログの取得はデスクトップ版で利用できます。' : !deviceSerial
+              ? '「実機と APK」で端末を接続し、USB デバッグを許可してください。'
+              : '選択中の端末から Logcat の直近 500 行を読み込みます。'}
+          </p>
           <div className="grid gap-2" role="group" aria-labelledby={samplesId}>
             <h3 id={samplesId}>サンプルログで試す</h3>
             {CRASH_SAMPLES.map(sample => (
               <button className="justify-start" key={sample.id} onClick={() => replaceLog(sample.log, true)}>{sample.label}</button>
             ))}
           </div>
-          <FilePickButton label="ログファイル（.log / .txt）" accept=".log,.txt" disabled={fileState.reading}
+          <FilePickButton label="ログファイル（.log / .txt）" accept=".log,.txt" disabled={fileState.reading || fetching}
             fileName={fileSource?.log === rawLog ? fileSource.name : undefined} aria-invalid={!!fileState.error} aria-describedby={fileState.error ? fileId : undefined}
             onFileChange={file => void readFile(file)} />
           {fileState.reading && <p role="status">ファイルを読み込み中</p>}

@@ -396,6 +396,8 @@ export const adbCaptureScreenshot = (serial: string) => desktopInvoke<string>('a
 export const adbRecordScreen = (serial: string, durationSecs: number) =>
   desktopInvoke<string | null>('adb_record_screen', { serial, durationSecs })
 export const adbSetupReverse = (serial: string, port: number) => desktopInvoke<string>('adb_setup_reverse', { serial, port })
+export const adbDumpRecentLogcat = (serial: string, lines?: number): Promise<string> =>
+  desktopInvoke<string>('adb_dump_recent_logcat', { serial, lines: lines ?? null })
 export const adbStartLogcat = (serial: string, preset: LogcatPreset, customFilter: string | null,
   onLines: (lines: AdbLogLine[]) => void) => desktopInvoke<void>('adb_start_logcat', {
     serial, preset, customFilter, ...(inTauri() ? { lines: new Channel(onLines) } : {}),

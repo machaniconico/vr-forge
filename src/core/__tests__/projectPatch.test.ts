@@ -68,3 +68,39 @@ it('skips compliant and unrelated projects', () => {
     godotSettings: { 'xr/openxr/enabled': 'true', 'xr/shaders/enabled': 'true' },
     unrealSettings: { 'vr.InstancedStereo': 'True', 'r.ForwardShading': '1' } })).toEqual([])
 })
+
+it('enables stereo and disables Mobile HDR together without changing other sections', () => {
+  const [patch] = suggestProjectPatches({ ...report, engines: ['Unreal'], unrealSettings: {
+    'vr.InstancedStereo': 'False', 'r.ForwardShading': '1', 'r.MobileHDR': 'True',
+  } })
+  expect(patch.relativePath).toBe('Config/DefaultEngine.ini')
+  const input = '[Other]\nr.MobileHDR=True\n[/Script/Engine.RendererSettings]\nvr.InstancedStereo=False\nr.ForwardShading=1\nr.MobileHDR = True ; hdr'
+  const output = patch.transform(input)
+  expect(output).toBe(input.replace('Stereo=False', 'Stereo=True').replace('True ; hdr', 'False ; hdr'))
+  expect(patch.transform(output)).toBe(output)
+})
+
+it('sets Godot foveation and VSync in sections and in flat paths', () => {
+  const [patch] = suggestProjectPatches({ ...report, engines: ['Godot'], godotSettings: {
+    'xr/openxr/enabled': 'true', 'xr/shaders/enabled': 'true',
+    'xr/openxr/foveation_level': '1', 'display/window/vsync/vsync_mode': '1',
+  } })
+  expect(patch.relativePath).toBe('project.godot')
+  for (const input of [
+    '\uFEFF[xr]\r\nopenxr/foveation_level=1 ; old\r\n[display]\r\nwindow/vsync/vsync_mode=1\r\n[other]\r\nwindow/vsync/vsync_mode=1',
+    'xr/openxr/foveation_level=1\ndisplay/window/vsync/vsync_mode=1',
+  ]) {
+    const output = patch.transform(input)
+    expect(output).toBe(input.replace('level=1', 'level=2').replace('mode=1', 'mode=0'))
+    expect(patch.transform(output)).toBe(output)
+  }
+  expect(() => patch.transform(null)).toThrow()
+})
+
+it('leaves matching mobile and XR values alone', () => {
+  expect(suggestProjectPatches({ ...report, engines: ['Godot', 'Unreal'],
+    unrealSettings: { 'vr.InstancedStereo': '1', 'r.ForwardShading': 'True', 'r.MobileHDR': '0' },
+    godotSettings: { 'xr/openxr/enabled': 'true', 'xr/shaders/enabled': 'true',
+      'xr/openxr/foveation_level': '2', 'display/window/vsync/vsync_mode': '0' },
+  })).toEqual([])
+})

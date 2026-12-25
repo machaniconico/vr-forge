@@ -1,3 +1,4 @@
+import * as bridge from '@/lib/tauriBridge'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { buildCommands, filterCommands } from '@/core/commands'
@@ -118,4 +119,23 @@ it('hides the selected file name when an external log replaces its contents', ()
     expect(html).not.toContain('old.log')
     expect(html).toContain('未選択')
   } finally { retainedFile.current = false }
+})
+
+it('enables recent Logcat only for a connected desktop device', () => {
+  const panel = (deviceSerial?: string) => renderToStaticMarkup(
+    <CrashAnalyzerPanel rawLog="" deviceSerial={deviceSerial} onLogChange={vi.fn()} />)
+  const disabled = /<button[^>]*disabled[^>]*>実機から直近ログを取得</
+  expect(panel('quest')).toMatch(disabled)
+  expect(panel()).toContain('実機ログの取得はデスクトップ版')
+  const capabilities = vi.spyOn(bridge, 'getPlatformCapabilities')
+  try {
+    capabilities.mockReturnValue({ ...bridge.getPlatformCapabilities(), platform: 'desktop', adbDeviceHub: true })
+    expect(panel()).toMatch(disabled)
+    expect(panel()).toContain('USB デバッグ')
+    expect(panel('quest')).not.toMatch(disabled)
+    expect(panel('quest')).toContain('実機から直近ログを取得')
+    expect(panel('quest')).toContain('直近 500 行')
+  } finally {
+    capabilities.mockRestore()
+  }
 })
