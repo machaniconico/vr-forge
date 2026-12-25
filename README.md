@@ -4,10 +4,10 @@ VR 開発会社への就職レベル到達と、学んだ知識・制作した V
 
 ## DevKit の使い方
 
-Dashboard のランチャーから6つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断`、`VAC`、`netcode-budget` を検索して Enter で対象タブを開けます。
+Dashboard のランチャーから 6 つのワークスペースへ移動できます。どの画面でも `Ctrl+K` でコマンドパレットを開き、`Scaffold`、`VMC`、`Logcat`、`OpenXR 診断`、`VAC`、`netcode-budget` を検索して Enter で対象タブを開けます。
 
 - **プロジェクト生成**（Tool Studio）では Unity 6（URP・OpenXR・XRI）、Unreal Engine 5（OpenXR）、Godot 4（OpenXR）、WebXR（Three.js・A-Frame）の雛形とセットアップ手順を生成します。ZIP でダウンロードでき、デスクトップ版ではフォルダにも書き出せます。
-- **ローカルプロジェクト監査**（Calculators）では Godot の OpenXR・XR シェーダー設定と Unity Android の頭部トラッキング設定を確認できます。推奨パッチは差分を確認して適用し、直前の変更は `.vr-forge-backups/` からロールバックできます。
+- **ローカルプロジェクト監査**（Calculators）では Unity・Unreal・Godot の XR プロジェクト設定を確認できます。推奨パッチは差分を確認して適用し、直前の変更は `.vr-forge-backups/` からロールバックできます。
 - **3D Lab** では GLSL を編集してシェーダーを試し、GLB / VRM のボーン割り当てや VRM の Spring Bone を解析できます。WebXR のローカル配信では USB 接続した HMD に ADB ポート転送でシーンやモデルを表示できます。LAN 公開は任意です。
 - **仮想入力 / VMC**（Tool Studio）では HMD・腰・両手の仮想 6DoF 入力を使った VMC と、コントローラー入力を使った VRChat OSC を試せます。手動入力とシナリオ再生でメッセージを確認し、単発送信・ループ送信やモック応答をテストできます。
 
@@ -48,17 +48,28 @@ Dashboard のランチャーから6つのワークスペースへ移動できま
 
 判定は設計用の目安です。MTU 超過、端末下り 1000 kbps 以上、サーバー総下り 50 Mbps 以上、体感遅延 100 ms 以上のいずれかで「注意」とします。端末下り 3000 kbps 以上、サーバー総下り 150 Mbps 以上、体感遅延 180 ms 以上のいずれかで「過負荷」を優先します。
 
+## Phase 21〜23 ＆ Academy / Portfolio 拡充
+
+- **Phase 21 | Calculators → ボトルネック診断** では CPU / GPU のフレーム時間、VRAM、メモリ帯域、サーマル、遅延・再投影から原因候補の上位 3 件と優先対策を提示します。対策から関連ツールを 1 クリックで開き、診断レポートを Markdown で出力できます。`Ctrl+K` の検索語は `bottleneck-wizard` です。
+- **Phase 22 | Calculators → HMD 比較・移植** では 15 種の HMD プロファイルから最大 6 台を選び、仕様をマトリクスで横並びに比較できます。移植元から移植先への差分、推定難易度、優先順のチェックリストを確認し、移植計画を Markdown で出力できます。`Ctrl+K` の検索語は `hmd-porting` です。
+- **Phase 23 | Tool Studio → XR シナリオ** では 6DoF、ハンドジェスチャー、OSC、予算アサーションを組み合わせた決定論的リプレイシナリオを編集できます。4 トラックの SVG タイムラインでイベントを確認し、JSON / Node.js / Unity C# で出力できます。`Ctrl+K` の検索語は `studio:xr-scenario` です。
+- **Academy ＆ Portfolio Studio 拡充** では Phase 14〜20 の専門用語 12 語を追加し、用語集は計 124 語になりました。追加用語から対応ツールを直接開けます。Portfolio Studio では MR 安全設計、ハンドトラッキング、テクスチャ圧縮、XR 回帰 CI の 4 種の STAR テンプレートを使え、提出前チェックで概要と STAR 欄の未記入箇所を検出します。
+
 ## 主な機能（7 ワークスペース）
+
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
-2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、ネットコード帯域、プロファイラ CSV 比較、GLB / VRM 監査記録、ストア審査プリフライト。
+2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、ネットコード帯域、プロファイラ CSV 比較、GLB / VRM 監査記録、ストア審査プリフライト、ボトルネック診断、HMD 比較・移植。
 3. **3D Lab**: Three.js の基本4シーン（Stereo Frustum / 4 座標系 & Quaternion / Locomotion & Vignette / GPU Profiler & Overdraw）、計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）と作品添付。
-4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）＆ 8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）。
+4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）、8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）、XR 回帰 CI、XR シナリオ（入力リプレイ・回帰シナリオ出力）。
 5. **Devices**（`Ctrl+5`）で Meta Quest / Android XR の接続確認、APK 管理、Logcat の絞り込みと保存、スクリーンショットの作品添付、MP4 録画ができます。PCVR の OpenXR 診断ではランタイム候補と API レイヤーを確認できます。
-6. **Academy**: 6 トラック 24 レッスン、基礎クイズ 24 問、技術面接・実務トラブル演習 12 問、専門用語集 112 語(超入門 / 基礎 / 現場の難易度とやさしいひとこと解説付き)。「入門・機材ガイド」は HTML をかじった程度の初学者向けの Level 0〜4(コピーして動く A-Frame サンプル付き)と、VR 機材のハードウェア開発を扱う H-1〜H-3(6 大サブシステム、BOM 構成比の公開推定、EVT / DVT / PVT の試作ゲート)の 8 モジュールで、用語は単語辞書、検証は Calculators / 3D Lab / Tool Studio へ 1 クリックで移れます。用語はどの画面からでも「単語辞書」(Ctrl+Shift+D)で開けます。
-7. **Portfolio Studio**: STAR・Before/After 数値・自作範囲編集、外部 PNG/WebP 添付、3D Lab 条件復元、ライブプレビュー＆ 3 形式提出出力（スタンドアロン HTML + PDF 印刷 / GitHub リポジトリ一式 / STAR Markdown）。
+6. **Academy**: 6 トラック 24 レッスン、基礎クイズ 24 問、技術面接・実務トラブル演習 12 問、専門用語集 124 語（超入門 / 基礎 / 現場の難易度とやさしいひとこと解説付き）。「入門・機材ガイド」は初学者向けの Level 0〜4（コピーして動く A-Frame サンプル付き）と VR 機材開発を扱う H-1〜H-3（6 大サブシステム、BOM 構成比の公開推定、EVT / DVT / PVT の試作ゲート）の 8 モジュールです。単語辞書はどの画面からでも `Ctrl+Shift+D` で開け、対応用語から関連ツールへ直接移動できます。
+7. **Portfolio Studio**: STAR テンプレート 4 種と未記入検出、STAR・Before/After 数値・自作範囲編集、外部 PNG/WebP 添付、3D Lab 条件復元、ライブプレビュー＆ 3 形式提出出力（スタンドアロン HTML + PDF 印刷 / GitHub リポジトリ一式 / STAR Markdown）。
 - **AI Engine Hub**: Local LLM（Ollama / LM Studio / llama.cpp）および Cloud CLI（Codex / Claude Code / Gemini / Grok）への統一接続（面接添削・コードレビュー・STAR 推敲）。
 
 ## 開発・ビルドコマンド
+
+v0.2.0（Phase 23 時点）のテスト構成はフロントエンド 60 ファイル・715 テストと Rust 98 テストです。
+
 ```bash
 pnpm install
 pnpm dev              # Web プレビュー (http://localhost:1420)
