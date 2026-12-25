@@ -248,7 +248,7 @@ export function HandTrackingLab() {
           <span className="num break-all">{file.filename}</span>
           <div className="actions flex-wrap">
             <button type="button" onClick={() => void copyCode(file.content)}><Copy />コピー</button>
-            <button type="button" disabled={busy} onClick={() => void save()}><Download />{busy ? '保存中' : 'ファイル保存'}</button>
+            <button type="button" disabled={busy} onClick={() => void save()}><Download />{busy ? '保存中' : '保存'}</button>
           </div>
         </div>
         <div className="column h-72 min-w-0 shrink-0">

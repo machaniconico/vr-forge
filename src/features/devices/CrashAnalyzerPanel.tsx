@@ -108,8 +108,8 @@ export function CrashAnalyzerPanel({ rawLog, deviceName, deviceSerial, onLogChan
             aria-busy={fetching} onClick={fetchDeviceLog}>
             {fetching ? '実機ログを取得中' : '実機から直近ログを取得'}
           </button>
-          <p className="text-muted-foreground">
-            {!desktop ? '実機ログの取得はデスクトップ版で利用できます。' : !deviceSerial
+          <p className="text-balance text-muted-foreground">
+            {!desktop ? '実機ログの取得はデスクトップ版限定です。' : !deviceSerial
               ? '「実機と APK」で端末を接続し、USB デバッグを許可してください。'
               : '選択中の端末から Logcat の直近 500 行を読み込みます。'}
           </p>

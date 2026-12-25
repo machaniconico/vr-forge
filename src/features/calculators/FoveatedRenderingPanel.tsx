@@ -161,8 +161,11 @@ export function FoveatedRenderingPanel() {
     <section className="panel scroll pad min-w-0" aria-label="フォービエーション評価" tabIndex={0}>
       <div className="stack">
         <div role="status" aria-atomic="true">
-          <div className="spread flex-wrap"><h2>シェーディング削減率</h2><StatusIndicator tone={tone}>総合判定　{status}</StatusIndicator></div>
-          <div className="num"><span className="value">{result.pixelShaderReductionPct.toFixed(1)}</span> %</div>
+          <div className="spread flex-wrap"><h2>総合判定</h2><StatusIndicator tone={tone}>{status}</StatusIndicator></div>
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            シェーディング削減率
+            <span className="num"><span className="value">{result.pixelShaderReductionPct.toFixed(1)}</span> %</span>
+          </div>
         </div>
         <table><tbody>
           <tr><th scope="row">推定 GPU 時間</th><td className="num text-right">{result.estimatedGpuMs.toFixed(2)} ms（{result.savedGpuMs.toFixed(2)} ms 短縮）</td></tr>

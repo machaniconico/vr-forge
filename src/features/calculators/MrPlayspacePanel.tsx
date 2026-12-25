@@ -38,7 +38,7 @@ function PlayspaceDiagram({ input, result }: { input: MrDesignInput; result: MrD
 
   return <figure className="chart-section">
     <figcaption>プレイエリアの俯瞰図</figcaption>
-    <svg viewBox="0 0 416 224" role="img" className="block w-full max-w-md rounded bg-surface-0 num"
+    <svg viewBox="0 0 416 224" role="img" className="mx-auto block w-full max-w-md rounded bg-surface-0 num"
       aria-label={`部屋は幅 ${roomWidthM.toFixed(1)} m、奥行 ${roomDepthM.toFixed(1)} m。家具占有率 ${furnitureCoveragePct} %。安全領域は ${safeInnerWidthM.toFixed(2)} × ${safeInnerDepthM.toFixed(2)} m、腕リーチ半径は ${armReachM.toFixed(2)} m。`}>
       <rect x={left} y={top} width={width} height={depth} className="mr-furniture" />
       <rect x={cx - clearWidth / 2} y={cy - clearDepth / 2} width={clearWidth} height={clearDepth}
@@ -52,7 +52,7 @@ function PlayspaceDiagram({ input, result }: { input: MrDesignInput; result: MrD
       <text x={cx} y={Math.min(top, cy - reachRadius) - 8} textAnchor="middle" className="fill-muted-foreground" fontSize="20">{roomWidthM.toFixed(1)} m</text>
       <text x={Math.max(right, cx + reachRadius) + 9} y={cy + 5} className="fill-muted-foreground" fontSize="20">{roomDepthM.toFixed(1)} m</text>
     </svg>
-    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <ul className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
       <li className="row"><svg className="size-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
         <rect x=".5" y=".5" width="11" height="11" className="mr-furniture stroke-border-strong" />
       </svg>家具エリア目安</li>

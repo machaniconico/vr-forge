@@ -206,7 +206,7 @@ function TexturePreview({ width, height, format }: Pick<TextureSlot, 'width' | '
   const error = fileError || (current?.image === null ? '画像を読み込めません。PNG または WebP を選び直してください。' : '')
   return <section className="stack border-t border-border pt-3">
     <h3>画質プレビュー</h3>
-    <div className="row flex-wrap">
+    <div className="flex flex-wrap items-center gap-4">
       <FilePickButton buttonRef={fileButton} label="PNG / WebP 画像" accept="image/png,image/webp,.png,.webp"
         fileName={file?.name} aria-describedby={feedbackId} aria-invalid={!!error} onFileChange={next => {
           const supported = next.type ? ['image/png', 'image/webp'].includes(next.type) : /\.(png|webp)$/i.test(next.name)

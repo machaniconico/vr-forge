@@ -908,6 +908,20 @@ iframe:focus {
   white-space: pre;
   tab-size: 4;
 }
+.xr-ci-output button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background-color: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-2));
+}
+.xr-ci-output .code-highlight {
+  padding: .75rem 1rem 1rem;
+  scrollbar-width: auto;
+  scrollbar-color: var(--color-muted-foreground) var(--color-surface-1);
+  /* 行末までスクロールすると local の背景が右端の影を隠す */
+  background:
+    linear-gradient(to left, var(--color-surface-0) 50%, transparent) right / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--color-border-strong), transparent) right / 1rem 100% no-repeat scroll,
+    var(--color-surface-0);
+}
 .syntax-comment { color: var(--color-text-tertiary); }
 .syntax-string { color: var(--color-success); }
 .syntax-keyword, .syntax-section { color: var(--color-accent); }

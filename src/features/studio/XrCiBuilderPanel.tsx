@@ -96,7 +96,7 @@ export function XrCiBuilderPanel() {
           onChange={e => update({ runHeadlessTests: e.target.checked })} />ヘッドレステストを実行</label>
       </div>
     </aside>
-    <section className="panel column gap-3 p-4 overflow-auto">
+    <section className="panel column gap-3 p-4 overflow-auto xr-ci-output">
       <div className="spread flex-wrap" role="status">
         <h2>ゲート条件</h2>
         <StatusIndicator tone={margin < 0 ? 'warn' : 'ok'}>
