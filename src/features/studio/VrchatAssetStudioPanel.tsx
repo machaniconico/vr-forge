@@ -20,16 +20,19 @@ import {
   PROP_GLB_PRESETS, buildPropMesh, encodePropToGlb, generatePropUnitySetup, projectPropSvgPreview, type PropGlbInput,
 } from '@/core/vrchatPropGlb'
 import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, exportTextFile, exportUnityPackage } from '@/lib/tauriBridge'
+import {
+  AVATAR_RANK_PRESETS, analyzeAvatarGlb, evaluateAvatarRank, generateAvatarOptimizerBundle, type AvatarRankInput,
+} from '@/core/vrchatAvatarOptimizer'
 import { CodeHighlight } from './CodeHighlight'
 
 type Editor<T> = { input: T; change: (value: T) => void }
 
-function NumberField({ label, value, change, min, max, step }: {
-  label: string; value: number; change: (n: number) => void; min: number; max: number; step: number
+function NumberField({ label, value, change, min, max, step, decimals }: {
+  label: string; value: number; change: (n: number) => void; min: number; max: number; step: number; decimals?: number
 }) {
   const [draft, setDraft] = useState<string>()
   return <label className="field min-w-0">{label}
-    <input className="num w-full" type="number" min={min} max={max} step={step} value={draft ?? value}
+    <input className="num w-full" type="number" min={min} max={max} step={step} value={draft ?? (decimals !== undefined ? value.toFixed(decimals) : value)}
       onChange={e => {
         setDraft(e.target.value)
         const n = e.target.valueAsNumber
@@ -58,8 +61,8 @@ function fields<T extends object>(input: T, change: (value: T) => void) {
         </select>
       </label>
     },
-    number(key: Keys<T, number>, label: string, min = 0, max = 1, step = 0.01) {
-      return <NumberField key={key} label={label} value={Number(input[key])} min={min} max={max} step={step}
+    number(key: Keys<T, number>, label: string, min = 0, max = 1, step = 0.01, decimals?: number) {
+      return <NumberField key={key} label={label} value={Number(input[key])} decimals={decimals} min={min} max={max} step={step}
         change={n => update(key, n)} />
     },
     text(key: Keys<T, string>, label: string) {
@@ -116,7 +119,7 @@ function packageAction(folder: string, stem: string, entries: () => UnityPackage
     label: '.unitypackage 保存',
     message: stem + '.unitypackage を保存しました',
     run: () => {
-      const files = entries().map(entry => /_(SetupEditor|Import|PrefabSetup)\.cs$/.test(entry.relativePath)
+      const files = entries().map(entry => /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor)\.cs$/.test(entry.relativePath)
         ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
         : entry)
       const { bytes } = buildUnityPackage(files, { rootFolder: `Assets/VRForge/${folder}/${stem}` })
@@ -474,12 +477,96 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
   </Split>
 }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB']
+function displayMetric(metric: string, value: number) {
+  return metric.endsWith('MiB') ? value.toFixed(2) : value.toLocaleString('ja-JP')
+}
+
+export function AvatarRankEditor({ input, change }: Editor<AvatarRankInput>) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [loading, setLoading] = useState(false)
+  const f = fields(input, change)
+  const report = evaluateAvatarRank(input)
+  const files = generateAvatarOptimizerBundle(input, report)
+  const pkgStem = unityPackageStem(input.avatarName)
+  async function load(file: File) {
+    setLoading(true)
+    try {
+      if (file.size > 64 * 1024 * 1024) throw new Error('64 MiB 以下の GLB / VRM を選択してください。')
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (!picker.current) return
+      change(analyzeAvatarGlb(bytes, file.name, input))
+      toast('アバターの診断値を読み込みました')
+    } catch (error) {
+      fail(error)
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <Split controls={<>
+    <input ref={picker} type="file" hidden accept=".glb,.vrm" onChange={e => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (file) void load(file)
+    }} />
+    <button disabled={loading} aria-busy={loading} onClick={() => picker.current?.click()}>
+      {loading ? '読込中' : 'GLB / VRM 読込'}
+    </button>
+    <fieldset disabled={loading} className="grid min-w-0 gap-3">
+      {preset(AVATAR_RANK_PRESETS, input, change, p => p.avatarName)}
+      {f.text('avatarName', 'アバター名')}
+      <div className="grid grid-cols-2 gap-2">
+        {f.select('targetPlatform', '対象', ['pc', 'quest'], ['PC', 'Quest'])}
+        {f.select('targetRank', '目標ランク', ['Excellent', 'Good', 'Medium', 'Poor'])}
+      </div>
+      <div className="grid grid-cols-2 items-end gap-2 [&_.field]:text-xs">
+        {report.metrics.map(({ metric, label }) => f.number(metric, label, 0, Number.MAX_SAFE_INTEGER,
+          metric.endsWith('MiB') ? 0.01 : 1, metric.endsWith('MiB') ? 2 : undefined))}
+      </div>
+    </fieldset>
+  </>}>
+    <div className="spread flex-wrap" role="status">
+      <h2>PC {report.pcRank}　Quest {report.questRank}</h2>
+      <StatusIndicator tone={report.targetMet ? 'ok' : 'warn'}>
+        {input.targetPlatform === 'pc' ? 'PC' : 'Quest'} {input.targetRank} {report.targetMet ? '達成' : '未達'}
+      </StatusIndicator>
+    </div>
+    <p className="text-muted-foreground">11 項目の推定です。PhysBone、画像メモリ、容量は SDK の実測値で補正してください。外部画像は集計対象外です。</p>
+    <div className="shrink-0 overflow-x-auto">
+      <table aria-label="PC・Quest ランク診断" className="whitespace-nowrap tabular-nums [&_td]:py-1.5 [&_th]:py-1.5">
+        <thead><tr><th>項目</th><th className="text-right">現在値</th><th className="text-right">目標上限</th><th>PC</th><th>Quest</th></tr></thead>
+        <tbody>{report.metrics.map(m => <tr key={m.metric}>
+          <th scope="row">{m.label}</th>
+          <td className="text-right"><StatusIndicator tone={m.current > m.targetLimit ? 'warn' : 'ok'}>
+            {displayMetric(m.metric, m.current)}
+          </StatusIndicator></td>
+          <td className="text-right">{displayMetric(m.metric, m.targetLimit)}</td>
+          <td>{m.pcRank}</td><td>{m.questRank}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {report.reductionPlan.length > 0 && <details>
+      <summary className="cursor-pointer">削減プラン（{report.reductionPlan.length} 件）・最優先は {report.reductionPlan[0].label}</summary>
+      <ol className="list-decimal space-y-2 pl-6 pt-2">
+        {report.reductionPlan.map(s => <li key={s.metric}>
+          <strong>{s.label} を {displayMetric(s.metric, s.delta)} 削減</strong>　{s.action}
+          <span className="text-muted-foreground">（{s.recommendedTools.join(' / ')}）</span>
+        </li>)}
+      </ol>
+    </details>}
+    <Files files={files} actions={[{
+      label: 'ZIP 保存', message: '3 ファイルを ZIP に保存しました',
+      run: () => exportProjectZip(pkgStem, textEntries(files)),
+    }, packageAction('AvatarOptimizer', pkgStem, () => textEntries(files))]} />
+  </Split>
+}
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化']
 export function VrchatAssetStudioPanel() {
   const [mode, select] = useState(0)
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
   const [avatar, setAvatar] = useState(AVATAR_GIMMICK_PRESETS[0])
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
+  const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
   return <div className="column flex-1 gap-3">
     <div className="row flex-wrap" role="group" aria-label="素材の種類">
@@ -490,5 +577,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 1 && <AvatarEditor input={avatar} change={setAvatar} />}
     {mode === 2 && <WorldEditor input={world} change={setWorld} />}
     {mode === 3 && <PropEditor input={prop} change={setProp} />}
+    {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}
   </div>
 }

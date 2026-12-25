@@ -1,5 +1,6 @@
 import { VRCHAT_TEXTURE_PRESETS } from '@/core/vrchatTextures'
-import { Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
+import { AVATAR_RANK_PRESETS } from '@/core/vrchatAvatarOptimizer'
+import { AvatarRankEditor, Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
 import { AVATAR_GIMMICK_PRESETS } from '@/core/vrchatAvatarGimmick'
 import { WORLD_PACK_PRESETS } from '@/core/vrchatWorldPack'
 import { PROP_GLB_PRESETS } from '@/core/vrchatPropGlb'
@@ -123,13 +124,13 @@ it('renders the eighth tab with the Quest gate, workflow preview and export acti
   }
 })
 
-it('opens the tenth tab with the texture canvas and all four asset modes', () => {
+it('opens the tenth tab with the texture canvas and all five asset modes', () => {
   initial.studio = { ...studio, tab: 9 }
   const html = renderToStaticMarkup(<StudioView />)
   expect(html.match(/role="tab"/g)).toHaveLength(10)
   expect(html).toMatch(/aria-selected="true"[^>]*>VRChat・Unity 素材</)
   expect(buttonTag(html, 'テクスチャ・アイコン')).toContain('aria-pressed="true"')
-  for (const mode of ['アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB']) {
+  for (const mode of ['アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化']) {
     expect(buttonTag(html, mode)).toContain('aria-pressed="false"')
   }
   expect(html).toContain('<canvas')
@@ -174,4 +175,17 @@ it('offers individual albedo and three-map ZIP exports for world PBR', () => {
   expect(buttonTag(html, 'Albedo PNG 保存')).toBeDefined()
   expect(buttonTag(html, '.unitypackage 保存')).toMatch(/^<button(?![^>]*disabled)/)
   expect(buttonTag(html, 'PBR ZIP 保存')).toBeDefined()
+})
+
+it('renders both rank columns, a hidden picker and the optimizer exports', () => {
+  const html = renderToStaticMarkup(<AvatarRankEditor input={AVATAR_RANK_PRESETS[0]} change={() => {}} />)
+  expect(html).toMatch(/type="file"[^>]*hidden[^>]*accept=".glb,.vrm"/)
+  expect(html).toContain('tabular-nums')
+  expect(html).toContain('<th>PC</th><th>Quest</th>')
+  expect(html.match(/scope="row"/g)).toHaveLength(11)
+  expect(html).toContain('削減プラン')
+  expect(html).toContain('_AvatarOptimizerEditor.cs')
+  for (const label of ['GLB / VRM 読込', 'コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存']) {
+    expect(buttonTag(html, label)).toMatch(/^<button(?![^>]*disabled)/)
+  }
 })

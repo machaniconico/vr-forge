@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Phase 26** で Tool Studio →「VRChat・Unity 素材」に「アバターランク診断・最適化」を追加しました。GLB / VRM の読み込みと手入力に対応し、PC・Quest の推定ランクを 11 項目で比較できます。
+- 目標に応じた削減計画、診断 JSON、選択したアバターの描画構成を確認して画像のインポート設定を調整する Unity Editor 用 C# を、個別・ZIP・`.unitypackage` で保存できます。
+
 - **Phase 25** で Tool Studio →「VRChat・Unity 素材」の全 4 モードに「.unitypackage 保存」を追加しました。デスクトップ版では保存ダイアログ、Web 版ではダウンロードを利用できます。
 - テクスチャの用途別設定と Android 向け ASTC 6×6 設定を `.meta` に含め、UnityEditor を使うスクリプトを `Editor/` に配置します。素材のパスから GUID を生成するため、再出力しても参照を維持できます。
 
