@@ -1246,25 +1246,68 @@ pub(crate) async fn save_project_zip(
     data: Vec<u8>,
 ) -> Result<Option<String>, String> {
     validate_project_zip(&name, &data)?;
+    save_binary_file(app, format!("{name}.zip"), data, "ZIP", "zip").await
+}
+
+fn validate_glb(default_name: &str, data: &[u8]) -> Result<String, String> {
+    let stem = match default_name.rsplit_once('.') {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case("glb") => stem,
+        _ => default_name,
+    };
+    if stem.is_empty()
+        || stem.len() > 64
+        || !stem
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    {
+        return Err("GLB ファイル名が無効です。".into());
+    }
+    if !(12..=PROJECT_ZIP_LIMIT).contains(&data.len())
+        || &data[..4] != b"glTF"
+        || u32::from_le_bytes(data[4..8].try_into().unwrap()) != 2
+        || u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize != data.len()
+    {
+        return Err("GLB ファイルのサイズまたはヘッダーが無効です。".into());
+    }
+    Ok(format!("{stem}.glb"))
+}
+
+#[tauri::command]
+pub(crate) async fn save_glb_file(
+    app: AppHandle,
+    default_name: String,
+    data: Vec<u8>,
+) -> Result<Option<String>, String> {
+    let file_name = validate_glb(&default_name, &data)?;
+    save_binary_file(app, file_name, data, "glTF Binary", "glb").await
+}
+
+async fn save_binary_file(
+    app: AppHandle,
+    file_name: String,
+    data: Vec<u8>,
+    filter: &'static str,
+    extension: &'static str,
+) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(file) = app
             .dialog()
             .file()
-            .set_file_name(format!("{name}.zip"))
-            .add_filter("ZIP", &["zip"])
+            .set_file_name(file_name)
+            .add_filter(filter, &[extension])
             .blocking_save_file()
         else {
             return Ok(None);
         };
         let mut path = file.into_path().map_err(|e| e.to_string())?;
         if path.extension().is_none() {
-            path.set_extension("zip");
+            path.set_extension(extension);
         }
         if !path
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
         {
-            return Err("拡張子に .zip を指定してください。".into());
+            return Err(format!("拡張子に .{extension} を指定してください。"));
         }
         crate::storage::write_atomically(&path, &data).map_err(|e| e.to_string())?;
         Ok(Some(path.to_string_lossy().into_owned()))
@@ -1276,6 +1319,57 @@ pub(crate) async fn save_project_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn glb_bytes(len: usize) -> Vec<u8> {
+        let mut data = vec![0; len];
+        data[..4].copy_from_slice(b"glTF");
+        data[4..8].copy_from_slice(&2u32.to_le_bytes());
+        data[8..12].copy_from_slice(&(len as u32).to_le_bytes());
+        data
+    }
+
+    #[test]
+    fn glb_accepts_size_limits_and_normalizes_names() {
+        assert_eq!(
+            validate_glb("Prop_1-A", &glb_bytes(12)).unwrap(),
+            "Prop_1-A.glb"
+        );
+        let stem = "x".repeat(64);
+        assert_eq!(
+            validate_glb(&format!("{stem}.GlB"), &glb_bytes(PROJECT_ZIP_LIMIT)).unwrap(),
+            format!("{stem}.glb")
+        );
+        assert!(validate_glb("Prop", &glb_bytes(PROJECT_ZIP_LIMIT + 1)).is_err());
+    }
+
+    #[test]
+    fn glb_rejects_invalid_headers() {
+        let mut data = glb_bytes(24);
+        assert!(validate_glb("Prop", &data[..11]).is_err());
+        assert!(validate_glb("Prop", &data[..23]).is_err());
+        data[4] = 1;
+        assert!(validate_glb("Prop", &data).is_err());
+        data[4] = 2;
+        data[0] = 0;
+        assert!(validate_glb("Prop", &data).is_err());
+    }
+
+    #[test]
+    fn glb_rejects_unsafe_default_names() {
+        let data = glb_bytes(12);
+        for name in [
+            "",
+            ".glb",
+            "../prop.glb",
+            r"..\prop",
+            "a.glb.glb",
+            "a b",
+            "小物",
+            &"a".repeat(65),
+        ] {
+            assert!(validate_glb(name, &data).is_err(), "{name}");
+        }
+    }
 
     #[test]
     fn project_zip_accepts_payloads_over_two_mib_up_to_sixteen_mib() {

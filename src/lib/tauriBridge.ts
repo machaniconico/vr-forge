@@ -427,6 +427,7 @@ export async function exportProjectZip(name: string, files: readonly ExportFile[
 export async function exportGlbFile(defaultName: string, bytes: Uint8Array): Promise<string | null> {
   if (bytes.length < 4 || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true) !== 0x46546c67)
     throw new Error('GLB ファイルのヘッダーが無効です。')
+  if (inTauri()) return invoke<string | null>('save_glb_file', { defaultName, data: Array.from(bytes) })
   return download(defaultName, new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }))
 }
 

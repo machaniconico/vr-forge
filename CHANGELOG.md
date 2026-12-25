@@ -1,8 +1,12 @@
 # 変更履歴
 
-## [Unreleased]
+## [v0.3.0]
 
-- **Phase 24 | Tool Studio → VRChat・Unity 素材**（`Ctrl+K` で `studio:vrchat-assets`）を追加。プロシージャルテクスチャ＆アイコン（MatCap / Toon ランプ / Expression アイコン / Emission マスク / シームレス PBR 3 マップ PNG）、VRChat アバターギミック＆PhysBone（256 bit 同期予算検証・SDK3 / Modular Avatar 用 Unity Editor C#）、ワールド・Unity 6 URP 素材パック（UdonSharp / XRI 3.x 切替・Stereo シェーダー・`AssetPostprocessor`）、簡易 3D プロップ GLB 生成＆Unity Prefab セットアップ C# の 4 モードを統合しました（フロントエンド 64 ファイル・762 テスト / Rust 99 テスト）。
+- **Phase 24** で Tool Studio に「VRChat・Unity 素材」を追加しました。テクスチャ・アイコン、アバターギミック、ワールド・Unity 素材、3D プロップ GLB の 4 モードを利用できます（`Ctrl+K` で `studio:vrchat-assets`）。
+- デスクトップ版ではネイティブの保存ダイアログで `.glb` の保存先を選べます。Web 版は引き続きブラウザーでダウンロードできます。
+- 3D プロップの初期表示を上面が見える斜め上からの視点（ピッチ 18°）に変更し、スライダーのレールとつまみをダークテーマに合わせました。
+
+テスト構成はフロントエンド 64 ファイル・763 テストと Rust 102 テストです。
 
 ## [v0.2.0]
 

@@ -207,6 +207,17 @@ it('preserves binary and UTF-8 entries on desktop and rejects unsafe or duplicat
   expect(strFromU8(zip['README.md'])).toBe('小物')
 })
 
+it('passes GLB bytes to the desktop save dialog and returns cancellation or the chosen path', async () => {
+  vi.stubGlobal('window', {})
+  const data = [103, 108, 84, 70, 2, 0, 0, 0, 12, 0, 0, 0]
+  const bytes = Uint8Array.of(0, ...data).subarray(1)
+  for (const result of [null, '/models/renamed.glb']) {
+    vi.mocked(invoke).mockResolvedValueOnce(result)
+    await expect(exportGlbFile('Prop.glb', bytes)).resolves.toBe(result)
+    expect(invoke).toHaveBeenLastCalledWith('save_glb_file', { defaultName: 'Prop.glb', data })
+  }
+})
+
 it('downloads GLB views and ZIP blobs on Web, checking magic before download', async () => {
   const link = { click: vi.fn(), remove: vi.fn(), download: '' }
   const createObjectURL = vi.fn((_blob: Blob) => 'blob:test')

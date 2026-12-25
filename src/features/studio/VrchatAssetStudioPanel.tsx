@@ -368,7 +368,7 @@ export function WorldEditor({ input, change }: Editor<WorldPackInput>) {
 
 function PropPreview({ input }: { input: PropGlbInput }) {
   const [yaw, setYaw] = useState(28)
-  const [pitch, setPitch] = useState(-18)
+  const [pitch, setPitch] = useState(18)
   const mesh = useMemo(() => buildPropMesh(input), [input])
   const faces = projectPropSvgPreview(mesh, yaw, pitch)
   // Depth shading separates raised details from parallel faces.
@@ -420,7 +420,7 @@ export function PropEditor({ input, change }: Editor<PropGlbInput>) {
     </div>
     <p className="text-muted-foreground">{stats.questRankNote}</p>
     <Files files={files} actions={[
-      { label: 'GLB 保存', message: filename + ' のダウンロードを開始しました', run: () => exportGlbFile(filename, glb) },
+      { label: 'GLB 保存', message: filename + ' を保存しました', run: () => exportGlbFile(filename, glb) },
       { label: 'フル ZIP 保存', message: 'GLB、Prefab 設定スクリプト、README を ZIP に保存しました',
         run: () => exportBinaryZip(stem, [{ relativePath: filename, content: glb }, ...textEntries(files)]) },
     ]} />
