@@ -2,7 +2,7 @@ import { adbDumpRecentLogcat, adbListDeviceFiles, adbPullDeviceFile, adbPushDevi
   inspectApkArchive, adbInspectApk, adbDeployAndLaunch, detectScrcpy, launchScrcpy, stopScrcpy } from '../tauriBridge'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
+import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportBinaryZip, exportGlbFile, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
   exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -186,4 +186,42 @@ it('rejects Logcat dumps on Web and forwards the serial and optional count on de
   expect(invoke).toHaveBeenLastCalledWith('adb_dump_recent_logcat', { serial: 'quest', lines: null })
   await adbDumpRecentLogcat('quest', 500)
   expect(invoke).toHaveBeenLastCalledWith('adb_dump_recent_logcat', { serial: 'quest', lines: 500 })
+})
+
+it('preserves binary and UTF-8 entries on desktop and rejects unsafe or duplicate paths', async () => {
+  vi.stubGlobal('window', {})
+  const entries = [
+    { relativePath: 'assets/prop.glb', content: Uint8Array.of(0,128,255) },
+    { relativePath: 'README.md', content: '小物' },
+  ]
+  for (const relativePath of ['../prop','/prop','assets\\prop.glb','C:/prop']) {
+    await expect(exportBinaryZip('Prop', [...entries,{relativePath,content:''}])).rejects.toThrow()
+  }
+  expect(invoke).not.toHaveBeenCalled()
+  vi.mocked(invoke).mockResolvedValueOnce(null)
+  await expect(exportBinaryZip('Prop',entries)).resolves.toBeNull()
+  expect(invoke).toHaveBeenCalledWith('save_project_zip',{name:'Prop',data:expect.any(Array)})
+  const { data } = vi.mocked(invoke).mock.calls[0][1] as {data:number[]}
+  const zip = unzipSync(new Uint8Array(data))
+  expect(zip['assets/prop.glb']).toEqual(entries[0].content)
+  expect(strFromU8(zip['README.md'])).toBe('小物')
+})
+
+it('downloads GLB views and ZIP blobs on Web, checking magic before download', async () => {
+  const link = { click: vi.fn(), remove: vi.fn(), download: '' }
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:test')
+  vi.stubGlobal('document', {createElement: () => link, body: {append: vi.fn()}})
+  vi.stubGlobal('URL', {createObjectURL, revokeObjectURL: vi.fn()})
+  vi.stubGlobal('setTimeout', vi.fn())
+  await expect(exportGlbFile('bad.glb',new Uint8Array(3))).rejects.toThrow()
+  await expect(exportGlbFile('bad.glb',new Uint8Array(8))).rejects.toThrow()
+  const bytes = Uint8Array.of(0,103,108,84,70,2,0).subarray(1)
+  expect(await exportGlbFile('test.glb',bytes)).toBe('test.glb')
+  expect(link.download).toBe('test.glb')
+  expect(await exportBinaryZip('Test',[{relativePath:'test.glb',content:bytes}])).toBe('Test.zip')
+  expect(link.click).toHaveBeenCalledTimes(2)
+  const [model,archive] = createObjectURL.mock.calls.map(args => args[0])
+  expect(model.type).toBe('model/gltf-binary')
+  expect(new Uint8Array(await model.arrayBuffer())).toEqual(bytes)
+  expect(unzipSync(new Uint8Array(await archive.arrayBuffer()))['test.glb']).toEqual(bytes)
 })

@@ -1,3 +1,4 @@
+import { quoteCSharp as quote } from './csharp'
 import type { GeneratedFile } from './generators'
 import { safeName } from './safeName'
 
@@ -101,10 +102,6 @@ export function evaluateAvatarGimmick(spec: AvatarGimmickSpec) {
   return { syncedBits, limitBits, remainingBits: limitBits - syncedBits, status, errors, notes }
 }
 
-// JSON quoting also escapes C# quotes, backslashes and ASCII controls.
-// Escape additional C# line terminators which JSON permits verbatim.
-const quote = (s: string) => JSON.stringify(s).replace(/[\u0085\u2028\u2029]/g,
-  c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 const float = (n: number) => String(n) + 'f'
 
 function setupScript(spec: AvatarGimmickSpec, stem: string) {

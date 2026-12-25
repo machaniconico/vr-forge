@@ -9,6 +9,7 @@ type World = {
   pattern: 'cyber-tile' | 'wood-planks' | 'tatami-grid' | 'neon-panel' | 'concrete-panel'
   primaryHex: string; secondaryHex: string; accentHex: string; repeat: number; roughnessBase: number
 }
+export type WorldPbrPattern = World['pattern']
 type Icon = {
   kind: 'expression-icon'; size: Size
   emblem: 'toggle' | 'outfit' | 'light' | 'audio' | 'wings' | 'camera' | 'sparkle' | 'lock'
@@ -25,7 +26,7 @@ export type VrchatTextureInput = { name?: string } & (World | Icon | {
 })
 export type VrchatTextureKind = VrchatTextureInput['kind']
 
-const rgbHex = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0')
+export const rgbHex = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0')
 
 export const VRCHAT_TEXTURE_PRESETS = [
   { name: 'Arctic Steel', kind: 'matcap', size: 512, style: 'metallic', baseHex: rgbHex(0x7091bd), rimHex: rgbHex(0xbcffff), specularPower: 48, ambient: 0.22 },

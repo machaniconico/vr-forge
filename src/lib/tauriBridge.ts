@@ -214,13 +214,16 @@ function blobBase64(blob: Blob) {
   })
 }
 
-export function zipBundle(files: readonly BundleFile[]) {
+interface BinaryFile { relativePath: string; content: string | Uint8Array }
+
+export function zipBundle(files: readonly (BundleFile | BinaryFile)[]) {
   const payload: Record<string, Uint8Array> = Object.create(null)
   for (const file of files) {
     const path = file.relativePath.replace(/\\/g, '/')
     if (/[:\u0000]/.test(path) || path.split('/').some((part) => !part || part === '..' || /[. ]$/.test(part)) ||
       Object.hasOwn(payload, path)) throw new Error(`無効または重複したバンドルパス ${path}`)
-    payload[path] = file.isBase64 ? Uint8Array.from(atob(file.content), (char) => char.charCodeAt(0)) : strToU8(file.content)
+    payload[path] = typeof file.content !== 'string' ? file.content :
+      'isBase64' in file && file.isBase64 ? Uint8Array.from(atob(file.content), (char) => char.charCodeAt(0)) : strToU8(file.content)
   }
   return zipSync(payload, { level: 0 })
 }
@@ -418,7 +421,17 @@ export const rollbackProjectPatch = (rootPath: string, backupId: string) =>
   desktopInvoke<string[]>('rollback_project_patch', { rootPath, backupId })
 
 export async function exportProjectZip(name: string, files: readonly ExportFile[]) {
-  const data = new Uint8Array(zipBundle(files.map(file => ({ ...file, isBase64: false }))))
+  return exportBinaryZip(name, files.map(({ relativePath, content }) => ({ relativePath, content })))
+}
+
+export async function exportGlbFile(defaultName: string, bytes: Uint8Array): Promise<string | null> {
+  if (bytes.length < 4 || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true) !== 0x46546c67)
+    throw new Error('GLB ファイルのヘッダーが無効です。')
+  return download(defaultName, new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }))
+}
+
+export async function exportBinaryZip(name: string, files: readonly BinaryFile[]): Promise<string | null> {
+  const data = new Uint8Array(zipBundle(files))
   return inTauri()
     ? invoke<string | null>('save_project_zip', { name, data: Array.from(data) })
     : download(name + '.zip', new Blob([data], { type: 'application/zip' }))
