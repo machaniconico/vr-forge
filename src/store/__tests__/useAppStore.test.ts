@@ -174,6 +174,7 @@ it('routes successive DevKit links and keeps the Studio session while inspecting
   const { useAppStore } = await import('../useAppStore')
   const app = useAppStore.getState()
   for (const [targetTab, panel, tab] of [
+    ['studio', 'xr-ci', 7],
     ['studio', 'hand-tracking', 6],
     ['studio', 'sensory', 5],
     ['studio', 'action-map', 4],

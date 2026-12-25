@@ -3,6 +3,7 @@ import { VirtualInputHarness } from './VirtualInputHarness'
 import { SensoryLabPanel } from './SensoryLabPanel'
 import { HandTrackingLab } from './HandTrackingLab'
 import { ActionMapBuilder } from './ActionMapBuilder'
+import { XrCiBuilderPanel } from './XrCiBuilderPanel'
 import { ScaffoldBuilder } from './ScaffoldBuilder'
 import { errorMessage } from '@/core/display'
 import { useEffect, useRef, useState } from 'react'
@@ -738,6 +739,7 @@ const studioTabs = [
   ['Action Map', ActionMapBuilder],
   ['音響・触覚', SensoryLabPanel],
   ['ハンドトラッキング', HandTrackingLab],
+  ['XR 回帰 CI', XrCiBuilderPanel],
 ] as const
 
 export default function StudioView() {

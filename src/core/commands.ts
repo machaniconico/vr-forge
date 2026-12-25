@@ -86,6 +86,13 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       run: link('studio', { panel: 'hand-tracking' }),
     },
     {
+      id: 'studio:xr-ci',
+      group: COMMAND_GROUPS.action,
+      label: 'XR 回帰 CI を開く',
+      keywords: 'studio:xr-ci GitHub Actions XR パフォーマンス 回帰 テスト自動化 GPU VRAM APK budget preflight',
+      run: link('studio', { panel: 'xr-ci' }),
+    },
+    {
       id: 'devices:perf',
       group: COMMAND_GROUPS.action,
       label: '実機性能とチューニングを開く',
