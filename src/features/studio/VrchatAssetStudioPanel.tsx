@@ -83,10 +83,12 @@ function fields<T extends object>(input: T, change: (value: T) => void) {
         <input value={String(input[key])} onChange={e => update(key, e.target.value)} />
       </label>
     },
-    color(key: Keys<T, string>, label: string) {
+    color(key: Keys<T, string>, label: string, showHex = false) {
+      const value = String(input[key])
+      const picker = <input type="color" className="w-full min-w-0 cursor-pointer" value={value}
+        onChange={e => update(key, e.target.value)} />
       return <label className="field min-w-0 flex-1">{label}
-        <input type="color" className="w-full cursor-pointer" value={String(input[key])}
-          onChange={e => update(key, e.target.value)} />
+        {showHex ? <span className="row">{picker}<code className="shrink-0">{value.toUpperCase()}</code></span> : picker}
       </label>
     },
     check(key: Keys<T, boolean>, label: string, disabled = false) {
@@ -247,7 +249,7 @@ function UnityTarget({ children }: { children: ReactNode }) {
 }
 
 type Action = { buildDeploy?: BuildFiles; label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
-function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean }) {
+function Actions({ actions, disabled, children }: { actions: Action[]; disabled?: boolean; children?: ReactNode }) {
   const review = useContext(DeployContext)
   const [busy, setBusy] = useState('')
   async function perform(action: Action) {
@@ -262,12 +264,13 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
     }
   }
   return <div className="row flex-wrap" aria-busy={!!busy}>
+    {children}
     {actions.map(action => {
       const build = action.buildDeploy
       return <Fragment key={action.label}>
         <button className={action.primary ? 'primary' : undefined}
           disabled={!!busy || disabled} onClick={() => void perform(action)}>
-          {action.icon ?? (action.label === 'コピー' ? <Copy /> : action.label === 'ファイル保存' ? <Save /> : <Download />)}
+          {action.icon ?? (action.label === 'コピー' ? <Copy /> : <Download />)}
           {busy === action.label ? '処理中' : action.label}
         </button>
         {review && build && <button disabled={!!busy || disabled} onClick={() => review(build)}>
@@ -310,15 +313,16 @@ function Files({ files, actions }: { files: GeneratedFile[]; actions: Action[] }
   const [index, select] = useState(0)
   const file = files[index]
   return <>
-    <select className="num max-w-full self-start" aria-label="生成ファイル" disabled={!file}
-      value={index} onChange={e => select(Number(e.target.value))}>
-      {files.map(({ filename }, i) => <option key={filename} value={i}>{filename}</option>)}
-    </select>
     <Actions disabled={!file} actions={[
       { label: 'コピー', message: file?.filename + ' をコピーしました', run: () => navigator.clipboard.writeText(file.content) },
-      { label: 'ファイル保存', message: file?.filename + ' を保存しました', run: () => exportTextFile(file.filename, file.content) },
+      { label: 'コード保存', icon: <Save />, message: file?.filename + ' を保存しました', run: () => exportTextFile(file.filename, file.content) },
       ...actions,
-    ]} />
+    ]}>
+      <select className="num min-w-0 max-w-full" aria-label="生成ファイル" disabled={!file}
+        value={index} onChange={e => select(Number(e.target.value))}>
+        {files.map(({ filename }, i) => <option key={filename} value={i}>{filename}</option>)}
+      </select>
+    </Actions>
     {file ? <CodeHighlight code={file.content} language={file.language} /> : <p>設定を修正するとプレビューを表示します。</p>}
   </>
 }
@@ -931,6 +935,8 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
 }
 
 
+const shaderFamilyLabels = { liltoon: 'lilToon', poiyomi: 'Poiyomi', 'vrchat-mobile-toon': 'VRChat Mobile Toon Lit' }
+
 function ShaderEditor({ input, change }: Editor<ShaderPresetInput>) {
   const f = fields(input, change)
   const quest = shaderDiagnostics(input)
@@ -940,58 +946,65 @@ function ShaderEditor({ input, change }: Editor<ShaderPresetInput>) {
     const { width, height, rgba } = renderShaderPreviewSphere(input)
     return pngToDataUrl(encodeRgbaToPng(width, height, rgba))
   }, [input])
+  const features = quest.compatible ? [] : [
+    input.outlineEnabled && 'Outline', input.rimEnabled && 'Rim',
+    input.matcapEnabled && 'MatCap', input.emissionEnabled && 'Emission',
+  ].filter(Boolean)
   const slider = (key: Keys<ShaderPresetInput, number>, label: string, min = 0, max = 1) =>
     <label className="field min-w-0">
-      <span className="spread">{label}<span className="num">{input[key].toFixed(2)}</span></span>
+      <span className="spread">{label}<span className="num shrink-0 tabular-nums">{input[key].toFixed(2)}</span></span>
       <input className="w-full cursor-pointer" type="range" min={min} max={max} step={0.01}
         aria-label={label} value={input[key]} onChange={e => change({ ...input, [key]: e.target.valueAsNumber })} />
     </label>
-  return <Split controls={<>
+  return <Split controls={<div className="stack pb-6">
     {preset(SHADER_PRESETS, input, change, p => p.presetName)}
     {f.text('presetName', 'プリセット名')}
     {f.select('shaderFamily', 'シェーダー', ['liltoon', 'poiyomi', 'vrchat-mobile-toon'],
-      ['lilToon', 'Poiyomi', 'VRChat Mobile Toon Lit'])}
+      Object.values(shaderFamilyLabels))}
     {f.check('questCompatible', 'Quest 互換性を確認')}
-    <div className="row">
-      {f.color('baseColorHex', 'ベース色')}
-      {!quest.compatible && f.color('shadowColorHex', '影色')}
-    </div>
+    {f.color('baseColorHex', 'ベース色', true)}
     {!quest.compatible && <>
-      <div className="grid grid-cols-2 gap-2">
-        {slider('shadowBorder', '影の境界')}{slider('shadowBlur', 'ぼかし')}
-      </div>
+      {f.color('shadowColorHex', '影色', true)}
+      {slider('shadowBorder', '影の境界')}
+      {slider('shadowBlur', 'ぼかし')}
       {f.check('outlineEnabled', '輪郭線')}
-      {input.outlineEnabled && <div className="grid grid-cols-2 gap-2">
-        {f.color('outlineColorHex', '輪郭色')}{slider('outlineWidth', '太さ (cm)', 0, 0.5)}
-      </div>}
+      {input.outlineEnabled && <>
+        {f.color('outlineColorHex', '輪郭色', true)}
+        {slider('outlineWidth', '太さ (cm)', 0, 0.5)}
+      </>}
       {f.check('rimEnabled', 'リムライト')}
       {input.rimEnabled && <>
-        {f.color('rimColorHex', 'リム色')}
-        <div className="grid grid-cols-2 gap-2">
-          {slider('rimBorder', 'リム境界')}{slider('rimPower', '指数', 0.5, 8)}
-        </div>
+        {f.color('rimColorHex', 'リム色', true)}
+        {slider('rimBorder', 'リム境界')}
+        {slider('rimPower', '指数', 0.5, 8)}
       </>}
       {f.check('matcapEnabled', 'MatCap')}
-      {input.matcapEnabled && <div className="grid grid-cols-2 gap-2">
-        {f.color('matcapTintHex', 'MatCap 色')}{slider('matcapBlend', 'ブレンド')}
-      </div>}
+      {input.matcapEnabled && <>
+        {f.color('matcapTintHex', 'MatCap 色', true)}
+        {slider('matcapBlend', 'ブレンド')}
+      </>}
       {f.check('emissionEnabled', '発光')}
-      {input.emissionEnabled && <div className="grid grid-cols-2 gap-2">
-        {f.color('emissionColorHex', '発光色')}{slider('emissionStrength', '発光強度', 0, 5)}
-      </div>}
+      {input.emissionEnabled && <>
+        {f.color('emissionColorHex', '発光色', true)}
+        {slider('emissionStrength', '発光強度', 0, 5)}
+      </>}
     </>}
-  </>}>
-    <div role="status">
-      <div className="spread flex-wrap">
-        <h2>マテリアルプレビュー</h2>
-        <StatusIndicator tone={quest.compatible ? 'ok' : 'warn'}>
-          {quest.compatible ? 'Quest 互換' : 'PC 専用・フォールバック推奨'}
-        </StatusIndicator>
+  </div>}>
+    <h2>マテリアルプレビュー</h2>
+    <div className="grid items-center gap-3 md:grid-cols-[min(45%,16rem)_minmax(0,1fr)]">
+      <img src={url} alt={input.presetName + ' の球体プレビュー'} width={256} height={256}
+        className="mx-auto aspect-square h-auto max-w-full" />
+      <div role="status" className="min-w-0 space-y-2 rounded border bg-surface-0 p-3">
+        <div className="spread flex-wrap">
+          <h3>{shaderFamilyLabels[input.shaderFamily]}</h3>
+          <StatusIndicator tone={quest.compatible ? 'ok' : 'warn'}>
+            {quest.compatible ? 'Quest 互換' : 'PC 専用'}
+          </StatusIndicator>
+        </div>
+        <p className="text-sm text-muted-foreground">追加機能 {features.length ? features.join(' · ') : 'なし'}</p>
+        {[...quest.warnings, ...quest.notes].map(note => <p key={note} className="text-sm wrap-anywhere">{note}</p>)}
       </div>
-      {[...quest.warnings, ...quest.notes].map(note => <p key={note}>{note}</p>)}
     </div>
-    <img src={url} alt={input.presetName + ' の球体プレビュー'} width={256} height={256}
-      className="mx-auto aspect-square h-auto max-w-full shrink-0" />
     <Actions actions={[
       packageAction('Shaders', stem, entries),
       { label: 'ZIP 保存', message: 'プリセットを保存しました', run: () => exportBinaryZip(stem, entries().map(unityEntry)) },

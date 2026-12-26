@@ -15,6 +15,18 @@ import { CodeHighlight } from '../studio/CodeHighlight'
 const tones = { ok: 'ok', warn: 'warn', critical: 'error' } as const
 const actions = ['.unitypackage 保存', 'C# 保存', 'Markdown 保存', 'コピー'] as const
 
+function LightingRow({ label, value, remaining }: { label: string; value: string; remaining?: boolean }) {
+  const [amount, unit] = value.split(/ (?=\S+$)/)
+  return <tr className={remaining ? 'border-t bg-surface-0 font-semibold [&>th]:font-semibold [&>th]:text-foreground' : undefined}>
+    <th scope="row">{label}</th>
+    <td className="num text-right tabular-nums">
+      <span className="inline-grid grid-cols-[auto_3ch] gap-1 whitespace-nowrap">
+        <span>{amount}</span>{' '}<span className="text-left text-muted-foreground">{unit}</span>
+      </span>
+    </td>
+  </tr>
+}
+
 function LightingExport({ input, report }: { input: LightingBudgetInput; report: LightingReport }) {
   const [preview, setPreview] = useState(0)
   const [busy, setBusy] = useState('')
@@ -80,11 +92,16 @@ export function WorldLightingBudgetPanel() {
       </select>
     </label>
   }
+  const rows = lightingRows(report)
+  const remaining = rows.pop()
   const metrics = [
-    ['ライトマップ VRAM', report.lightmapVramMiB.toFixed(2), '/ ' + budget.lightmapMiB + ' MiB'],
-    ['合計ライティング VRAM', report.totalVramMiB.toFixed(2), 'MiB'],
-    ['推定 GPU 負荷', report.estimatedGpuMs.toFixed(2), '/ ' + report.frameBudgetMs.toFixed(2) + ' ms'],
-    ['リアルタイム影ライト数', input.realtimeShadowLights, '/ ' + budget.shadowLights + ' 灯'],
+    { title: 'ライトマップ VRAM', value: report.lightmapVramMiB.toFixed(2), unit: '/ ' + budget.lightmapMiB + ' MiB',
+      utilization: report.lightmapVramMiB / budget.lightmapMiB },
+    { title: '合計ライティング VRAM', value: report.totalVramMiB.toFixed(2), unit: 'MiB' },
+    { title: '推定 GPU 負荷', value: report.estimatedGpuMs.toFixed(2), unit: '/ ' + report.frameBudgetMs.toFixed(2) + ' ms',
+      utilization: report.estimatedGpuMs / report.frameBudgetMs },
+    { title: 'リアルタイム影ライト数', value: input.realtimeShadowLights, unit: '/ ' + budget.shadowLights + ' 灯',
+      utilization: input.realtimeShadowLights / budget.shadowLights },
   ]
   return <div className="split">
     <section className="panel scroll pad">
@@ -130,20 +147,27 @@ export function WorldLightingBudgetPanel() {
           <StatusIndicator tone={tones[report.status]}>{lightingStatus[report.status]}</StatusIndicator>
         </div>
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
-          {metrics.map(([title, value, unit]) => <div key={title} className="rounded border bg-surface-0 p-3">
+          {metrics.map(({ title, value, unit, utilization }) => <div key={title} className="rounded border bg-surface-0 p-3">
             <dt className="text-sm text-muted-foreground">{title}</dt>
-            <dd className="num"><span className="value">{value}</span> {unit}</dd>
+            <dd className="num">
+              <span className="value">{value}</span> {unit}
+              {utilization !== undefined && <div className="mt-2 h-1.5 w-full rounded bg-surface-2 overflow-hidden" aria-hidden="true">
+                <div className={utilization > 1 ? 'h-full rounded bg-destructive' : 'h-full rounded bg-accent'}
+                  style={{ width: Math.min(utilization, 1) * 100 + '%' }} />
+              </div>}
+            </dd>
           </div>)}
         </dl>
         <h3>優先順に確認</h3>
-        <ol className="list-decimal pl-5 space-y-1">
+        {report.recommendations.length === 1 ? <p className="rounded border bg-surface-0 p-3">
+          {digits(report.recommendations[0])}
+        </p> : <ol className="list-decimal pl-5 space-y-1">
           {report.recommendations.map(tip => <li key={tip}>{digits(tip)}</li>)}
-        </ol>
-        <table aria-label="メモリと描画負荷の内訳"><tbody>
-          {lightingRows(report).map(([label, value]) => <tr key={label}>
-            <th scope="row">{label}</th><td className="num text-right tabular-nums">{value}</td>
-          </tr>)}
-        </tbody></table>
+        </ol>}
+        <table aria-label="メモリと描画負荷の内訳">
+          <tbody>{rows.map(([label, value]) => <LightingRow key={label} label={label} value={value} />)}</tbody>
+          {remaining && <tfoot><LightingRow label={remaining[0]} value={remaining[1]} remaining /></tfoot>}
+        </table>
         <p className="text-sm text-muted-foreground">GPU 負荷は照明分のみの概算です。{drawAssumption}
           配信容量はライトマップの {report.downloadRatio * 100}% と仮定しています。</p>
         <LightingExport input={input} report={report} />

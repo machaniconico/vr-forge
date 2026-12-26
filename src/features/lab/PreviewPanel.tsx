@@ -62,7 +62,7 @@ export function PreviewPanel({ file, loading }: { file?: File; loading: boolean 
   }, [info?.port])
   return <section className="lab-diagnostics stack">
     <h3>HMD 実機プレビュー配信</h3>
-    {!desktop ? <p>デスクトップ版で USB 接続した HMD に WebXR を配信できます。</p> : <>
+    {!desktop ? <p>デスクトップ版から、USB 接続の HMD に WebXR を<span className="whitespace-nowrap">配信できます。</span></p> : <>
       <StatusIndicator tone={info?.running ? 'ok' : 'off'}>{busy ? '処理中' : info?.running ? '配信中' : '停止中'}</StatusIndicator>
       {info?.running ? <>
         <p className="wrap-anywhere">{info.hasModel ? 'モデル' : 'デフォルトシーン'}を配信中。モデル変更または監査画面を離れると停止します。</p>

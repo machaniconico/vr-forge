@@ -113,7 +113,7 @@ function StatusBar() {
       aria-label="ステータス"
       className="row shrink-0 h-[26px] px-4 border-t text-[12px] text-muted-foreground gap-4 overflow-hidden"
     >
-      <span className="whitespace-nowrap">{digits(name)}(プリセット)</span>
+      <span className="whitespace-nowrap">{digits(name)} (プリセット)</span>
       <StatusIndicator tone={runtime?.name ? 'ok' : 'off'}>
         <span className="max-w-52 truncate sm:max-w-64" title={runtime?.name ?? undefined}>
           OpenXR {runtime?.name ?? (runtime === undefined ? '未確認' : '検知不可')}

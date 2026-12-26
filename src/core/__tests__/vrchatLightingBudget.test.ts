@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildUnityDeployFiles, unityEntry } from '../unityDirectDeploy'
 import { buildUnityPackage, unityPackageStem } from '../unityPackage'
 import {
-  evaluateLightingBudget, generateLightingUnityBundle, LIGHTING_PRESETS, normalizeLightingInput,
+  evaluateLightingBudget, generateLightingUnityBundle, LIGHTING_PRESETS, lightingRows, normalizeLightingInput,
   type LightingBudgetInput,
 } from '../vrchatLightingBudget'
 
@@ -50,6 +50,7 @@ describe('VRChat lighting budgets', () => {
     expect(r.shadowMapVramMiB).toBe(2)
     expect(r.totalVramMiB).toBeCloseTo(r.lightmapVramMiB + 8)
     expect(r.estimatedDrawCalls).toBe(14)
+    expect(lightingRows(r)).toContainEqual(['推定追加ドローコール', '14 回'])
     expect(evaluate({ bakedLights: 128 }).estimatedDrawCalls).toBe(evaluate().estimatedDrawCalls)
   })
 

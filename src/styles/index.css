@@ -417,6 +417,8 @@ code {
 }
 .tabs-bar {
   --tab-height: 44px;
+  --tab-edge-cover: calc(var(--tab-height) + 8px);
+  --tab-edge-width: calc(var(--tab-edge-cover) + 20px);
   position: relative;
   isolation: isolate;
   flex: none;
@@ -426,18 +428,18 @@ code {
   content: '';
   position: absolute;
   top: 0;
-  width: calc(var(--tab-height) + 24px);
+  width: var(--tab-edge-width);
   height: var(--tab-height);
   pointer-events: none;
   z-index: 1;
 }
 .tabs-bar[data-scroll-left='true']::before {
   left: 0;
-  background: linear-gradient(to right, var(--color-surface-1) 55%, transparent);
+  background: linear-gradient(to right, var(--color-surface-1) var(--tab-edge-cover), transparent);
 }
 .tabs-bar[data-scroll-right='true']::after {
   right: 0;
-  background: linear-gradient(to left, var(--color-surface-1) 55%, transparent);
+  background: linear-gradient(to left, var(--color-surface-1) var(--tab-edge-cover), transparent);
 }
 .tab-scroll {
   position: absolute;
@@ -445,10 +447,12 @@ code {
   z-index: 3;
   width: var(--tab-height);
   height: var(--tab-height);
+  background: var(--color-surface-1);
+  border: 0;
   color: var(--color-accent);
 }
 [role='tablist'] {
-  scroll-padding-inline: calc(var(--tab-height) + 24px);
+  scroll-padding-inline: var(--tab-edge-width);
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;

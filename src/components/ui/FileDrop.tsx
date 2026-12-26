@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
 import { FileUp } from 'lucide-react'
 
-export function FileDrop({ label, hint, accept, onFile, disabled, children }: {
+export function FileDrop({ label, hint, accept, onFile, disabled, stacked, children }: {
   label: string
   hint: string
   accept: string
   onFile: (file: File) => void
   disabled?: boolean
+  stacked?: boolean
   children?: React.ReactNode
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -46,8 +47,8 @@ export function FileDrop({ label, hint, accept, onFile, disabled, children }: {
       event.target.value = ''
       if (file && !disabled) onFile(file)
     }} />
-    <div className="row flex-wrap">
-      <button type="button" className="min-h-11" aria-label={label + ' のファイルを選択'}
+    <div className={stacked ? 'grid gap-2' : 'row flex-wrap'}>
+      <button type="button" className={stacked ? 'primary min-h-11' : 'min-h-11'} aria-label={label + ' のファイルを選択'}
         disabled={disabled} onClick={() => input.current?.click()}><FileUp />ファイルを選択</button>
       {children}
     </div>

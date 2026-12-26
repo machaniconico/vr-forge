@@ -730,7 +730,7 @@ function Experiment({ spec }: { spec: LabScene }) {
                 <div className="text-center bg-surface-1 rounded-control p-4" role="status">
                   {modelLoading ? 'モデルを読み込み中' : <>
                     <h3>GLB / VRM 監査</h3>
-                    <p className="text-muted-foreground">「監査するモデル」にファイルをドロップするか、選択してください。</p>
+                    <p className="text-muted-foreground">「監査するモデル」からファイルを選択</p>
                   </>}
                 </div>
               </div>

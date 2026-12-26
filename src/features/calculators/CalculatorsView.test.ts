@@ -171,8 +171,11 @@ it('limits speakers at two players and restores four speakers and the preset at 
 it('renders the lighting tab with the Quest room budget and three preview files', () => {
   expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({ id: 'world-lighting-budget', name: 'ライティング予算' }))
   const html = renderToStaticMarkup(createElement(WorldLightingBudgetPanel))
-  for (const text of ['Quest · 72 Hz', '適合', '推定追加ドローコール', '.unitypackage 保存',
+  for (const text of ['Quest · 72 Hz', 'Quest 軽量マイルーム 72 Hz', '適合', '推定追加ドローコール', '.unitypackage 保存',
     'MyRoom_LightingSetupEditor.cs', 'MyRoom_LightingBudget.md', 'MyRoom_LightingBudget.json']) {
     expect(html).toContain(text)
   }
+  expect(html).toMatch(/<tfoot>.*照明以外に使える時間.*<\/tfoot>/)
+  expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(3)
+  expect(html).not.toContain('<ol')
 })

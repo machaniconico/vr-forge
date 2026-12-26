@@ -284,8 +284,8 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
   }
   return <section className="stack min-w-0">
     <FileDrop label="監査するモデル" hint="GLB / VRM をドロップ（最大 100 MB）" accept=".glb,.vrm"
-      disabled={loading || recording} onFile={load}>
-      <button type="button" className="min-h-11" disabled={loading || recording} onClick={() => void load()}>
+      stacked disabled={loading || recording} onFile={load}>
+      <button type="button" className="min-h-11 whitespace-normal" disabled={loading || recording} onClick={() => void load()}>
         {previewKind ? '内蔵モデルに戻す' : '内蔵テストアバターを読み込む'}
       </button>
     </FileDrop>

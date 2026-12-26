@@ -154,7 +154,7 @@ it('blocks invalid and over-budget avatar bundles before generation', () => {
     const html = renderToStaticMarkup(<AvatarEditor input={{ ...spec, items }} change={() => {}} />)
     expect(html).toContain('role="alert"')
     expect(html).not.toContain('<pre')
-    for (const label of ['コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存', 'OSC ライブテストへ送る']) expect(buttonTag(html, label)).toContain('disabled')
+    for (const label of ['コピー', 'コード保存', 'ZIP 保存', '.unitypackage 保存', 'OSC ライブテストへ送る']) expect(buttonTag(html, label)).toContain('disabled')
   }
 })
 
@@ -196,7 +196,7 @@ it('renders both rank columns, a hidden picker and the optimizer exports', () =>
   expect(html.match(/scope="row"/g)).toHaveLength(11)
   expect(html).toContain('削減プラン')
   expect(html).toContain('_AvatarOptimizerEditor.cs')
-  for (const label of ['GLB / VRM 読込', 'コピー', 'ファイル保存', 'ZIP 保存', '.unitypackage 保存']) {
+  for (const label of ['GLB / VRM 読込', 'コピー', 'コード保存', 'ZIP 保存', '.unitypackage 保存']) {
     expect(buttonTag(html, label)).toMatch(/^<button(?![^>]*disabled)/)
   }
 })

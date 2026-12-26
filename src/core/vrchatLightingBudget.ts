@@ -30,7 +30,7 @@ const room: LightingBudgetInput = {
   audioLinkEnabled: false, audioLinkReceivers: 0, postProcessingBloom: false,
 }
 export const LIGHTING_PRESETS: readonly (LightingBudgetInput & { id: string; name: string })[] = [
-  { ...room, id: 'room', name: 'Quest 軽量マイルーム 72Hz' },
+  { ...room, id: 'room', name: 'Quest 軽量マイルーム 72 Hz' },
   { ...room, id: 'event', name: 'Quest イベント会場・AudioLink', worldName: 'EventHall',
     lightmapResolution: 2048, lightmapCount: 8, bakedLights: 32, realtimeLights: 4,
     realtimeShadowLights: 1, shadowResolution: 1024, reflectionProbes: 4,
@@ -145,7 +145,7 @@ export function lightingRows(r: LightingReport) {
     ['推定ダウンロード', r.estimatedDownloadMiB.toFixed(2) + (r.budget.downloadMiB ? ' / ' + r.budget.downloadMiB : '') + ' MiB'],
     ['反射プローブ', r.reflectionProbeVramMiB.toFixed(2) + ' MiB'],
     ['シャドウマップ', r.shadowMapVramMiB.toFixed(2) + ' MiB'],
-    ['推定追加ドローコール', String(r.estimatedDrawCalls)],
+    ['推定追加ドローコール', `${r.estimatedDrawCalls} 回`],
     ['リアルタイム光源', ms(r.gpu.realtimeMs)], ['影の描画', ms(r.gpu.shadowMs)],
     ['反射', ms(r.gpu.reflectionMs)], ['AudioLink', ms(r.gpu.audioLinkMs)], ['Bloom', ms(r.gpu.bloomMs)],
     ['照明以外に使える時間', ms(r.frameBudgetMs - r.estimatedGpuMs)],
