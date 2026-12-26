@@ -103,7 +103,7 @@ function fields<T extends object>(input: T, change: (value: T) => void) {
 
 function Split({ controls, children }: { controls: ReactNode; children: ReactNode }) {
   return <div className="split studio-code">
-    <aside className="panel scroll pad"><div className="stack">{controls}</div></aside>
+    <aside className="panel scroll pad max-h-full self-start"><div className="stack">{controls}</div></aside>
     <section className="panel scroll pad min-w-0"><div className="column min-h-full gap-3">{children}</div></section>
   </div>
 }
@@ -1099,8 +1099,9 @@ export function VrchatAssetStudioPanel() {
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
   return <UnityTarget>
-    <div className="row flex-wrap" role="group" aria-label="素材の種類">
-      {modes.map((label, i) => <button key={label} aria-pressed={mode === i} className={mode === i ? 'primary' : ''}
+    <div className="row min-w-0 shrink-0 overflow-x-auto p-1 scroll-px-1" role="group" aria-label="素材の種類">
+      {modes.map((label, i) => <button key={label} aria-pressed={mode === i}
+        className={mode === i ? 'shrink-0 whitespace-nowrap primary' : 'shrink-0 whitespace-nowrap'}
         onClick={() => select(i)}>{label}</button>)}
     </div>
     {mode === 0 && <Textures input={texture} change={setTexture} />}

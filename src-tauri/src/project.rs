@@ -1292,6 +1292,30 @@ fn quest_texture(file: QuestFile, text: &str) -> QuestTexture {
 
 const BUILTIN_SHADER_GUID: &str = "0000000000000000f000000000000000";
 
+fn builtin_shader_name(id: &str) -> &str {
+    // Serialized fileIDs in Unity's unity_builtin_extra resources.
+    match id {
+        "7" => "Legacy Shaders/Diffuse",
+        "45" => "Standard (Specular setup)",
+        "46" => "Standard",
+        "211" => "Particles/Standard Unlit",
+        "10700" => "Mobile/Skybox",
+        "10701" => "Mobile/VertexLit",
+        "10703" => "Mobile/Diffuse",
+        "10704" => "Mobile/Bumped Diffuse",
+        "10705" => "Mobile/Bumped Specular",
+        "10706" => "Mobile/Bumped Specular (1 Directional Realtime Light)",
+        "10708" => "Mobile/Unlit (Supports Lightmap)",
+        "10750" => "Unlit/Transparent",
+        "10751" => "Unlit/Transparent Cutout",
+        "10752" => "Unlit/Texture",
+        "10753" => "Sprites/Default",
+        "10755" => "Unlit/Color",
+        "10770" => "UI/Default",
+        _ => "",
+    }
+}
+
 fn quest_material(path: String, text: &str) -> (String, QuestMaterial) {
     let mut name = "";
     let mut guid = "";
@@ -1312,20 +1336,7 @@ fn quest_material(path: String, text: &str) -> (String, QuestMaterial) {
         }
     }
     let shader = if guid.eq_ignore_ascii_case(BUILTIN_SHADER_GUID) {
-        match id {
-            "46" => "Standard",
-            "45" => "Standard (Specular setup)",
-            "10700" => "Unlit/Texture",
-            "10701" => "Unlit/Color",
-            "10702" => "Unlit/Transparent",
-            "10703" => "Mobile/Diffuse",
-            "10704" => "Mobile/Bumped Diffuse",
-            "10705" => "Mobile/Bumped Specular",
-            "10706" => "Mobile/Unlit (Supports Lightmap)",
-            "10750" => "Unlit/Transparent Cutout",
-            "10752" => "Mobile/VertexLit",
-            _ => "",
-        }
+        builtin_shader_name(id)
     } else if !guid.is_empty() {
         ""
     } else if text.contains("_UseShadow") || text.contains("_MainTexHSVG") {
@@ -1506,6 +1517,7 @@ fn quest_scan(
             }
         }
         mat.incompatible = !mat.unverified
+            && !matches!(mat.shader_name.as_str(), "Sprites/Default" | "UI/Default")
             && !["VRChat/Mobile/", "Mobile/", "Unlit/"]
                 .iter()
                 .any(|p| mat.shader_name.starts_with(p) && mat.shader_name.len() > p.len());
@@ -2730,6 +2742,45 @@ mod tests {
         for name in ["unknown", "late"] {
             let m = material(name);
             assert!(m.unverified && !m.incompatible);
+        }
+    }
+
+    #[test]
+    fn quest_classifies_builtin_shaders_by_serialized_file_id() {
+        let (tmp, dir) = unity_fixture();
+        let cases = [
+            (7, "Legacy Shaders/Diffuse", true),
+            (45, "Standard (Specular setup)", true),
+            (46, "Standard", true),
+            (211, "Particles/Standard Unlit", true),
+            (10701, "Mobile/VertexLit", false),
+            (10704, "Mobile/Bumped Diffuse", false),
+            (10705, "Mobile/Bumped Specular", false),
+            (10708, "Mobile/Unlit (Supports Lightmap)", false),
+            (10750, "Unlit/Transparent", false),
+            (10751, "Unlit/Transparent Cutout", false),
+            (10752, "Unlit/Texture", false),
+            (10753, "Sprites/Default", false),
+            (10755, "Unlit/Color", false),
+            (10770, "UI/Default", false),
+            (999999, "", false),
+        ];
+        for (id, _, _) in cases {
+            fixture(
+                tmp.path(),
+                &format!("Assets/{id}.mat"),
+                &format!("m_Name: {id}\nm_Shader: {{fileID: {id}, guid: {BUILTIN_SHADER_GUID}, type: 0}}"),
+            );
+        }
+
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert_eq!(scan.materials.len(), cases.len());
+        for (id, shader, incompatible) in cases {
+            let name = id.to_string();
+            let material = scan.materials.iter().find(|m| m.name == name).unwrap();
+            assert_eq!(material.shader_name, shader, "fileID {id}");
+            assert_eq!(material.incompatible, incompatible, "fileID {id}");
+            assert_eq!(material.unverified, shader.is_empty(), "fileID {id}");
         }
     }
 

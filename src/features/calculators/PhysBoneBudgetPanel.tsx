@@ -216,15 +216,20 @@ export function PhysBoneBudgetPanel() {
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
           {report.metrics.map(({ metric, label, value, targetLimit }) => {
             const over = value > targetLimit
-            const utilization = targetLimit === 0 ? Number(over) : Math.min(value / targetLimit, 1)
+            const utilization = targetLimit === 0 ? Number(over) : value / targetLimit
+            const barColor = over ? 'bg-destructive' : utilization >= 0.85 ? 'bg-warning' : 'bg-success'
+            const utilizationLabel = targetLimit === 0 && over ? '超過' : Math.round(utilization * 100) + '%'
             return <div key={metric} className="rounded border bg-surface-0 p-3">
-              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dt className="spread gap-2 text-sm text-muted-foreground">
+                <span>{label}</span>
+                <span className="shrink-0 tabular-nums">{utilizationLabel}</span>
+              </dt>
               <dd className="num tabular-nums">
                 <span className="value">{value}</span> / {targetLimit}
                 {over && <span className="ml-2 text-sm text-destructive">+{value - targetLimit} 超過</span>}
                 <div className="mt-2 h-1.5 w-full rounded bg-surface-2 overflow-hidden" aria-hidden="true">
-                  <div className={over ? 'h-full rounded bg-destructive' : 'h-full rounded bg-accent'}
-                    style={{ width: utilization * 100 + '%' }} />
+                  <div className={'h-full rounded ' + barColor}
+                    style={{ width: Math.min(utilization, 1) * 100 + '%' }} />
                 </div>
               </dd>
             </div>
