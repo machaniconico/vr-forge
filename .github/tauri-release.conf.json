@@ -1,4 +1,5 @@
 {
   "build": { "beforeBuildCommand": null },
-  "mainBinaryName": "vr-forge"
+  "mainBinaryName": "vr-forge",
+  "bundle": { "active": true, "targets": ["nsis"] }
 }

@@ -1,7 +1,22 @@
-// R3 S7 独立受け入れテスト（ロック対象）: GitHub Actions ワークフローの静的検査
+// R3 S7 独立受け入れテスト（ロック対象）: GitHub Actions ワークフローの静的検査と run スクリプトの実行検査
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
@@ -148,6 +163,10 @@ function assertCargoTest(job) {
   assert.match(command, / --locked( |$)/);
   assert.match(command, / --manifest-path[ =]src-tauri\/Cargo\.toml( |$)/);
 }
+
+// test() の登録より前に初期化しておく（REL-10 などが参照する）
+const SUMS = 'SHA256SUMS.txt';
+const runSteps = (job) => stepsOf(job).filter((step) => step.run !== undefined);
 
 // ---------- 共通 ----------
 
@@ -458,11 +477,12 @@ test('REL-07 release-windows.yml: build は windows-2025 上で、照合 → ins
   assert.ok(!jobCommands(job).some((command) => CMD.verifyUi.test(command)), 'verify:ui は validate 専用');
 });
 
-test('REL-08 release-windows.yml: tauri build は --no-bundle --ci --target x86_64-pc-windows-msvc --config .github/tauri-release.conf.json と -- --locked を指定する', () => {
+test('REL-08 release-windows.yml: tauri build は --bundles nsis --ci --target x86_64-pc-windows-msvc --config .github/tauri-release.conf.json と -- --locked を指定し、--no-bundle を使わない', () => {
   const { doc } = release();
   const command = jobCommands(jobOf(doc, 'build')).find((entry) => CMD.tauriBuild.test(entry));
   assert.ok(command, 'pnpm exec tauri build がない');
-  assert.match(command, / --no-bundle( |$)/);
+  assert.match(command, / (--bundles|-b)[ =]nsis( -|$)/);
+  assert.doesNotMatch(command, /--no-bundle/);
   assert.match(command, / --ci( |$)/);
   assert.match(command, / --target[ =]x86_64-pc-windows-msvc( |$)/);
   assert.match(command, / --config[ =]["']?\.github\/tauri-release\.conf\.json["']?( |$)/);
@@ -484,10 +504,10 @@ test('REL-09 release-windows.yml: build は tauri build の後に lockfile の�
   ]);
 });
 
-test('REL-10 release-windows.yml: 成果物名は VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe と SHA256SUMS.txt である', () => {
+test('REL-10 release-windows.yml: 成果物名は VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe / -windows-x64-setup.exe / SHA256SUMS.txt である', () => {
   const { doc } = release();
-  const script = stepsOf(jobOf(doc, 'build')).map(scriptOf).join('\n');
-  for (const needle of ['VR-Forge-', '-windows-x64.exe', 'SHA256SUMS.txt', 'sha256sum', 'GITHUB_REF_NAME']) {
+  const script = scriptOf(packageStep(doc));
+  for (const needle of ['VR-Forge-', '-windows-x64', '-setup.exe', 'SHA256SUMS.txt', 'sha256sum', 'GITHUB_REF_NAME']) {
     assert.ok(script.includes(needle), `run に ${needle} がない`);
   }
 });
@@ -564,7 +584,505 @@ test('REL-16 release-windows.yml: concurrency は cancel-in-progress: false で�
   }
 });
 
-test('REL-17 .github/tauri-release.conf.json: beforeBuildCommand: null と mainBinaryName: vr-forge だけを持つ', () => {
+test('REL-17 .github/tauri-release.conf.json: beforeBuildCommand: null・mainBinaryName: vr-forge・bundle { active: true, targets: nsis } だけを持つ', () => {
   const config = JSON.parse(readText('.github/tauri-release.conf.json'));
-  assert.deepEqual(config, { build: { beforeBuildCommand: null }, mainBinaryName: 'vr-forge' });
+  assert.deepEqual(Object.keys(config).sort(), ['build', 'bundle', 'mainBinaryName']);
+  assert.deepEqual(config.build, { beforeBuildCommand: null });
+  assert.equal(config.mainBinaryName, 'vr-forge');
+  assert.deepEqual(Object.keys(config.bundle ?? {}).sort(), ['active', 'targets']);
+  assert.equal(config.bundle.active, true);
+  assert.deepEqual([config.bundle.targets].flat(), ['nsis']);
+});
+
+// ---------- Phase 42: ステップ特定・安全検査・実行基盤 ----------
+
+const REF = 'v1.2.3';
+const PORTABLE = `VR-Forge-${REF}-windows-x64.exe`;
+const SETUP = `VR-Forge-${REF}-windows-x64-setup.exe`;
+const RELEASE_DIR = 'src-tauri/target/x86_64-pc-windows-msvc/release';
+const NSIS_DIR = `${RELEASE_DIR}/bundle/nsis`;
+const INSTALLER = `${NSIS_DIR}/VR Forge_1.2.3_x64-setup.exe`;
+const ARTIFACTS = 'release-artifacts';
+const PORTABLE_BYTES = Buffer.from('MZportable-fixture');
+const SETUP_BYTES = Buffer.from('MZsetup-fixture');
+
+const isCreateStep = runsCommand(/^gh release create( |$)/);
+
+function onlyOne(items, label) {
+  assert.equal(items.length, 1, `${label} はちょうど 1 個（実際: ${items.length}）`);
+  return items[0];
+}
+
+function packageStep(doc) {
+  const steps = runSteps(jobOf(doc, 'build')).filter((step) => scriptOf(step).includes(SUMS));
+  return onlyOne(steps, 'パッケージ化ステップ');
+}
+
+function verifyStep(doc) {
+  const steps = runSteps(jobOf(doc, 'publish')).filter((step) => !/\bgh\b/.test(scriptOf(step)));
+  return onlyOne(steps, '検証ステップ');
+}
+
+function createStep(doc) {
+  return onlyOne(runSteps(jobOf(doc, 'publish')).filter(isCreateStep), 'gh release create ステップ');
+}
+
+const commandWord = (names) =>
+  new RegExp(`(?<![\\w.$/{-])(${names.join('|')})(?![\\w./=\\[-])`);
+
+// C1 / C2 / C3 / C5（REL-22 と runStep の実行前ガード）
+function assertScriptSafe(step) {
+  const script = scriptOf(step);
+  assert.doesNotMatch(
+    script,
+    commandWord([
+      'curl', 'wget', 'gh', 'git', 'pnpm', 'npm', 'npx', 'node', 'cargo', 'rustc', 'powershell',
+      'pwsh', 'cmd', 'sudo', 'eval', 'source', 'exec', 'trap', 'python', 'python3', 'perl',
+    ]),
+    'C1: ネットワーク・ツールチェーンのコマンド',
+  );
+  assert.doesNotMatch(script, commandWord(['rm', 'mv', 'ln', 'chmod', 'chown']), 'C2: 破壊的コマンド');
+  assert.doesNotMatch(script, /(^|[\s=(<>:;|&])["']?\/(?!dev\/null(?![\w./-]))/m, 'C3: 絶対パス');
+  assert.doesNotMatch(script, /(^|[\s"'=(/])\.\.($|[\s"'/);])/m, 'C3: ..');
+  assert.doesNotMatch(script.replace(/=~(?=\s)/g, ''), /(^|[\s"'=:(])~/m, 'C3: ~');
+  assert.doesNotMatch(script, /\$\{?[#!]?(HOME|TEMP|TMPDIR)(?![A-Za-z0-9_])/, 'C3: ホーム・一時ディレクトリ');
+  for (const [name] of script.matchAll(/\b(GITHUB|RUNNER)_\w+/g)) {
+    assert.equal(name, 'GITHUB_REF_NAME', `C5: ${name} を参照している`);
+  }
+}
+
+// REL-51 と runStep の実行前ガード
+function assertCreateSafe(step) {
+  assert.doesNotMatch(scriptOf(step), /\$\(|`|<\(|>\(/, 'コマンド置換・プロセス置換がある');
+  const commands = commandsOf(step);
+  // `VAR=x cmd` 形式の別コマンド実行は代入とみなさない
+  const assignment = /^[A-Za-z_]\w*=(\([^()]*\)|("[^"]*"|'[^']*'|[^\s"'()])*)$/;
+  const create = /^gh release create( |$)/;
+  for (const command of commands) {
+    assert.ok(assignment.test(command) || create.test(command), `許可されていないコマンド: ${command}`);
+  }
+  assert.equal(commands.filter((command) => create.test(command)).length, 1, 'gh release create は 1 回');
+}
+
+function runStep(step, { root, env = {} }) {
+  if (isCreateStep(step)) assertCreateSafe(step);
+  else assertScriptSafe(step);
+  const cwd = step['working-directory'] ? `${root}/${step['working-directory']}` : root;
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', String(step.run)], {
+    cwd,
+    timeout: 30_000,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, LC_ALL: 'C', GITHUB_REF_NAME: REF, ...env },
+  });
+  assert.equal(result.error, undefined, `bash を実行できない: ${result.error}`);
+  assert.equal(typeof result.status, 'number', `bash が異常終了した: ${result.signal}`);
+  return result;
+}
+
+function assertSucceeds(result, label) {
+  assert.equal(result.status, 0, `${label}: 成功するはず\n${result.stdout}\n${result.stderr}`);
+}
+
+function assertFails(result, label) {
+  assert.notEqual(result.status, 0, `${label}: 失敗するはず\n${result.stdout}\n${result.stderr}`);
+}
+
+function tempDir(t) {
+  const dir = mkdtempSync(`${tmpdir()}/vr-forge-rel-`);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const sumLine = (name, bytes) => `${sha256(bytes)}  ${name}\n`;
+
+function packageFixture(t) {
+  const root = tempDir(t);
+  mkdirSync(`${root}/${NSIS_DIR}`, { recursive: true });
+  writeFileSync(`${root}/${RELEASE_DIR}/vr-forge.exe`, PORTABLE_BYTES);
+  writeFileSync(`${root}/${INSTALLER}`, SETUP_BYTES);
+  return root;
+}
+
+function writeArtifacts(root, { ref = REF, portable = PORTABLE_BYTES, setup = SETUP_BYTES } = {}) {
+  const dir = `${root}/${ARTIFACTS}`;
+  const portableName = `VR-Forge-${ref}-windows-x64.exe`;
+  const setupName = `VR-Forge-${ref}-windows-x64-setup.exe`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/${portableName}`, portable);
+  writeFileSync(`${dir}/${setupName}`, setup);
+  writeFileSync(`${dir}/${SUMS}`, sumLine(portableName, portable) + sumLine(setupName, setup));
+}
+
+function verifyFixture(t, options) {
+  const root = tempDir(t);
+  writeArtifacts(root, options);
+  return root;
+}
+
+// 基準 fixture の成功（対照）を確認したうえで、各ケースを 1 点だけ変異させて失敗を確認する
+function assertMutationsFail(t, step, fixture, cases) {
+  assertSucceeds(runStep(step, { root: fixture(t) }), '対照（基準 fixture）');
+  for (const [label, mutate, env] of cases) {
+    const root = fixture(t);
+    mutate(root);
+    assertFails(runStep(step, { root, env }), label);
+  }
+}
+
+// ---------- Phase 42: 静的検査 ----------
+
+test('REL-18 src-tauri/tauri.conf.json: bundle.active は false のままである', () => {
+  const config = JSON.parse(readText('src-tauri/tauri.conf.json'));
+  assert.equal(config.bundle?.active, false);
+});
+
+test('REL-19 release-windows.yml: tauri build の実行は build ジョブの 1 回だけで、cargo build / tauri bundle / makensis を直接実行しない', () => {
+  const { doc } = release();
+  const builds = jobsOf(doc).flatMap(([id, job]) =>
+    jobCommands(job).filter((command) => CMD.tauriBuild.test(command)).map(() => id),
+  );
+  assert.deepEqual(builds, ['build']);
+  for (const step of allSteps(doc)) {
+    assert.doesNotMatch(scriptOf(step), /\bcargo\s+build\b|\btauri\s+bundle\b|\bmakensis\b/);
+  }
+});
+
+test('REL-20 release-windows.yml: build は tauri build → lockfile 無変更確認 → パッケージ化 → upload-artifact の順で、upload-artifact が最終ステップである', () => {
+  const { doc } = release();
+  const steps = stepsOf(jobOf(doc, 'build'));
+  const pack = packageStep(doc);
+  assertOrder(steps, [
+    ['tauri build', runsCommand(CMD.tauriBuild)],
+    [
+      'lockfile 無変更確認',
+      (step) =>
+        commandsOf(step).some(
+          (command) =>
+            /^git diff --exit-code( |$)/.test(command) &&
+            command.includes('pnpm-lock.yaml') &&
+            command.includes('src-tauri/Cargo.lock'),
+        ),
+    ],
+    ['パッケージ化', (step) => step === pack],
+    ['upload-artifact', usesAction('actions/upload-artifact')],
+  ]);
+  assert.equal(actionName(steps.at(-1)), 'actions/upload-artifact');
+});
+
+test('REL-21 release-windows.yml: どのジョブ・ステップにも if がなく、set +e・set +o pipefail・|| true・|| :・|| exit 0 で失敗を握りつぶさない', () => {
+  const { doc } = release();
+  for (const [id, job] of jobsOf(doc)) {
+    assert.equal(job.if, undefined, `${id}: if がある`);
+    for (const step of stepsOf(job)) {
+      assert.equal(step.if, undefined, `${id}: ステップに if がある`);
+      const script = scriptOf(step);
+      for (const pattern of [
+        /\bset\s+\+[A-Za-z]*e/,
+        /\bset\s+\+o\s+pipefail\b/,
+        /\|\|\s*true\b/,
+        /\|\|\s*:(\s|;|\)|$)/m,
+        /\|\|\s*exit\s+0\b/,
+      ]) {
+        assert.doesNotMatch(script, pattern, `${id}: 失敗の握りつぶし`);
+      }
+    }
+  }
+});
+
+test('REL-22 release-windows.yml: パッケージ化と検証のスクリプトは相対パスと GITHUB_REF_NAME だけを使い、ネットワーク・ツールチェーン・破壊的コマンドを含まない', () => {
+  const { doc } = release();
+  assertScriptSafe(packageStep(doc));
+  assertScriptSafe(verifyStep(doc));
+});
+
+test('REL-23 release-windows.yml: アーティファクトの upload / download は全体で各 1 回で、同じ名前 vr-forge-windows-x64 と同じディレクトリ release-artifacts を使う', () => {
+  const { doc } = release();
+  for (const action of ['actions/upload-artifact', 'actions/download-artifact']) {
+    const step = onlyOne(allSteps(doc).filter(usesAction(action)), action);
+    assert.equal(step.with?.name, ARTIFACT_NAME, `${action}: name`);
+    assert.equal(String(step.with?.path ?? '').replace(/\/+$/, ''), ARTIFACTS, `${action}: path`);
+  }
+  assert.equal(verifyStep(doc)['working-directory'], ARTIFACTS);
+  assert.equal(createStep(doc)['working-directory'], ARTIFACTS);
+});
+
+test('REL-24 release-windows.yml: publish は download-artifact → 検証 → gh release create の順で実行する', () => {
+  const { doc } = release();
+  const verify = verifyStep(doc);
+  const create = createStep(doc);
+  assertOrder(stepsOf(jobOf(doc, 'publish')), [
+    ['download-artifact', usesAction('actions/download-artifact')],
+    ['検証', (step) => step === verify],
+    ['gh release create', (step) => step === create],
+  ]);
+});
+
+test('REL-51 release-windows.yml: gh release create ステップは変数代入と 1 回の gh release create 以外を実行しない', () => {
+  const { doc } = release();
+  assertCreateSafe(createStep(doc));
+});
+
+// ---------- Phase 42: パッケージ化の振る舞い ----------
+
+test('REL-30 release-windows.yml: パッケージ化は release-artifacts にポータブル exe・setup exe・SHA256SUMS.txt の 3 ファイルだけを生成し、内容が入力とバイト一致する', (t) => {
+  const { doc } = release();
+  const root = packageFixture(t);
+  assertSucceeds(runStep(packageStep(doc), { root }), '基準 fixture');
+  const dir = `${root}/${ARTIFACTS}`;
+  assert.deepEqual(readdirSync(dir).sort(), [PORTABLE, SETUP, SUMS].sort());
+  assert.deepEqual(readFileSync(`${dir}/${PORTABLE}`), PORTABLE_BYTES);
+  assert.deepEqual(readFileSync(`${dir}/${SETUP}`), SETUP_BYTES);
+});
+
+test('REL-31 release-windows.yml: パッケージ化が生成する SHA256SUMS.txt はポータブル → setup の順の 2 行で、各行が <64桁小文字hex>␠␠<ファイル名>\\n である', (t) => {
+  const { doc } = release();
+  const root = packageFixture(t);
+  assertSucceeds(runStep(packageStep(doc), { root }), '基準 fixture');
+  assert.deepEqual(
+    readFileSync(`${root}/${ARTIFACTS}/${SUMS}`),
+    Buffer.from(sumLine(PORTABLE, PORTABLE_BYTES) + sumLine(SETUP, SETUP_BYTES)),
+  );
+});
+
+test('REL-32 release-windows.yml: パッケージ化は NSIS インストーラーが 0 件のとき失敗し SHA256SUMS.txt を生成しない', (t) => {
+  const { doc } = release();
+  const step = packageStep(doc);
+  assertSucceeds(runStep(step, { root: packageFixture(t) }), '対照（基準 fixture）');
+  for (const [label, mutate] of [
+    ['bundle/nsis が空', (root) => unlinkSync(`${root}/${INSTALLER}`)],
+    ['bundle/nsis がない', (root) => rmSync(`${root}/${NSIS_DIR}`, { recursive: true })],
+    [
+      'installer.exe だけがある',
+      (root) => {
+        unlinkSync(`${root}/${INSTALLER}`);
+        writeFileSync(`${root}/${NSIS_DIR}/installer.exe`, SETUP_BYTES);
+      },
+    ],
+  ]) {
+    const root = packageFixture(t);
+    mutate(root);
+    assertFails(runStep(step, { root }), label);
+    assert.ok(!existsSync(`${root}/${ARTIFACTS}/${SUMS}`), `${label}: SHA256SUMS.txt が生成された`);
+  }
+});
+
+test('REL-33 release-windows.yml: パッケージ化は *-setup.exe が複数一致するとき失敗し SHA256SUMS.txt を生成しない', (t) => {
+  const { doc } = release();
+  const step = packageStep(doc);
+  assertSucceeds(runStep(step, { root: packageFixture(t) }), '対照（基準 fixture）');
+  const root = packageFixture(t);
+  writeFileSync(`${root}/${NSIS_DIR}/VR Forge_1.2.2_x64-setup.exe`, 'MZold-setup-fixture');
+  assertFails(runStep(step, { root }), '2 件一致');
+  assert.ok(!existsSync(`${root}/${ARTIFACTS}/${SUMS}`), 'SHA256SUMS.txt が生成された');
+});
+
+test('REL-34 release-windows.yml: パッケージ化は *-setup.exe に一致しない同居ファイルを無視し、空白を含むインストーラー名を扱える', (t) => {
+  const { doc } = release();
+  const root = packageFixture(t);
+  writeFileSync(`${root}/${NSIS_DIR}/VR Forge_1.2.3_x64-setup.exe.sig`, 'signature');
+  writeFileSync(`${root}/${NSIS_DIR}/notes.txt`, 'notes');
+  assertSucceeds(runStep(packageStep(doc), { root }), '同居ファイルあり');
+  assert.deepEqual(readFileSync(`${root}/${ARTIFACTS}/${SETUP}`), SETUP_BYTES);
+});
+
+test('REL-35 release-windows.yml: パッケージ化は検出したインストーラーがシンボリックリンクまたはディレクトリのとき失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(t, packageStep(doc), packageFixture, [
+    [
+      'シンボリックリンク',
+      (root) => {
+        writeFileSync(`${root}/elsewhere.bin`, SETUP_BYTES);
+        unlinkSync(`${root}/${INSTALLER}`);
+        symlinkSync(`${root}/elsewhere.bin`, `${root}/${INSTALLER}`);
+      },
+    ],
+    [
+      'ディレクトリ',
+      (root) => {
+        unlinkSync(`${root}/${INSTALLER}`);
+        mkdirSync(`${root}/${INSTALLER}`);
+      },
+    ],
+  ]);
+});
+
+test('REL-36 release-windows.yml: パッケージ化はポータブル exe が欠落・空・MZ 以外のとき失敗する', (t) => {
+  const { doc } = release();
+  const exe = (root) => `${root}/${RELEASE_DIR}/vr-forge.exe`;
+  assertMutationsFail(t, packageStep(doc), packageFixture, [
+    ['欠落', (root) => unlinkSync(exe(root))],
+    ['0 バイト', (root) => writeFileSync(exe(root), '')],
+    ['先頭 PK', (root) => writeFileSync(exe(root), 'PKportable-fixture')],
+  ]);
+});
+
+test('REL-37 release-windows.yml: パッケージ化はインストーラーが空・MZ 以外のとき失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(t, packageStep(doc), packageFixture, [
+    ['0 バイト', (root) => writeFileSync(`${root}/${INSTALLER}`, '')],
+    ['先頭 PK', (root) => writeFileSync(`${root}/${INSTALLER}`, 'PKsetup-fixture')],
+  ]);
+});
+
+test('REL-38 release-windows.yml: パッケージ化は GITHUB_REF_NAME が vX.Y.Z 形式でないとき失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(
+    t,
+    packageStep(doc),
+    packageFixture,
+    ['v1.2.3-rc.1', '1.2.3', 'v1.2', 'main'].map((ref) => [ref, () => {}, { GITHUB_REF_NAME: ref }]),
+  );
+});
+
+// ---------- Phase 42: 検証の振る舞い ----------
+
+test('REL-40 release-windows.yml: 検証は正しい 3 ファイルで成功し、パッケージ化の出力をそのまま受理する', (t) => {
+  const { doc } = release();
+  const verify = verifyStep(doc);
+  assertSucceeds(runStep(verify, { root: verifyFixture(t) }), '基準 fixture');
+  const root = packageFixture(t);
+  assertSucceeds(runStep(packageStep(doc), { root }), 'パッケージ化');
+  assertSucceeds(runStep(verify, { root }), 'パッケージ化の出力の検証');
+});
+
+test('REL-41 release-windows.yml: 検証は 3 ファイルのいずれかが欠落すると失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(
+    t,
+    verifyStep(doc),
+    verifyFixture,
+    [PORTABLE, SETUP, SUMS].map((name) => [name, (root) => unlinkSync(`${root}/${ARTIFACTS}/${name}`)]),
+  );
+});
+
+test('REL-42 release-windows.yml: 検証は余分なファイル・ドットファイル・サブディレクトリがあると失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(t, verifyStep(doc), verifyFixture, [
+    ['extra.exe', (root) => writeFileSync(`${root}/${ARTIFACTS}/extra.exe`, 'MZextra')],
+    ['.hidden', (root) => writeFileSync(`${root}/${ARTIFACTS}/.hidden`, 'hidden')],
+    ['sub/', (root) => mkdirSync(`${root}/${ARTIFACTS}/sub`)],
+  ]);
+});
+
+test('REL-43 release-windows.yml: 検証は 3 ファイルのいずれかがシンボリックリンクだと失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(
+    t,
+    verifyStep(doc),
+    verifyFixture,
+    [PORTABLE, SETUP, SUMS].map((name) => [
+      name,
+      (root) => {
+        const path = `${root}/${ARTIFACTS}/${name}`;
+        const outside = `${root}/outside-${name}`;
+        writeFileSync(outside, readFileSync(path));
+        unlinkSync(path);
+        symlinkSync(outside, path);
+      },
+    ]),
+  );
+});
+
+test('REL-44 release-windows.yml: 検証はポータブル exe または setup exe の内容が SHA256SUMS.txt と一致しないと失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(
+    t,
+    verifyStep(doc),
+    verifyFixture,
+    [PORTABLE, SETUP].map((name) => [name, (root) => appendFileSync(`${root}/${ARTIFACTS}/${name}`, 'x')]),
+  );
+});
+
+test('REL-45 release-windows.yml: 検証は SHA256SUMS.txt が setup exe の行を欠く旧 1 行形式だと失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(t, verifyStep(doc), verifyFixture, [
+    ['旧 1 行形式', (root) => writeFileSync(`${root}/${ARTIFACTS}/${SUMS}`, sumLine(PORTABLE, PORTABLE_BYTES))],
+  ]);
+});
+
+test('REL-46 release-windows.yml: 検証は SHA256SUMS.txt の行順・行数・書式が規定と異なると失敗する', (t) => {
+  const { doc } = release();
+  const p = sumLine(PORTABLE, PORTABLE_BYTES);
+  const s = sumLine(SETUP, SETUP_BYTES);
+  const good = p + s;
+  const upper = good.replace(/^[0-9a-f]{64}/gm, (hex) => hex.toUpperCase());
+  assertMutationsFail(
+    t,
+    verifyStep(doc),
+    verifyFixture,
+    [
+      ['行順が逆', s + p],
+      ['PORTABLE 行の重複で 3 行', p + p + s],
+      ['CRLF', good.replace(/\n/g, '\r\n')],
+      ['区切りが " *"', good.replace(/ {2}/g, ' *')],
+      ['hex が大文字', upper],
+      ['末尾改行なし', good.slice(0, -1)],
+      ['末尾に空行', `${good}\n`],
+      ['ファイル名に ./ 接頭辞', good.replace(/ {2}/g, '  ./')],
+    ].map(([label, content]) => [label, (root) => writeFileSync(`${root}/${ARTIFACTS}/${SUMS}`, content)]),
+  );
+});
+
+test('REL-47 release-windows.yml: 検証はチェックサムが整合していても exe が MZ で始まらないと失敗する', (t) => {
+  const { doc } = release();
+  assertMutationsFail(t, verifyStep(doc), verifyFixture, [
+    ['ポータブル exe', (root) => writeArtifacts(root, { portable: Buffer.from('PKportable-fixture') })],
+    ['setup exe', (root) => writeArtifacts(root, { setup: Buffer.from('PKsetup-fixture') })],
+  ]);
+});
+
+test('REL-48 release-windows.yml: 検証は GITHUB_REF_NAME と異なるバージョン名のファイル一式を受理しない', (t) => {
+  const { doc } = release();
+  const step = verifyStep(doc);
+  assertSucceeds(runStep(step, { root: verifyFixture(t) }), '対照（基準 fixture）');
+  const root = verifyFixture(t, { ref: 'v9.9.9' });
+  assertFails(runStep(step, { root }), 'v9.9.9 の名前');
+});
+
+// ---------- Phase 42: gh release create の振る舞い ----------
+
+test('REL-50 release-windows.yml: gh release create はポータブル exe・setup exe・SHA256SUMS.txt の 3 アセットだけを渡して 1 回だけ実行される', (t) => {
+  const { doc } = release();
+  const step = createStep(doc);
+  assertCreateSafe(step);
+  const shimDir = tempDir(t);
+  writeFileSync(
+    `${shimDir}/gh`,
+    '#!/usr/bin/env bash\ndir="${0%/*}"\nprintf \'x\' >> "$dir/calls"\nprintf \'%s\\0\' "$@" >> "$dir/argv"\n',
+  );
+  chmodSync(`${shimDir}/gh`, 0o755);
+
+  const result = runStep(step, {
+    root: verifyFixture(t),
+    env: {
+      PATH: `${shimDir}:${process.env.PATH}`,
+      GH_TOKEN: 'dummy',
+      GITHUB_REPOSITORY: 'octo/vr-forge',
+    },
+  });
+  assertSucceeds(result, 'CREATE');
+  assert.equal(readFileSync(`${shimDir}/calls`, 'utf8'), 'x', 'gh の呼び出しは 1 回');
+
+  const argv = readFileSync(`${shimDir}/argv`, 'utf8').split('\0').slice(0, -1);
+  assert.deepEqual(argv.slice(0, 3), ['release', 'create', REF]);
+  const flags = new Map();
+  const assets = [];
+  const rest = argv.slice(3);
+  for (let i = 0; i < rest.length; i += 1) {
+    if (!rest[i].startsWith('-')) {
+      assets.push(rest[i]);
+    } else if (['--repo', '--title'].includes(rest[i])) {
+      flags.set(rest[i], rest[i + 1]);
+      i += 1;
+    } else {
+      const [flag, ...value] = rest[i].split('=');
+      flags.set(flag, value.length > 0 ? value.join('=') : true);
+    }
+  }
+  assert.equal(flags.get('--verify-tag'), true);
+  assert.equal(flags.get('--generate-notes'), true);
+  assert.equal(flags.get('--repo'), 'octo/vr-forge');
+  assert.equal(flags.get('--title'), 'VR Forge v1.2.3');
+  assert.deepEqual(assets.sort(), [PORTABLE, SETUP, SUMS].sort());
 });

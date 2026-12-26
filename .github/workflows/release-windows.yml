@@ -65,21 +65,39 @@ jobs:
           cargo -V
       - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
       - run: |
-          pnpm exec tauri build --no-bundle --ci --target x86_64-pc-windows-msvc \
+          pnpm exec tauri build --bundles nsis --ci --target x86_64-pc-windows-msvc \
             --config .github/tauri-release.conf.json -- --locked
       - run: git diff --exit-code -- pnpm-lock.yaml src-tauri/Cargo.lock
-      - name: Package Windows executable and checksum
+      - name: Package portable executable, NSIS installer and checksums
         run: |
-          exe="VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe"
+          release_dir=src-tauri/target/x86_64-pc-windows-msvc/release
+          shopt -s nullglob
+          installers=("$release_dir"/bundle/nsis/*-setup.exe)
+          test "${#installers[@]}" -eq 1
+          for file in "$release_dir/vr-forge.exe" "${installers[0]}"; do
+            test -f "$file" && test ! -L "$file" || exit 1
+          done
+
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          portable="VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe"
+          setup="VR-Forge-${GITHUB_REF_NAME}-windows-x64-setup.exe"
           mkdir release-artifacts
-          cp src-tauri/target/x86_64-pc-windows-msvc/release/vr-forge.exe "release-artifacts/$exe"
+          cp "$release_dir/vr-forge.exe" "release-artifacts/$portable"
+          cp "${installers[0]}" "release-artifacts/$setup"
           cd release-artifacts
-          test -s "$exe"
-          test "$(head -c 2 "$exe")" = MZ
+          for exe in "$portable" "$setup"; do
+            test -s "$exe"
+            test "$(head -c 2 "$exe")" = MZ
+          done
+
           # Git Bash may mark binary files with an asterisk.
-          checksum="$(sha256sum "$exe")"
-          printf '%s  %s\n' "${checksum%% *}" "$exe" > SHA256SUMS.txt
+          for exe in "$portable" "$setup"; do
+            checksum="$(sha256sum "$exe")"
+            printf '%s  %s\n' "${checksum%% *}" "$exe"
+          done > SHA256SUMS.txt
           grep -Ex '[0-9a-f]{64}  VR-Forge-v[0-9]+\.[0-9]+\.[0-9]+-windows-x64\.exe' SHA256SUMS.txt
+          grep -Ex '[0-9a-f]{64}  VR-Forge-v[0-9]+\.[0-9]+\.[0-9]+-windows-x64-setup\.exe' SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vr-forge-windows-x64
@@ -101,14 +119,18 @@ jobs:
       - name: Verify release files
         working-directory: release-artifacts
         run: |
-          exe="VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe"
+          portable="VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe"
+          setup="VR-Forge-${GITHUB_REF_NAME}-windows-x64-setup.exe"
           shopt -s dotglob nullglob
           files=(*)
-          test "${#files[@]}" -eq 2
-          for file in "$exe" SHA256SUMS.txt; do
+          test "${#files[@]}" -eq 3
+          for file in "$portable" "$setup" SHA256SUMS.txt; do
             test -f "$file" && test ! -L "$file" || exit 1
           done
-          sha256sum "$exe" | cmp - SHA256SUMS.txt
+          for exe in "$portable" "$setup"; do
+            test "$(head -c 2 "$exe")" = MZ
+          done
+          sha256sum "$portable" "$setup" | cmp - SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
       - name: Create release
         working-directory: release-artifacts
@@ -117,4 +139,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "VR Forge $GITHUB_REF_NAME" --generate-notes \
-            "VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe" SHA256SUMS.txt
+            "VR-Forge-${GITHUB_REF_NAME}-windows-x64.exe" \
+            "VR-Forge-${GITHUB_REF_NAME}-windows-x64-setup.exe" SHA256SUMS.txt
