@@ -1,3 +1,5 @@
+import { OUTFIT_SWAP_PRESETS } from '@/core/vrchatOutfitSwap'
+import { VrchatOutfitSwapEditor } from './VrchatOutfitSwapEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -1080,7 +1082,10 @@ export function UdonEditor({ input, change }: Editor<UdonSharpInput>) {
   </Split>
 }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)']
+const outfitTools = { Split, Files, fields, preset, nextName, packageAction, textEntries }
+export type OutfitEditorProps = Editor<(typeof OUTFIT_SWAP_PRESETS)[number]> & { tools: typeof outfitTools }
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const [mode, select] = useState(draft ? 1 : 0)
@@ -1089,6 +1094,7 @@ export function VrchatAssetStudioPanel() {
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [udon, setUdon] = useState(UDON_PRESETS[0])
+  const [outfit, setOutfit] = useState(OUTFIT_SWAP_PRESETS[0])
   const [shader, setShader] = useState(SHADER_PRESETS[0])
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
@@ -1105,5 +1111,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 5 && <AtlasEditor input={atlas} change={setAtlas} />}
     {mode === 6 && <ShaderEditor input={shader} change={setShader} />}
     {mode === 7 && <UdonEditor input={udon} change={setUdon} />}
+    {mode === 8 && <VrchatOutfitSwapEditor input={outfit} change={setOutfit} tools={outfitTools} />}
   </UnityTarget>
 }
