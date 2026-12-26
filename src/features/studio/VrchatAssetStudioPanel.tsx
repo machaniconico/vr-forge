@@ -1,4 +1,4 @@
-import { buildUnityDeployFiles, EDITOR_SCRIPT_RE, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
+import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
   deployUnityAssets, getPlatformCapabilities, listUnityDeployBackups, pickProjectDirectory, previewUnityDeploy, rollbackUnityDeploy,
 } from '@/lib/tauriBridge'
@@ -276,12 +276,6 @@ function Actions({ actions, disabled }: { actions: Action[]; disabled?: boolean 
 }
 
 const textEntries = (files: GeneratedFile[]) => files.map(({ filename, content }) => ({ relativePath: filename, content }))
-
-function unityEntry(entry: UnityPackageEntry): UnityPackageEntry {
-  return EDITOR_SCRIPT_RE.test(entry.relativePath)
-    ? { ...entry, relativePath: 'Editor/' + entry.relativePath }
-    : entry
-}
 
 function packageAction(folder: string, stem: string, entries: () => UnityPackageEntry[]): Action {
   const rootFolder = `Assets/VRForge/${folder}/${stem}`

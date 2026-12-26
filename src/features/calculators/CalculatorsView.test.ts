@@ -7,6 +7,7 @@ import { CALCULATOR_PANELS } from '@/data/catalog'
 import { useAppStore } from '@/store/useAppStore'
 import { calculatorFields, customHeadsetUpdate, resolveInputs } from './CalculatorsView'
 import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
+import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
@@ -98,7 +99,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(10)
+  expect(CALCULATOR_PANELS).toHaveLength(11)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -165,4 +166,13 @@ it('limits speakers at two players and restores four speakers and the preset at 
   const restored = renderToStaticMarkup(render())
   expect(restored).toContain('aria-label="同時話者数（自分を除く）" aria-valuetext="4 人" value="4"')
   expect(restored).toContain('<option value="vrchat-40" selected="">')
+})
+
+it('renders the lighting tab with the Quest room budget and three preview files', () => {
+  expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({ id: 'world-lighting-budget', name: 'ライティング予算' }))
+  const html = renderToStaticMarkup(createElement(WorldLightingBudgetPanel))
+  for (const text of ['Quest · 72 Hz', '適合', '推定追加ドローコール', '.unitypackage 保存',
+    'MyRoom_LightingSetupEditor.cs', 'MyRoom_LightingBudget.md', 'MyRoom_LightingBudget.json']) {
+    expect(html).toContain(text)
+  }
 })

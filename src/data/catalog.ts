@@ -27,6 +27,7 @@ export const CALCULATOR_PANELS = [
   { id: 'foveated-rendering', name: 'フォービエーション', commandLabel: 'アイトラッキング・フォービエーション設計', keywords: 'FFR DFR ETFR VRS フォービエイテッド アイトラッキング 視線追跡' },
   { id: 'bottleneck-wizard', name: 'ボトルネック診断', commandLabel: 'VR 性能ボトルネック診断ウィザード', keywords: 'CPU GPU VRAM サーマル レイテンシ ASW ボトルネック 診断 最適化' },
   { id: 'hmd-porting', name: 'HMD 比較・移植', commandLabel: 'マルチ HMD 比較マトリクス ＆ 移植プランナー', keywords: 'HMD 比較 移植 Quest Vision Pro PSVR2 Index PICO クロスプラットフォーム OpenXR' },
+  { id: 'world-lighting-budget', name: 'ライティング予算', keywords: 'VRChat World Lighting ライトマップ 照明 影 AudioLink GPU Quest PC' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

@@ -8,7 +8,17 @@ export type UnityDeployPlanItem = {
   nextBytes: number
 }
 
-export const EDITOR_SCRIPT_RE = /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor)\.cs$/i
+export const EDITOR_SCRIPT_RE = /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor|LightingSetupEditor)\.cs$/i
+
+function editorPath(path: string) {
+  if (!EDITOR_SCRIPT_RE.test(path) || path.split('/').includes('Editor')) return path
+  const name = path.lastIndexOf('/') + 1
+  return path.slice(0, name) + 'Editor/' + path.slice(name)
+}
+
+export function unityEntry(entry: UnityPackageEntry): UnityPackageEntry {
+  return { ...entry, relativePath: editorPath(entry.relativePath) }
+}
 
 export function buildUnityDeployFiles(entries: readonly UnityPackageEntry[], rootFolder: string): DeployAssetFile[] {
   const files: DeployAssetFile[] = []
@@ -23,13 +33,9 @@ export function buildUnityDeployFiles(entries: readonly UnityPackageEntry[], roo
     files.push({ relativePath, bytes })
   }
   for (const { relativePath, content, textureRole } of entries) {
-    let path = normalizeUnityAssetPath(relativePath, rootFolder)
+    const path = editorPath(normalizeUnityAssetPath(relativePath, rootFolder))
     if (!path.startsWith('Assets/VRForge/') || path.includes('..')) {
       throw new Error('配置先は Assets/VRForge/ 内に限定されています: ' + path)
-    }
-    if (EDITOR_SCRIPT_RE.test(path) && !path.includes('/Editor/')) {
-      const name = path.lastIndexOf('/') + 1
-      path = path.slice(0, name) + 'Editor/' + path.slice(name)
     }
     add(path, typeof content === 'string' ? encoder.encode(content) : content)
     const { yaml } = buildUnityMeta(deterministicUnityGuid(path), path, textureRole)
