@@ -1,3 +1,5 @@
+import { ModelAuditComparePanel } from './ModelAuditComparePanel'
+import { buildComparisonMetricsMap } from '@/core/modelAuditCompare'
 import { AssetOptimizerPanel } from './AssetOptimizerPanel'
 import type { Mesh } from 'three'
 import { PreviewPanel } from './PreviewPanel'
@@ -262,20 +264,12 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
     if (!model || !result || saving) return
     setSaving(true)
     try {
-      const stats = model.stats
       app().saveBenchmark({
         id: crypto.randomUUID(), createdAt: new Date().toISOString(), title: 'モデル監査 / ' + model.name,
         headsetId: app().selectedHeadsetId, category: MODEL_AUDIT_CATEGORY, source: 'model-audit',
         inputs: { model: model.name, pcRank: result.pc.rank, questRank: result.quest.rank, sample: model.sample },
         beforeMetrics: {},
-        afterMetrics: {
-          '三角形': stats.triangles, 'メッシュ': stats.meshes, 'スキンメッシュ': stats.skinnedMeshes,
-          'マテリアル': stats.materials, 'マテリアルスロット': stats.materialSlots ?? stats.materials,
-          'テクスチャ': stats.textures, '最大テクスチャ辺 px': stats.maxTextureSize, 'ボーン': stats.bones,
-          'ブレンドシェイプ': stats.blendShapes, '高さ m': stats.heightMeters,
-          ...(!model.sample ? { 'ファイルサイズ bytes': stats.fileSizeBytes } : {}),
-          ...(stats.textureMemoryBytes === undefined ? {} : { 'テクスチャメモリ推定 MiB': stats.textureMemoryBytes / 1024 ** 2 }),
-        },
+        afterMetrics: buildComparisonMetricsMap(model),
         notes: 'GLB / VRM からの推定 Rank。PC ' + result.pc.rank + ' / Quest ' + result.quest.rank + '。',
       })
       await app().savePersistence()
@@ -291,6 +285,7 @@ export function ModelAuditMode({ invalidate, onModel, onLoading, recording, init
     </FileDrop>
     {loading && <p role="status">モデルを読み込み中</p>}
     {error && <p role="alert" className="row text-destructive"><TriangleAlert />{error}</p>}
+    <ModelAuditComparePanel currentModel={model} disabled={loading || recording} />
     <PreviewPanel file={model?.file} loading={loading} />
     {model && result && <>
       {previewKind ? <p role="status" className="wrap-anywhere">
