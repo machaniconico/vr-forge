@@ -1,4 +1,5 @@
 import type { AvatarGimmickSpec } from '../core/vrchatAvatarGimmick'
+import type { ContactDesignSpec } from '../core/vrchatContacts'
 import type { OscGimmickPad } from '../core/vrchatOscPad'
 import type { GestureRule, HandPoseInput } from '../core/handTracking'
 import type { SpatialAudioParams } from '../core/spatialAudio'
@@ -36,6 +37,8 @@ interface WorkspaceData {
 /** Tool Studio の編集中の状態。タブを移動しても保持し、workspace.json には保存しない */
 export interface StudioSession {
   avatarGimmickDraft?: AvatarGimmickSpec
+  contactDesignDraft?: ContactDesignSpec
+  vrchatAssetMode?: 1 | 9
   oscGimmickPad?: OscGimmickPad
   tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   handTracking?: {
@@ -137,6 +140,8 @@ export interface AppState extends WorkspaceData, SessionData {
   removeBenchmark: (id: string) => void
   setOscListening: (listening: boolean) => void
   setStudio: (changes: Partial<StudioSession>) => void
+  openVrchatAssetOsc: (oscGimmickPad: OscGimmickPad, source:
+    { mode: 1; draft: AvatarGimmickSpec } | { mode: 9; draft: ContactDesignSpec }) => void
   setStudioDraft: (key: string, code: string | null) => void
   setExportIncluded: (id: string, included: boolean) => void
   remember: (changes: RecentViews) => void
@@ -357,6 +362,10 @@ export const useAppStore = create<AppState>((set, get) => {
     })),
     setOscListening: (oscListening) => set({ oscListening }),
     setStudio: (changes) => set((state) => ({ studio: { ...state.studio, ...changes } })),
+    openVrchatAssetOsc: (oscGimmickPad, source) => get().setStudio({
+      oscGimmickPad, vrchatAssetMode: source.mode, tab: 0,
+      ...(source.mode === 1 ? { avatarGimmickDraft: source.draft } : { contactDesignDraft: source.draft }),
+    }),
     setStudioDraft: (key, code) => set((state) => {
       const drafts = { ...state.studio.drafts }
       if (code === null) delete drafts[key]

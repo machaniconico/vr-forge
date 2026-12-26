@@ -1,5 +1,7 @@
 import { OUTFIT_SWAP_PRESETS } from '@/core/vrchatOutfitSwap'
 import { VrchatOutfitSwapEditor } from './VrchatOutfitSwapEditor'
+import { CONTACT_DESIGN_PRESETS, buildContactOscPad, type ContactDesignSpec } from '@/core/vrchatContacts'
+import { VrchatContactsEditor } from './VrchatContactsEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -559,7 +561,7 @@ export function AvatarEditor({ input, change }: Editor<AvatarGimmickSpec>) {
         if (!oscGimmickPad.controls.length) throw Error('OSC 用のギミックを追加してください')
         if (oscGimmickPad.controls.length !== items.length)
           throw Error('パラメータ名から OSC の予約文字（/ # * ? [ ] { } ,）を除いてください')
-        app().setStudio({ oscGimmickPad, avatarGimmickDraft: input, tab: 0 })
+        app().openVrchatAssetOsc(oscGimmickPad, { mode: 1, draft: input })
       },
     }, {
       label: 'ZIP 保存', message: '3 ファイルを ZIP に保存しました',
@@ -1085,12 +1087,22 @@ export function UdonEditor({ input, change }: Editor<UdonSharpInput>) {
 const outfitTools = { Split, Files, fields, preset, nextName, packageAction, textEntries }
 export type OutfitEditorProps = Editor<(typeof OUTFIT_SWAP_PRESETS)[number]> & { tools: typeof outfitTools }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替']
+const contactTools = {
+  Split, Files, fields, preset, nextName, packageAction, textEntries,
+  openOsc: (contactDesignDraft: ContactDesignSpec, oscGimmickPad: ReturnType<typeof buildContactOscPad>) =>
+    app().openVrchatAssetOsc(oscGimmickPad, { mode: 9, draft: contactDesignDraft }),
+}
+export type ContactEditorProps = Editor<ContactDesignSpec> & { tools: typeof contactTools }
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
-  const [mode, select] = useState(draft ? 1 : 0)
+  const contactDraft = useAppStore(s => s.studio.contactDesignDraft)
+  const restoredMode = useAppStore(s => s.studio.vrchatAssetMode)
+  const [mode, select] = useState(restoredMode ?? (contactDraft ? 9 : draft ? 1 : 0))
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
+  const setContact = (contactDesignDraft: ContactDesignSpec) => app().setStudio({ contactDesignDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [udon, setUdon] = useState(UDON_PRESETS[0])
@@ -1113,5 +1125,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 6 && <ShaderEditor input={shader} change={setShader} />}
     {mode === 7 && <UdonEditor input={udon} change={setUdon} />}
     {mode === 8 && <VrchatOutfitSwapEditor input={outfit} change={setOutfit} tools={outfitTools} />}
+    {mode === 9 && <VrchatContactsEditor input={contactDraft ?? CONTACT_DESIGN_PRESETS[0]} change={setContact} tools={contactTools} />}
   </UnityTarget>
 }
