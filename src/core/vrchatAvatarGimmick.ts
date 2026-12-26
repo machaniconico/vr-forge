@@ -227,7 +227,7 @@ ${bones.join('\n')}
         bone.pull = pull;
         bone.spring = spring;
         bone.stiffness = stiffness;
-        bone.immobility = immobility;
+        bone.immobile = immobility;
         bone.gravity = gravity;
         bone.radius = radius;
         bone.limitType = VRCPhysBone.LimitType.Angle;

@@ -1,6 +1,14 @@
 # 変更履歴
 
-## [0.5.1]
+## [v0.6.0]
+
+- **Phase 39 | VRChat UdonSharp (U#) ワールドギミック生成**　6 種のテンプレートから U# スクリプト、`UdonSharpProgramAsset` の接続ガイド、Unity Editor 用セットアップスクリプトを生成します。`.unitypackage` の保存と Unity プロジェクトへの直接配置に対応します。
+- **Phase 40 | VRChat PhysBone・ボーン最適化シミュレーター**　PC / Quest のランク上限と、チェーンごとの衝突チェック数・Transform 数の予算を確認できます。Unity Editor 用セットアップスクリプトを生成し、`.unitypackage` で書き出せます。
+- **Phase 41 | Unity プロジェクトのアセットスキャンと Quest 互換性監査**　Rust の読み取り専用スキャナーで `Assets/` と `Packages/` のシェーダー、テクスチャ、オーディオ、メッシュを調べます。Unity Editor 用パッチで元画像を保持したまま Android 向け ASTC とミップマップを設定できます。パッチの直接配置はバックアップとロールバックに対応します。
+- **Phase 42 | GitHub Actions の Windows リリース**　ポータブル EXE と NSIS セットアップ EXE の両方をビルド・検証して GitHub Releases に公開します。両方の SHA-256 を 2 行の `SHA256SUMS.txt` にまとめます。
+- **修正**　`vrchatAvatarGimmick.ts` が生成する Unity Editor スクリプトで、VRChat SDK3 の `VRCPhysBone` に `bone.immobile` を設定するようにしました。
+
+## [v0.5.1]
 
 - Windows CI で `ai.rs` のキャンセルテストが安定するよう、テスト用プロセスを `cmd.exe` で起動するようにしました。
 - **Phase 38** のビジュアル QA で、Phase 34〜36 のライティング予算の表示、3D Lab のモデル選択、シェーダープリセットの操作とプレビューを改善しました。

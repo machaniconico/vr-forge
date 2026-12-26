@@ -39,6 +39,8 @@ it('exports all presets with SDK3 assets, FX layers and Japanese setup instructi
     for (const token of ['VRCExpressionParameters', 'VRCExpressionsMenu', 'AnimatorController.CreateAnimatorControllerAtPath', 'fx.AddLayer'])
       expect(cs.content).toContain(token)
     for (const b of spec.physBones) expect(cs.content).toContain('AddBone(root, "' + b.rootTransformName + '"')
+    expect(cs.content).toContain('bone.immobile = immobility;')
+    expect(cs.content).not.toContain('bone.immobility')
     expect(guide.filename).toBe('README_VRChat_Avatar.md')
     expect(guide.content).toContain(spec.useModularAvatar ? 'MA Merge Animator' : 'Avatar Descriptor')
     expect(guide.content).toContain('Performance Rank')

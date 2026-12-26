@@ -1,4 +1,4 @@
-# VR Forge v0.5.0
+# VR Forge v0.6.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -67,11 +67,18 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 ## Phase 33〜37 の追加機能
 
-- **Phase 33 | GitHub Actions CI と Windows 自動リリース**　CI でフロントエンドと Linux / Windows の Rust を検証します。バージョンタグをプッシュすると、Windows ポータブル EXE と `SHA256SUMS.txt` が GitHub Releases に公開されます。
+- **Phase 33 | GitHub Actions CI と Windows 自動リリース**　フロントエンドと Linux / Windows の Rust を検証する CI と、バージョンタグによる Windows 自動リリースを導入しました。
 - **Phase 34 | Calculators → ライティング予算**　VRChat ワールドのライトマップ VRAM、配信容量、照明負荷を PC / Quest 向けに試算します。結果を Markdown に保存し、Unity 用の設定スクリプトを C# または `.unitypackage` で書き出せます。コマンドパレットの検索語は `world-lighting-budget` です。
 - **Phase 35 | 3D Lab → GLB / VRM 監査**　BlendShape の表情プリセットを試し、リップシンク用 Viseme の充足状況を確認できます。調整した表情を FX スロットに記録し、VRChat 向けに JSON または `.unitypackage` で保存できます。
 - **Phase 36 | Tool Studio → VRChat・Unity 素材 → シェーダープリセット**　lilToon・Poiyomi・VRChat Mobile Toon Lit の設定を編集し、球体プレビューと Quest 互換性を確認できます。プリセットは ZIP または `.unitypackage`、プレビューは PNG で保存できます。
 - **Phase 37 | Windows NSIS インストーラー**　`pnpm build:win:nsis` で、現在のユーザー向けにインストールする日本語・英語の言語選択付きセットアップを生成できます。
+
+## Phase 39〜42 の追加機能
+
+- **Phase 39 | Tool Studio → VRChat・Unity 素材 → UdonSharp (U#)**　ミラーやテレポートなど 6 種のワールドギミックを生成できます。`UdonSharpProgramAsset` の接続ガイドと Unity Editor 用セットアップスクリプトが付き、`.unitypackage` の保存や Unity プロジェクトへの直接配置ができます。
+- **Phase 40 | Calculators → PhysBone 予算**　ボーンチェーンごとの対象 Transform 数と衝突判定数を試算し、PC / Quest のランク上限と比較できます。Unity Editor 用セットアップスクリプトは C# または `.unitypackage` で保存できます。
+- **Phase 41 | Calculators → Quest 互換性監査**　デスクトップ版では Unity プロジェクトの `Assets/` と `Packages/` を Rust で読み取り専用スキャンし、シェーダー、テクスチャ、オーディオ、メッシュの確認箇所を表示します。Unity Editor 用パッチで元画像を保持したまま Android 向け ASTC 6×6 とミップマップを設定できます。直接配置したパッチは配置前の状態に戻せます。
+- **Phase 42 | GitHub Actions の Windows リリース**　バージョンタグをプッシュすると、ポータブル EXE と NSIS セットアップ EXE をビルド・検証して GitHub Releases に公開します。`SHA256SUMS.txt` には両方の SHA-256 が 1 行ずつ入ります。
 
 ## 主な機能（7 ワークスペース）
 
@@ -86,7 +93,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 ## 開発・ビルドコマンド
 
-v0.5.0 のテスト構成は JavaScript 73 ファイル・928 件、Rust 113 件、CI 受け入れテスト 56 件です。
+v0.6.0 の検証では Vitest 76 ファイル・986 件、Rust 118 件、CI 受け入れテスト 83 件がすべて通過しました。
 
 ```bash
 pnpm install
@@ -99,7 +106,8 @@ pnpm verify:ui        # UI トークン・コントラストの検証
 pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
+node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
 Windows 用のビルドは WSL2 から Windows 版 Cargo と cargo-tauri を使います。`pnpm build:win` は `VR Forge.exe` を `dist-win/` と配置先にコピーします。`pnpm build:win:nsis` は同じ 2 箇所に `*-setup.exe` もコピーします。配置先は `WIN_DEPLOY_DIR` または `--deploy-dir` で指定できます。
