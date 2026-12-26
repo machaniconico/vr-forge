@@ -1,7 +1,8 @@
+import { UDON_PRESETS } from '@/core/vrchatUdonSharp'
 import { buildOscGimmickPad } from '@/core/vrchatOscPad'
 import { VRCHAT_TEXTURE_PRESETS } from '@/core/vrchatTextures'
 import { AVATAR_RANK_PRESETS } from '@/core/vrchatAvatarOptimizer'
-import { AvatarRankEditor, Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
+import { UdonEditor, AvatarRankEditor, Textures, AvatarEditor, WorldEditor, PropEditor } from '../VrchatAssetStudioPanel'
 import { AVATAR_GIMMICK_PRESETS } from '@/core/vrchatAvatarGimmick'
 import { WORLD_PACK_PRESETS } from '@/core/vrchatWorldPack'
 import { PROP_GLB_PRESETS } from '@/core/vrchatPropGlb'
@@ -223,4 +224,13 @@ it('reopens the builder draft when returning from OSC', () => {
   expect(buttonTag(html, 'アバターギミック')).toContain('aria-pressed="true"')
   expect(html).toContain('TestDraft_SetupEditor.cs')
   expect(html).toContain('Tail')
+})
+
+it('renders UdonSharp controls, diagnostics and bundle actions for each template', () => {
+  for (const input of UDON_PRESETS) {
+    const html = renderToStaticMarkup(<UdonEditor input={input} change={() => {}} />)
+    for (const text of ['テンプレート', 'Quest 互換', '推定同期量', '_UdonSetupEditor.cs', '_UdonConfig.json'])
+      expect(html).toContain(text)
+    for (const label of ['.unitypackage 保存', 'ZIP 保存']) expect(buttonTag(html, label)).toBeDefined()
+  }
 })

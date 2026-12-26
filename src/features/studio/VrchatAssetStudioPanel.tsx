@@ -1,3 +1,4 @@
+import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
   deployUnityAssets, getPlatformCapabilities, listUnityDeployBackups, pickProjectDirectory, previewUnityDeploy, rollbackUnityDeploy,
@@ -1014,7 +1015,72 @@ function ShaderEditor({ input, change }: Editor<ShaderPresetInput>) {
   </Split>
 }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット']
+const udonLabels = {
+  'mirror-toggle': 'ミラー切替', 'teleport-pad': 'テレポート', 'synced-pickup': '同期ピックアップ',
+  'master-lock': 'ドアロック', 'join-board': '入退室ボード', 'bgm-toggle': 'BGM 切替',
+}
+
+export function UdonEditor({ input, change }: Editor<UdonSharpInput>) {
+  const { template } = input
+  const f = fields(input, change)
+  const { stem, files, diagnostics } = useMemo(() => generateUdonSharpBundle(input), [input])
+  const entries = () => textEntries(files)
+  const slider = (key: Keys<UdonSharpInput, number>, label: string, min = 0, max = 1, step = 0.01) =>
+    <label className="field min-w-0">
+      <span className="spread">{label}<span className="num tabular-nums">{input[key]}</span></span>
+      <input className="w-full cursor-pointer" type="range" min={min} max={max} step={step}
+        aria-label={label} value={input[key]} onChange={e => change({ ...input, [key]: e.target.valueAsNumber })} />
+    </label>
+  return <Split controls={<div className="stack pb-6">
+    <label className="field">テンプレート
+      <select value={template} onChange={e => change(UDON_PRESETS[e.target.selectedIndex])}>
+        {UDON_PRESETS.map(p => <option key={p.template} value={p.template}>{udonLabels[p.template]}</option>)}
+      </select>
+    </label>
+    {f.text('gimmickName', 'ギミック名')}
+    {template !== 'join-board' && f.text('interactionText', '操作テキスト')}
+    {(template === 'mirror-toggle' || template === 'bgm-toggle') && <>
+      {f.select('syncMode', '同期モード', ['none', 'manual'], ['ローカル', 'Manual（全員）'])}
+      {f.check('defaultOn', '初期状態をオンにする')}
+    </>}
+    {template === 'mirror-toggle' && f.check('highQuality', 'High を追加')}
+    {template === 'teleport-pad' && slider('cooldownSeconds', '待ち時間（秒）', 0, 60, 0.1)}
+    {template === 'master-lock' && <>
+      {f.check('defaultOn', '開始時に施錠')}
+      <label className="field">許可する表示名（1 行に 1 人）
+        <textarea rows={4} value={input.allowedDisplayNames.join('\n')}
+          onChange={e => change({ ...input, allowedDisplayNames: e.target.value.split('\n') })} />
+      </label>
+    </>}
+    {template === 'join-board' && <>
+      {f.text('message', '見出し')}
+      {slider('maxLines', '履歴の行数', 3, 30, 1)}
+    </>}
+    {template === 'bgm-toggle' && <>
+      {slider('volume', '初期音量')}
+      {slider('volumeStep', '音量の刻み')}
+    </>}
+  </div>}>
+    <div role="status" className="min-w-0 space-y-2 rounded border bg-surface-0 p-3">
+      <div className="spread flex-wrap">
+        <h3>{udonLabels[template]}</h3>
+        <StatusIndicator tone={diagnostics.questCompatible ? 'ok' : 'warn'}>
+          {diagnostics.questCompatible ? 'Quest 互換' : 'Quest 要確認'}
+        </StatusIndicator>
+      </div>
+      <p className="text-sm">同期 {diagnostics.syncMode === 'manual' ? 'Manual' : 'なし（ローカル）'} · 推定同期量 {diagnostics.estimatedSyncBytes} B</p>
+      {diagnostics.warnings.map(note => <p key={note} className="text-sm text-warning">注意　{note}</p>)}
+      {diagnostics.notes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
+    </div>
+    <Actions actions={[
+      packageAction('UdonSharp', stem, entries),
+      { label: 'ZIP 保存', message: 'ギミックを保存しました', run: () => exportBinaryZip(stem, entries().map(unityEntry)) },
+    ]} />
+    <Files files={files} actions={[]} />
+  </Split>
+}
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const [mode, select] = useState(draft ? 1 : 0)
@@ -1022,6 +1088,7 @@ export function VrchatAssetStudioPanel() {
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
+  const [udon, setUdon] = useState(UDON_PRESETS[0])
   const [shader, setShader] = useState(SHADER_PRESETS[0])
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
@@ -1037,5 +1104,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}
     {mode === 5 && <AtlasEditor input={atlas} change={setAtlas} />}
     {mode === 6 && <ShaderEditor input={shader} change={setShader} />}
+    {mode === 7 && <UdonEditor input={udon} change={setUdon} />}
   </UnityTarget>
 }
