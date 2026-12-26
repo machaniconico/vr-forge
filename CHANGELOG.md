@@ -6,6 +6,11 @@
 - **Phase 30** で Quest 向けの DrawCall 削減を支援するテクスチャアトラスを追加しました。画像を 1 枚にまとめ、Unity 用の UV 座標を出力し、3D Lab で試着できます。
 - **Phase 31** でデスクトップ版から Unity プロジェクトへ素材を直接配置できるようになりました。変更のプレビュー、SHA-256 による整合性確認、バックアップからのロールバックに対応します。
 - **Phase 32（Helium High）** で通知を右下に移し、OSC のポート入力とログ操作を整理しました。アトラスの各枠を 2 段に分け、UV 表の小数点を揃え、Unity の配置先を枠で囲みました。
+- **Phase 33** で GitHub Actions にフロントエンドと Rust の CI を追加し、バージョンタグから Windows ポータブル EXE と SHA-256 チェックサムを GitHub Releases に公開できるようにしました。
+- **Phase 34** で Calculators に「ライティング予算」を追加しました。VRChat ワールドのライトマップ VRAM・配信容量・照明負荷を PC / Quest 向けに試算し、Markdown と Unity 用の設定スクリプトを書き出せます。
+- **Phase 35** で 3D Lab の GLB / VRM 監査に BlendShape 表情プリセットとリップシンク用 Viseme の充足状況を追加しました。調整した表情を VRChat FX 用の JSON または `.unitypackage` に保存できます。
+- **Phase 36** で「VRChat・Unity 素材」に lilToon・Poiyomi・VRChat Mobile Toon Lit のシェーダープリセット作成を追加しました。球体プレビューと Quest 互換性の確認に対応し、ZIP または `.unitypackage` に書き出せます。
+- **Phase 37** で `pnpm build:win:nsis` を追加しました。ポータブル EXE と、日本語・英語を選べる現在のユーザー向け NSIS インストーラーを生成します。
 
 ## [v0.4.0]
 

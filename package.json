@@ -8,6 +8,7 @@
     "dev": "vite --port 1420",
     "build": "vite build",
     "build:win": "bash scripts/build-win.sh",
+    "build:win:nsis": "bash scripts/build-win.sh --nsis",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

@@ -65,6 +65,14 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 25 | Unity パッケージの直接出力** では「VRChat・Unity 素材」の全 6 モードから「.unitypackage 保存」で素材と設定をまとめて書き出せます。デスクトップ版では保存先を選択でき（上限 16 MiB）、Web 版ではブラウザーからダウンロードできます。Unity にインポートすると、素材は `Assets/VRForge/` 内の種類別フォルダーに、エディター専用 C# は各素材の `Editor/` に入ります。同じパスの素材は再出力時も同じ GUID を使います。
 - **Academy ＆ Portfolio Studio 拡充** では Phase 14〜20 の専門用語 12 語を追加し、用語集は計 124 語になりました。追加用語から対応ツールを直接開けます。Portfolio Studio では MR 安全設計、ハンドトラッキング、テクスチャ圧縮、XR 回帰 CI の 4 種の STAR テンプレートを使え、提出前チェックで概要と STAR 欄の未記入箇所を検出します。
 
+## Phase 33〜37 の追加機能
+
+- **Phase 33 | GitHub Actions CI と Windows 自動リリース**　CI でフロントエンドと Linux / Windows の Rust を検証します。バージョンタグをプッシュすると、Windows ポータブル EXE と `SHA256SUMS.txt` が GitHub Releases に公開されます。
+- **Phase 34 | Calculators → ライティング予算**　VRChat ワールドのライトマップ VRAM、配信容量、照明負荷を PC / Quest 向けに試算します。結果を Markdown に保存し、Unity 用の設定スクリプトを C# または `.unitypackage` で書き出せます。コマンドパレットの検索語は `world-lighting-budget` です。
+- **Phase 35 | 3D Lab → GLB / VRM 監査**　BlendShape の表情プリセットを試し、リップシンク用 Viseme の充足状況を確認できます。調整した表情を FX スロットに記録し、VRChat 向けに JSON または `.unitypackage` で保存できます。
+- **Phase 36 | Tool Studio → VRChat・Unity 素材 → シェーダープリセット**　lilToon・Poiyomi・VRChat Mobile Toon Lit の設定を編集し、球体プレビューと Quest 互換性を確認できます。プリセットは ZIP または `.unitypackage`、プレビューは PNG で保存できます。
+- **Phase 37 | Windows NSIS インストーラー**　`pnpm build:win:nsis` で、現在のユーザー向けにインストールする日本語・英語の言語選択付きセットアップを生成できます。
+
 ## 主な機能（7 ワークスペース）
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
@@ -78,7 +86,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 ## 開発・ビルドコマンド
 
-v0.5.0 のフロントエンドテストは 70 ファイル・883 件です。
+v0.5.0 のテスト構成は JavaScript 73 ファイル・928 件、Rust 113 件、CI 受け入れテスト 56 件です。
 
 ```bash
 pnpm install
@@ -89,7 +97,11 @@ pnpm test             # Vitest 単体テスト
 pnpm build            # Frontend 本番ビルド
 pnpm verify:ui        # UI トークン・コントラストの検証
 pnpm verify:bundle    # ビルド後のバンドル検証
+pnpm build:win        # Windows ポータブル EXE
+pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+Windows 用のビルドは WSL2 から Windows 版 Cargo と cargo-tauri を使います。`pnpm build:win` は `VR Forge.exe` を `dist-win/` と配置先にコピーします。`pnpm build:win:nsis` は同じ 2 箇所に `*-setup.exe` もコピーします。配置先は `WIN_DEPLOY_DIR` または `--deploy-dir` で指定できます。
 
 > WSL2 / Linux で `.deb` や `.AppImage` バンドルを作成する場合のみ `sudo apt install librsvg2-dev` が必要です。

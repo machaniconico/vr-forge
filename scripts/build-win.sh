@@ -3,13 +3,14 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/build-win.sh [--stage DIR] [--deploy-dir DIR]
+Usage: scripts/build-win.sh [--nsis] [--stage DIR] [--deploy-dir DIR]
 
 Build and verify the frontend in WSL2, then build the portable EXE using
 Windows Cargo and cargo-tauri. Accepts absolute Windows drive or WSL paths.
 
   --stage DIR       Overrides WIN_STAGE (default: C:\Users\macha\AppData\Local\VRForge-build)
   --deploy-dir DIR  Overrides WIN_DEPLOY_DIR (default: C:\Users\macha\AppData\Local\VRForge)
+  --nsis            Also build and publish the NSIS installer (*-setup.exe)
 
 The EXE is copied to dist-win/VR Forge.exe and the deployment directory.
 EOF
@@ -22,8 +23,10 @@ die() {
 
 stage=${WIN_STAGE:-'C:\Users\macha\AppData\Local\VRForge-build'}
 deploy_dir=${WIN_DEPLOY_DIR:-'C:\Users\macha\AppData\Local\VRForge'}
+nsis=false
 while (( $# > 0 )); do
   case $1 in
+    --nsis) nsis=true; shift ;;
     --stage|--deploy-dir)
       [[ $# -ge 2 && -n $2 && $2 != --* ]] || die "Missing directory for $1"
       if [[ $1 == --stage ]]; then stage=$2; else deploy_dir=$2; fi
@@ -75,9 +78,17 @@ rsync -r -- dist/ "$build_dir/dist/"
 rsync -r --exclude='/target/' --exclude='/gen/schemas/' -- src-tauri/ "$build_dir/src-tauri/"
 
 # Use the prebuilt frontend and give the Windows executable a predictable name.
-cat > "$build_dir/vr-forge-build.json" <<'EOF'
+if [[ $nsis == true ]]; then
+  bundle_args='--bundles nsis'
+  cat > "$build_dir/vr-forge-build.json" <<'EOF'
+{"build":{"beforeBuildCommand":null},"mainBinaryName":"vr-forge","bundle":{"active":true,"targets":["nsis"]}}
+EOF
+else
+  bundle_args=--no-bundle
+  cat > "$build_dir/vr-forge-build.json" <<'EOF'
 {"build":{"beforeBuildCommand":null},"mainBinaryName":"vr-forge"}
 EOF
+fi
 
 win_build_dir=$(wslpath -w "$build_dir")
 for q in "'" '‘' '’' '‚' '‛'; do
@@ -94,22 +105,36 @@ if (-not \$hostLine) { throw 'Windows Rust host target could not be detected' }
 \$target = \$hostLine.Matches[0].Groups[1].Value
 \$env:CARGO_TARGET_DIR = Join-Path (Get-Location).Path 'src-tauri/target'
 \$config = Join-Path (Get-Location).Path 'vr-forge-build.json'
-& cargo.exe tauri build --no-bundle --ci --target \$target --config \$config -- --locked
+& cargo.exe tauri build $bundle_args --ci --target \$target --config \$config -- --locked
 if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
 \$exe = Join-Path \$env:CARGO_TARGET_DIR "\$target/release/vr-forge.exe"
-Copy-Item -LiteralPath \$exe -Destination 'vr-forge.exe'
+Copy-Item -LiteralPath \$exe -Destination 'VR Forge.exe'
+if (\$$nsis) {
+  \$nsisDir = Join-Path \$env:CARGO_TARGET_DIR "\$target/release/bundle/nsis"
+  \$installers = @(Get-ChildItem -LiteralPath \$nsisDir -Filter '*-setup.exe' -File)
+  if (\$installers.Count -ne 1) { throw "Expected exactly one NSIS installer in \$nsisDir" }
+  Copy-Item -LiteralPath \$installers[0].FullName -Destination '.'
+}
 EOF
 )
 powershell.exe -NoProfile -NonInteractive -EncodedCommand "$build_command"
 
-exe="$build_dir/vr-forge.exe"
-[[ -s $exe ]] || die "Windows build did not produce an executable: $exe"
+exes=("$build_dir/VR Forge.exe")
+if [[ $nsis == true ]]; then
+  exes+=("$build_dir/"*-setup.exe)
+fi
+for exe in "${exes[@]}"; do
+  [[ -s $exe ]] || die "Windows build did not produce an executable: $exe"
+done
 
 for output_dir in "$repo_dir/dist-win" "$deploy_dir"; do
   mkdir -p -- "$output_dir"
-  temp_exe=$(mktemp -- "$output_dir/.vr-forge.XXXXXXXX")
-  install -m 755 -- "$exe" "$temp_exe"
-  mv -fT -- "$temp_exe" "$output_dir/VR Forge.exe"
-  temp_exe=
-  printf 'Published %s\n' "$output_dir/VR Forge.exe"
+  for exe in "${exes[@]}"; do
+    output="$output_dir/${exe##*/}"
+    temp_exe=$(mktemp -- "$output_dir/.vr-forge.XXXXXXXX")
+    install -m 755 -- "$exe" "$temp_exe"
+    mv -fT -- "$temp_exe" "$output"
+    temp_exe=
+    printf 'Published %s\n' "$output"
+  done
 done
