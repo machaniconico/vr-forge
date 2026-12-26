@@ -10,6 +10,7 @@ import { PreflightAuditPanel } from './PreflightAuditPanel'
 import ProfilerLogCompare from './ProfilerLogCompare'
 import { HeadsetDetails } from './HeadsetDetails'
 import { LocalProjectAudit } from './LocalProjectAudit'
+import { UnityQuestAuditPanel } from './UnityQuestAuditPanel'
 import { errorMessage } from '@/core/display'
 import { useState, useEffect, useRef } from 'react'
 import { Save, Download } from 'lucide-react'
@@ -419,7 +420,7 @@ function Calculator({ index, preset }: { index: number; preset: Readonly<Values>
           {index === 1 && (
             <>
               {getPlatformCapabilities().localProjectAudit ? <LocalProjectAudit /> :
-                <p className="text-muted-foreground">Web 版ではエンジンから出力した監査 JSON を読み込めます。</p>}
+                <><UnityQuestAuditPanel /><p className="text-muted-foreground">Web 版ではエンジンから出力した監査 JSON を読み込めます。</p></>}
               <label className="field">
                 監査 JSON {audit?.engine}
                 <input

@@ -5,6 +5,7 @@ import { errorMessage } from '@/core/display'
 import { cancelProjectScan, pickProjectDirectory, scanLocalProject, type ProjectAuditReport } from '@/lib/tauriBridge'
 
 import { ProjectPatchPanel } from './ProjectPatchPanel'
+import { UnityQuestAuditPanel } from './UnityQuestAuditPanel'
 
 const stopReason = { files: 'ファイル数の上限', time: '時間の上限', canceled: 'ユーザーによる中断' }
 const sections = [
@@ -186,6 +187,10 @@ export function LocalProjectAudit() {
           </button>
         </div>
       )}
+      <UnityQuestAuditPanel key={rootPath} root={rootPath} disabled={!!activity} lock={value => {
+        busy.current = value
+        setActivity(value ? 'patch' : null)
+      }} />
     </section>
   )
 }

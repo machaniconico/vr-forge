@@ -50,6 +50,7 @@ pub fn run() {
             osc::list_vrchat_osc_avatars,
             project::pick_project_directory,
             project::scan_local_project,
+            project::scan_unity_quest_audit,
             project::cancel_project_scan,
             project::write_project_files,
             project::save_project_zip,

@@ -546,3 +546,29 @@ export const detectScrcpy = (): Promise<ScrcpyStatus> => inTauri()
 export const launchScrcpy = (serial: string, preset: ScrcpyPreset) =>
   desktopInvoke<string>('launch_scrcpy', { serial, preset })
 export const stopScrcpy = async () => { if (inTauri()) await invoke<void>('stop_scrcpy') }
+
+export interface UnityQuestFile { relativePath: string; bytes: number }
+export interface UnityQuestTexture extends UnityQuestFile {
+  maxTextureSize: number
+  textureCompression: number | null
+  mipmapEnabled: boolean | null
+  androidOverridden: boolean
+  androidMaxTextureSize: number | null
+}
+export interface UnityQuestMaterial {
+  relativePath: string
+  name: string
+  shaderName: string
+  incompatible: boolean
+  unverified: boolean
+}
+export interface UnityQuestAuditScan {
+  truncated: boolean
+  entriesScanned: number
+  textures: UnityQuestTexture[]
+  materials: UnityQuestMaterial[]
+  audio: UnityQuestFile[]
+  meshes: UnityQuestFile[]
+}
+export const scanUnityQuestAudit = (rootPath: string): Promise<UnityQuestAuditScan> =>
+  desktopInvoke<UnityQuestAuditScan>('scan_unity_quest_audit', { rootPath })

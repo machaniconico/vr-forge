@@ -272,7 +272,18 @@ fn read_config(path: &Path, before: &fs::Metadata) -> io::Result<String> {
 }
 
 fn read_bytes(path: &Path, before: &fs::Metadata, limit: u64) -> io::Result<Vec<u8>> {
-    if !before.is_file() || crate::storage::is_link(before) || before.len() > limit {
+    if before.len() > limit {
+        return Err(io::Error::other("Oversized file"));
+    }
+    let content = read_prefix(path, before, limit + 1)?;
+    if content.len() as u64 > limit {
+        return Err(io::Error::other("Oversized file"));
+    }
+    Ok(content)
+}
+
+fn read_prefix(path: &Path, before: &fs::Metadata, limit: u64) -> io::Result<Vec<u8>> {
+    if !before.is_file() || crate::storage::is_link(before) {
         return Err(io::Error::other("Unsupported or oversized file"));
     }
     let file = open_project_entry(path)?;
@@ -285,10 +296,7 @@ fn read_bytes(path: &Path, before: &fs::Metadata, limit: u64) -> io::Result<Vec<
         return Err(io::Error::other("Project file changed while opening"));
     }
     let mut content = Vec::new();
-    file.take(limit + 1).read_to_end(&mut content)?;
-    if content.len() as u64 > limit {
-        return Err(io::Error::other("Oversized file"));
-    }
+    file.take(limit).read_to_end(&mut content)?;
     Ok(content)
 }
 
@@ -1199,6 +1207,354 @@ fn pending_backups(root: &Directory, prefix: &str, marker: &str) -> io::Result<V
 const UNITY_ROLLED_BACK: &str = ".rolled-back";
 const UNITY_PREFIX: &str = "unity-deploy-";
 const UNITY_LIMIT: u64 = 64 * 1024 * 1024;
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnityQuestAuditScan {
+    truncated: bool,
+    entries_scanned: usize,
+    textures: Vec<QuestTexture>,
+    materials: Vec<QuestMaterial>,
+    audio: Vec<QuestFile>,
+    meshes: Vec<QuestFile>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuestFile {
+    relative_path: String,
+    bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuestTexture {
+    #[serde(flatten)]
+    file: QuestFile,
+    max_texture_size: u32,
+    texture_compression: Option<u32>,
+    mipmap_enabled: Option<bool>,
+    android_overridden: bool,
+    android_max_texture_size: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuestMaterial {
+    relative_path: String,
+    name: String,
+    shader_name: String,
+    incompatible: bool,
+    unverified: bool,
+}
+
+fn quest_texture(file: QuestFile, text: &str) -> QuestTexture {
+    let mut t = QuestTexture {
+        file,
+        max_texture_size: 0,
+        texture_compression: None,
+        mipmap_enabled: None,
+        android_overridden: false,
+        android_max_texture_size: None,
+    };
+    let mut target = "";
+    let mut android_compression = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.trim().trim_start_matches("- ").split_once(':') else {
+            continue;
+        };
+        let v = value.trim();
+        match key {
+            "buildTarget" => target = v,
+            "enableMipMap" | "mipmapEnabled" => {
+                t.mipmap_enabled = match v {
+                    "1" | "true" => Some(true),
+                    "0" | "false" => Some(false),
+                    _ => None,
+                }
+            }
+            "maxTextureSize" if target == "Android" => t.android_max_texture_size = v.parse().ok(),
+            "textureCompression" if target == "Android" => android_compression = v.parse().ok(),
+            "overridden" if target == "Android" => t.android_overridden = matches!(v, "1" | "true"),
+            "maxTextureSize" if matches!(target, "" | "DefaultTexturePlatform") => {
+                t.max_texture_size = v.parse().unwrap_or_default()
+            }
+            "textureCompression" if matches!(target, "" | "DefaultTexturePlatform") => {
+                t.texture_compression = v.parse().ok()
+            }
+            _ => {}
+        }
+    }
+    if t.android_overridden {
+        t.texture_compression = android_compression.or(t.texture_compression);
+    }
+    t
+}
+
+const BUILTIN_SHADER_GUID: &str = "0000000000000000f000000000000000";
+
+fn quest_material(path: String, text: &str) -> (String, QuestMaterial) {
+    let mut name = "";
+    let mut guid = "";
+    let mut id = "";
+    for line in text.lines().map(str::trim) {
+        if let Some(value) = line.strip_prefix("m_Name:") {
+            name = value.trim().trim_matches('"');
+        } else if let Some(value) = line.strip_prefix("m_Shader:") {
+            for field in value.trim().trim_matches(['{', '}']).split(',') {
+                if let Some((key, v)) = field.trim().split_once(':') {
+                    match key {
+                        "guid" => guid = v.trim(),
+                        "fileID" => id = v.trim(),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let shader = if guid.eq_ignore_ascii_case(BUILTIN_SHADER_GUID) {
+        match id {
+            "46" => "Standard",
+            "45" => "Standard (Specular setup)",
+            "10700" => "Unlit/Texture",
+            "10701" => "Unlit/Color",
+            "10702" => "Unlit/Transparent",
+            "10703" => "Mobile/Diffuse",
+            "10704" => "Mobile/Bumped Diffuse",
+            "10705" => "Mobile/Bumped Specular",
+            "10706" => "Mobile/Unlit (Supports Lightmap)",
+            "10750" => "Unlit/Transparent Cutout",
+            "10752" => "Mobile/VertexLit",
+            _ => "",
+        }
+    } else if !guid.is_empty() {
+        ""
+    } else if text.contains("_UseShadow") || text.contains("_MainTexHSVG") {
+        "lilToon (推定)"
+    } else if text.contains("_EnableOutlines") || text.contains("_PoiyomiVersion") {
+        "Poiyomi (推定)"
+    } else {
+        ""
+    };
+    (
+        if guid.len() == 32 {
+            guid.to_ascii_lowercase()
+        } else {
+            String::new()
+        },
+        QuestMaterial {
+            relative_path: path,
+            name: name.chars().take(256).collect(),
+            shader_name: shader.into(),
+            incompatible: false,
+            unverified: shader.is_empty(),
+        },
+    )
+}
+
+fn quest_scan(
+    root: &Directory,
+    limit: usize,
+    duration: Duration,
+) -> io::Result<UnityQuestAuditScan> {
+    const MIB: u64 = 1024 * 1024;
+    const TEXT_LIMIT: u64 = 256 * 1024;
+    let start = Instant::now();
+    unity_root(root)?;
+    let assets = root.child("Assets".as_ref(), false)?;
+    let mut scan = UnityQuestAuditScan::default();
+    let mut stack = Vec::new();
+    // Visit Assets first. Both trees share the same entry and time budgets.
+    match fs::symlink_metadata(root.access_path().join("Packages")) {
+        Ok(meta) if meta.is_dir() && !crate::storage::is_link(&meta) => {
+            match root
+                .child("Packages".as_ref(), false)
+                .and_then(|dir| Ok((fs::read_dir(dir.access_path())?, dir)))
+            {
+                Ok(next) => stack.push(next),
+                Err(_) => scan.truncated = true,
+            }
+        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => scan.truncated = true,
+        _ => {}
+    }
+    stack.push((fs::read_dir(assets.access_path())?, assets));
+    let mut shaders = BTreeMap::new();
+    let mut pending = Vec::new();
+    while let Some((entries, dir)) = stack.last_mut() {
+        if scan.entries_scanned >= limit || start.elapsed() >= duration {
+            scan.truncated = true;
+            break;
+        }
+        let Some(entry) = entries.next() else {
+            stack.pop();
+            continue;
+        };
+        scan.entries_scanned += 1;
+        let Ok(entry) = entry else {
+            scan.truncated = true;
+            continue;
+        };
+        let name = entry.file_name();
+        let Some(filename) = name.to_str().filter(|s| !s.contains('\\')) else {
+            scan.truncated = true;
+            continue;
+        };
+        dir.check_location()?;
+        let path = dir.access_path().join(&name);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            scan.truncated = true;
+            continue;
+        };
+        if crate::storage::is_link(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            match dir
+                .child(&name, false)
+                .and_then(|child| Ok((fs::read_dir(child.access_path())?, child)))
+            {
+                Ok(next) => stack.push(next),
+                Err(_) => scan.truncated = true,
+            }
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let extension = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if extension != "shader" && dir.path.starts_with(root.path.join("Packages")) {
+            continue;
+        }
+        let relative_path = dir
+            .path
+            .join(&name)
+            .strip_prefix(&root.path)
+            .map_err(io::Error::other)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = meta.len();
+        let file = QuestFile {
+            relative_path,
+            bytes,
+        };
+        let mut read = |p: &Path, prefix: bool| -> String {
+            if start.elapsed() >= duration {
+                scan.truncated = true;
+                return String::new();
+            }
+            let result = fs::symlink_metadata(p).and_then(|m| {
+                if crate::storage::is_link(&m) {
+                    return Ok(Vec::new());
+                }
+                if prefix {
+                    read_prefix(p, &m, 8 * 1024)
+                } else {
+                    read_bytes(p, &m, TEXT_LIMIT)
+                }
+            });
+            match result {
+                Ok(data) => String::from_utf8_lossy(&data)
+                    .trim_start_matches('\u{feff}')
+                    .to_owned(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+                Err(_) => {
+                    scan.truncated = true;
+                    String::new()
+                }
+            }
+        };
+        let companion = || path.with_file_name(format!("{filename}.meta"));
+        match extension.as_str() {
+            "shader" => {
+                let source = read(&path, true);
+                let info = read(&companion(), false);
+                let shader = source.lines().find_map(|line| {
+                    line.trim()
+                        .strip_prefix("Shader")?
+                        .trim_start()
+                        .strip_prefix('"')?
+                        .split_once('"')
+                        .map(|(name, _)| name)
+                        .filter(|s| !s.is_empty())
+                });
+                if let (Some(guid), Some(shader)) = (unity_meta_guid(info.as_bytes()), shader) {
+                    shaders.insert(
+                        guid.to_ascii_lowercase(),
+                        shader.chars().take(256).collect::<String>(),
+                    );
+                }
+            }
+            "mat" => pending.push(quest_material(file.relative_path, &read(&path, false))),
+            "png" | "jpg" | "jpeg" | "tga" | "psd" | "tif" | "tiff" => scan
+                .textures
+                .push(quest_texture(file, &read(&companion(), false))),
+            "wav" | "aiff" if bytes >= MIB => scan.audio.push(file),
+            "mp3" | "ogg" if bytes >= 2 * MIB => scan.audio.push(file),
+            "fbx" | "obj" | "blend" if bytes >= 15 * MIB => scan.meshes.push(file),
+            _ => {}
+        }
+    }
+    for (guid, mut mat) in pending {
+        if guid != BUILTIN_SHADER_GUID {
+            if let Some(shader) = shaders.get(&guid) {
+                mat.shader_name.clone_from(shader);
+                mat.unverified = false;
+            }
+        }
+        mat.incompatible = !mat.unverified
+            && !["VRChat/Mobile/", "Mobile/", "Unlit/"]
+                .iter()
+                .any(|p| mat.shader_name.starts_with(p) && mat.shader_name.len() > p.len());
+        scan.materials.push(mat);
+    }
+    scan.materials
+        .sort_by_key(|m| (!m.incompatible, !m.unverified));
+    scan.textures
+        .sort_by_key(|t| std::cmp::Reverse(t.file.bytes));
+    // Prefer actionable settings even when large, already optimized sources fill the list.
+    if scan.textures.len() > 100 {
+        scan.textures.sort_by_key(|t| {
+            let size = t
+                .android_max_texture_size
+                .filter(|_| t.android_overridden)
+                .unwrap_or(t.max_texture_size);
+            !(size > 1024
+                || t.texture_compression == Some(0)
+                || t.mipmap_enabled == Some(false)
+                || (size == 0 && t.file.bytes >= LARGE_TEXTURE))
+        });
+        scan.textures.truncate(100);
+        scan.textures
+            .sort_by_key(|t| std::cmp::Reverse(t.file.bytes));
+        scan.truncated = true;
+    }
+    scan.truncated |= scan.materials.len() > 100 || start.elapsed() >= duration;
+    scan.materials.truncate(100);
+    for files in [&mut scan.audio, &mut scan.meshes] {
+        files.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+        scan.truncated |= files.len() > 50;
+        files.truncate(50);
+    }
+    root.check_location()?;
+    Ok(scan)
+}
+
+#[tauri::command(async)]
+pub fn scan_unity_quest_audit(
+    root_path: String,
+    selection: State<'_, ProjectSelection>,
+) -> Result<UnityQuestAuditScan, String> {
+    let guard = selection.audit.lock().map_err(|e| e.to_string())?;
+    let root = guard
+        .as_ref()
+        .filter(|d| d.path == Path::new(&root_path))
+        .ok_or("監査するフォルダを再選択してください。")?;
+    quest_scan(root, SCAN_LIMIT, SCAN_TIME).map_err(|e| e.to_string())
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2281,6 +2637,225 @@ mod tests {
         );
     }
 
+    #[test]
+    #[cfg(target_os = "linux")] // Uses sparse files for the size thresholds.
+    fn quest_prioritizes_flagged_assets_before_capping_lists() {
+        let (tmp, dir) = unity_fixture();
+        for i in 0..101 {
+            fixture(tmp.path(), &format!("Assets/{i}.png"), "image");
+            fixture(tmp.path(), &format!("Assets/{i}.mat"), "m_Name: Material");
+            for ext in ["ogg", "blend"] {
+                fs::File::create(tmp.path().join(format!("Assets/{i}.{ext}")))
+                    .unwrap()
+                    .set_len((15 << 20) + i)
+                    .unwrap();
+            }
+        }
+        fixture(tmp.path(), "Assets/small.png", "");
+        fixture(tmp.path(), "Assets/small.png.meta", "maxTextureSize: 4096");
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(scan.truncated);
+        assert_eq!(scan.materials.len(), 100);
+        assert_eq!(scan.textures.len(), 100);
+        assert_eq!(scan.textures[99].file.relative_path, "Assets/small.png");
+        for files in [&scan.audio, &scan.meshes] {
+            assert_eq!(files.len(), 50);
+            assert_eq!(files[0].bytes, (15 << 20) + 100);
+            assert_eq!(files[49].bytes, (15 << 20) + 51);
+        }
+    }
+
+    #[test]
+    fn quest_resolves_package_and_builtin_shaders_and_bounds_large_headers() {
+        let (tmp, dir) = unity_fixture();
+        let root = tmp.path();
+        for (name, id, guid) in [
+            ("builtin", 10703, BUILTIN_SHADER_GUID),
+            ("package", 4800000, "11111111111111111111111111111111"),
+            ("large", 4800000, "22222222222222222222222222222222"),
+            ("unknown", 4800000, "33333333333333333333333333333333"),
+            ("late", 4800000, "44444444444444444444444444444444"),
+        ] {
+            fixture(
+                root,
+                &format!("Assets/{name}.mat"),
+                &format!("m_Name: {name}\nm_Shader: {{fileID: {id}, guid: {guid}}}"),
+            );
+        }
+        fixture(
+            root,
+            "Packages/com.vrchat.base/Toon.shader",
+            r#"Shader "VRChat/Mobile/Toon Lit" {"#,
+        );
+        fixture(
+            root,
+            "Packages/com.vrchat.base/Toon.shader.meta",
+            "guid: 11111111111111111111111111111111",
+        );
+        fixture(root, "Packages/com.vrchat.base/ignored.mat", "");
+        fixture(
+            root,
+            "Assets/Large.shader",
+            &format!("Shader \"Poiyomi\" {{\n{}", " ".repeat(300 * 1024)),
+        );
+        fixture(
+            root,
+            "Assets/Large.shader.meta",
+            "guid: 22222222222222222222222222222222",
+        );
+        fixture(
+            root,
+            "Assets/Late.shader",
+            &format!("{}Shader \"Late\"", " ".repeat(8192)),
+        );
+        fixture(
+            root,
+            "Assets/Late.shader.meta",
+            "guid: 44444444444444444444444444444444",
+        );
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(!scan.truncated);
+        assert_eq!(scan.materials.len(), 5);
+        let material = |name: &str| scan.materials.iter().find(|m| m.name == name).unwrap();
+        for (name, shader) in [
+            ("builtin", "Mobile/Diffuse"),
+            ("package", "VRChat/Mobile/Toon Lit"),
+        ] {
+            let m = material(name);
+            assert_eq!(m.shader_name, shader);
+            assert!(!m.incompatible && !m.unverified);
+        }
+        assert_eq!(material("large").shader_name, "Poiyomi");
+        assert!(material("large").incompatible);
+        for name in ["unknown", "late"] {
+            let m = material(name);
+            assert!(m.unverified && !m.incompatible);
+        }
+    }
+
+    #[test]
+    fn quest_resolves_materials_and_reads_import_settings() {
+        let (tmp, dir) = unity_fixture();
+        let root = tmp.path();
+        for (i, shader) in ["lilToon", "VRChat/Mobile/Toon Lit"].iter().enumerate() {
+            let guid = format!("{:032x}", i + 1);
+            fixture(
+                root,
+                &format!("Assets/{i}.mat"),
+                &format!(
+                    "  m_Name: Body{i}\n  m_Shader: {{fileID: 4800000, guid: {guid}, type: 3}}"
+                ),
+            );
+            fixture(
+                root,
+                &format!("Assets/Shaders/{i}.shader"),
+                &format!("// comment\n  Shader \"{shader}\" {{"),
+            );
+            fixture(
+                root,
+                &format!("Assets/Shaders/{i}.shader.meta"),
+                &format!("guid: {guid}\n"),
+            );
+        }
+        fixture(
+            root,
+            "Assets/S.mat",
+            "m_Shader: {fileID: 46, guid: 0000000000000000f000000000000000, type: 0}",
+        );
+        fixture(root, "Assets/P.mat", "- _PoiyomiVersion: 1");
+        fixture(root, "Assets/L.mat", "- _MainTexHSVG: 1");
+        fixture(root,"Assets/肌.PNG.meta","  enableMipMap: 0\n  maxTextureSize: 2048\n  - buildTarget: DefaultTexturePlatform\n    maxTextureSize: 4096\n    textureCompression: 0\n  - buildTarget: Android\n    overridden: 1\n    maxTextureSize: 2048\n  - buildTarget: Standalone\n    maxTextureSize: 512\n    overridden: 0");
+        for (name, mib) in [
+            ("肌.PNG", 8),
+            ("voice.wav", 1),
+            ("small.ogg", 1),
+            ("music.mp3", 2),
+            ("big.fbx", 15),
+            ("small.obj", 14),
+        ] {
+            fs::File::create(root.join("Assets").join(name))
+                .unwrap()
+                .set_len(mib << 20)
+                .unwrap();
+        }
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(!scan.truncated);
+        assert_eq!(scan.materials.len(), 5);
+        for shader in ["Standard", "lilToon", "Poiyomi (推定)", "lilToon (推定)"] {
+            assert!(scan
+                .materials
+                .iter()
+                .any(|m| m.incompatible && m.shader_name == shader));
+        }
+        let mobile = &scan.materials[4];
+        assert!(!mobile.incompatible);
+        assert_eq!(mobile.name, "Body1");
+        assert_eq!(mobile.shader_name, "VRChat/Mobile/Toon Lit");
+        let t = &scan.textures[0];
+        assert_eq!(t.file.relative_path, "Assets/肌.PNG");
+        assert_eq!(t.file.bytes, 8 << 20);
+        assert_eq!(t.max_texture_size, 4096);
+        assert_eq!(t.texture_compression, Some(0));
+        assert_eq!(t.mipmap_enabled, Some(false));
+        assert!(t.android_overridden);
+        assert_eq!(t.android_max_texture_size, Some(2048));
+        assert_eq!(scan.audio.len(), 2);
+        assert_eq!(scan.audio[0].relative_path, "Assets/music.mp3");
+        assert_eq!(scan.meshes.len(), 1);
+        assert_eq!(scan.meshes[0].bytes, 15 << 20);
+    }
+
+    #[test]
+    fn quest_validates_roots_and_bounds() {
+        let (tmp, dir) = unity_fixture();
+        assert!(quest_scan(
+            &dir.child("Assets".as_ref(), false).unwrap(),
+            SCAN_LIMIT,
+            SCAN_TIME
+        )
+        .is_err());
+        fixture(tmp.path(), "Assets/a.mat", &"x".repeat(256 * 1024 + 1));
+        assert!(
+            quest_scan(&dir, SCAN_LIMIT, Duration::ZERO)
+                .unwrap()
+                .truncated
+        );
+        assert_eq!(quest_scan(&dir, 1, SCAN_TIME).unwrap().entries_scanned, 1);
+        assert!(quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap().truncated);
+        for i in 0..101 {
+            fixture(tmp.path(), &format!("Assets/{i}.jpg"), &"x".repeat(i));
+        }
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert_eq!(scan.textures.len(), 100);
+        assert_eq!(scan.textures[0].file.bytes, 100);
+        assert_eq!(scan.textures[99].file.bytes, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quest_skips_links_including_companions() {
+        use std::os::unix::fs::symlink;
+        let (tmp, dir) = unity_fixture();
+        let outside = tempfile::tempdir().unwrap();
+        fixture(outside.path(), "secret.mat", "maxTextureSize: 8192");
+        fixture(tmp.path(), "Assets/a.png", "");
+        let assets = tmp.path().join("Assets");
+        symlink(outside.path(), assets.join("linked")).unwrap();
+        symlink(outside.path(), tmp.path().join("Packages")).unwrap();
+        fixture(
+            outside.path(),
+            "oversized.shader.meta",
+            &"x".repeat(300 * 1024),
+        );
+        fixture(outside.path(), "oversized.shader", "");
+        for name in ["a.png.meta", "secret.mat"] {
+            symlink(outside.path().join("secret.mat"), assets.join(name)).unwrap();
+        }
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(!scan.truncated);
+        assert!(scan.materials.is_empty());
+        assert_eq!(scan.textures[0].max_texture_size, 0);
+    }
     fn fixture(root: &Path, path: &str, content: &str) {
         let target = root.join(path);
         fs::create_dir_all(target.parent().unwrap()).unwrap();

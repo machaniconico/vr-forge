@@ -3,7 +3,7 @@ import { adbDumpRecentLogcat, adbListDeviceFiles, adbPullDeviceFile, adbPushDevi
 import { afterEach, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { previewServerStart, previewServerStop, previewServerStatus, aiChat, aiDetectProviders, aiListLocalModels, oscSend, oscSendBundle, oscGetMockRules, oscSetMockRules, zipBundle, exportBinaryZip, exportGlbFile, exportUnityPackage, exportProjectZip, applyProjectPatch, rollbackProjectPatch, readProjectTextFile,
-  exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
+  exportPortfolioBundle, listenOscMessages, getPlatformCapabilities, scanUnityQuestAudit, scanLocalProject, inspectOpenXrRuntime, oscStartListener, cancelAiChat, type OscMessage } from '../tauriBridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -268,4 +268,12 @@ it('downloads a Unity package as gzip on Web', async () => {
   const blob = createObjectURL.mock.calls[0][0]
   expect(blob.type).toBe('application/gzip')
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes)
+})
+
+it('guards Quest scans on Web and sends only the selected root on desktop', async () => {
+  await expect(scanUnityQuestAudit('/game')).rejects.toThrow('デスクトップ')
+  expect(invoke).not.toHaveBeenCalled()
+  vi.stubGlobal('window', {})
+  await scanUnityQuestAudit('/game')
+  expect(invoke).toHaveBeenCalledWith('scan_unity_quest_audit', { rootPath: '/game' })
 })
