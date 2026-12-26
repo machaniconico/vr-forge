@@ -33,6 +33,9 @@ import { exportBinaryZip, exportGlbFile, exportPngFile, exportProjectZip, export
 import {
   AVATAR_RANK_PRESETS, analyzeAvatarGlb, evaluateAvatarRank, generateAvatarOptimizerBundle, type AvatarRankInput, type VrchatRank,
 } from '@/core/vrchatAvatarOptimizer'
+import {
+  SHADER_PRESETS, generateShaderPresetBundle, renderShaderPreviewSphere, shaderDiagnostics, type ShaderPresetInput,
+} from '@/core/vrchatShaderPreset'
 import { CodeHighlight } from './CodeHighlight'
 
 type Editor<T> = { input: T; change: (value: T) => void }
@@ -928,7 +931,77 @@ function AtlasEditor({ input, change }: Editor<AtlasPackInput>) {
 }
 
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス']
+function ShaderEditor({ input, change }: Editor<ShaderPresetInput>) {
+  const f = fields(input, change)
+  const quest = shaderDiagnostics(input)
+  const { stem, files, baseColorPng } = useMemo(() => generateShaderPresetBundle(input), [input])
+  const entries = (): UnityPackageEntry[] => [...textEntries(files), baseColorPng]
+  const url = useMemo(() => {
+    const { width, height, rgba } = renderShaderPreviewSphere(input)
+    return pngToDataUrl(encodeRgbaToPng(width, height, rgba))
+  }, [input])
+  const slider = (key: Keys<ShaderPresetInput, number>, label: string, min = 0, max = 1) =>
+    <label className="field min-w-0">
+      <span className="spread">{label}<span className="num">{input[key].toFixed(2)}</span></span>
+      <input className="w-full cursor-pointer" type="range" min={min} max={max} step={0.01}
+        aria-label={label} value={input[key]} onChange={e => change({ ...input, [key]: e.target.valueAsNumber })} />
+    </label>
+  return <Split controls={<>
+    {preset(SHADER_PRESETS, input, change, p => p.presetName)}
+    {f.text('presetName', 'プリセット名')}
+    {f.select('shaderFamily', 'シェーダー', ['liltoon', 'poiyomi', 'vrchat-mobile-toon'],
+      ['lilToon', 'Poiyomi', 'VRChat Mobile Toon Lit'])}
+    {f.check('questCompatible', 'Quest 互換性を確認')}
+    <div className="row">
+      {f.color('baseColorHex', 'ベース色')}
+      {!quest.compatible && f.color('shadowColorHex', '影色')}
+    </div>
+    {!quest.compatible && <>
+      <div className="grid grid-cols-2 gap-2">
+        {slider('shadowBorder', '影の境界')}{slider('shadowBlur', 'ぼかし')}
+      </div>
+      {f.check('outlineEnabled', '輪郭線')}
+      {input.outlineEnabled && <div className="grid grid-cols-2 gap-2">
+        {f.color('outlineColorHex', '輪郭色')}{slider('outlineWidth', '太さ (cm)', 0, 0.5)}
+      </div>}
+      {f.check('rimEnabled', 'リムライト')}
+      {input.rimEnabled && <>
+        {f.color('rimColorHex', 'リム色')}
+        <div className="grid grid-cols-2 gap-2">
+          {slider('rimBorder', 'リム境界')}{slider('rimPower', '指数', 0.5, 8)}
+        </div>
+      </>}
+      {f.check('matcapEnabled', 'MatCap')}
+      {input.matcapEnabled && <div className="grid grid-cols-2 gap-2">
+        {f.color('matcapTintHex', 'MatCap 色')}{slider('matcapBlend', 'ブレンド')}
+      </div>}
+      {f.check('emissionEnabled', '発光')}
+      {input.emissionEnabled && <div className="grid grid-cols-2 gap-2">
+        {f.color('emissionColorHex', '発光色')}{slider('emissionStrength', '発光強度', 0, 5)}
+      </div>}
+    </>}
+  </>}>
+    <div role="status">
+      <div className="spread flex-wrap">
+        <h2>マテリアルプレビュー</h2>
+        <StatusIndicator tone={quest.compatible ? 'ok' : 'warn'}>
+          {quest.compatible ? 'Quest 互換' : 'PC 専用・フォールバック推奨'}
+        </StatusIndicator>
+      </div>
+      {[...quest.warnings, ...quest.notes].map(note => <p key={note}>{note}</p>)}
+    </div>
+    <img src={url} alt={input.presetName + ' の球体プレビュー'} width={256} height={256}
+      className="mx-auto aspect-square h-auto max-w-full shrink-0" />
+    <Actions actions={[
+      packageAction('Shaders', stem, entries),
+      { label: 'ZIP 保存', message: 'プリセットを保存しました', run: () => exportBinaryZip(stem, entries().map(unityEntry)) },
+      { label: 'プレビュー PNG 保存', message: 'プレビューを保存しました', run: () => exportPngFile(stem + '_Preview.png', url) },
+    ]} />
+    <Files files={files} actions={[]} />
+  </Split>
+}
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const [mode, select] = useState(draft ? 1 : 0)
@@ -936,6 +1009,7 @@ export function VrchatAssetStudioPanel() {
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
+  const [shader, setShader] = useState(SHADER_PRESETS[0])
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
   return <UnityTarget>
@@ -949,5 +1023,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 3 && <PropEditor input={prop} change={setProp} />}
     {mode === 4 && <AvatarRankEditor input={rank} change={setRank} />}
     {mode === 5 && <AtlasEditor input={atlas} change={setAtlas} />}
+    {mode === 6 && <ShaderEditor input={shader} change={setShader} />}
   </UnityTarget>
 }
