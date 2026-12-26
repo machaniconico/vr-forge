@@ -8,7 +8,7 @@ export type UnityDeployPlanItem = {
   nextBytes: number
 }
 
-export const EDITOR_SCRIPT_RE = /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor|LightingSetupEditor)\.cs$/i
+export const EDITOR_SCRIPT_RE = /_(SetupEditor|Import|PrefabSetup|AvatarOptimizerEditor|AtlasSetupEditor|LightingSetupEditor|FxExpressionSetupEditor)\.cs$/i
 
 function editorPath(path: string) {
   if (!EDITOR_SCRIPT_RE.test(path) || path.split('/').includes('Editor')) return path
