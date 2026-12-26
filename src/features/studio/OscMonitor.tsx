@@ -7,9 +7,9 @@ interface AddressNode {
   address?: string
 }
 
-function addressTree(logs: readonly OscLog[]) {
+function addressTree(addresses: Set<string>) {
   const root: AddressNode = { children: new Map() }
-  for (const address of new Set(logs.map((log) => log.address))) {
+  for (const address of addresses) {
     let node = root
     for (const segment of address.split('/').filter(Boolean)) {
       const existing = node.children.get(segment)
@@ -36,7 +36,14 @@ function Branch({ nodes, selected, choose }: {
   )}</ul>
 }
 
-export function OscMonitor({ logs }: { logs: readonly OscLog[] }) {
+export function OscMonitor({ logs, onSelectAddress }: {
+  logs: readonly OscLog[]
+  onSelectAddress?: (address: string) => void
+}) {
+  const latest = logs.reduce((max, log) => Math.max(max, log.timestamp_ms), -Infinity)
+  const rate = logs.filter(log => log.timestamp_ms > latest - 5000).length / 5
+  const addresses = new Set(logs.map(log => log.address))
+  const errors = logs.filter(log => log.error).length
   const [selection, choose] = useState<string>()
   const [argument, setArgument] = useState('')
   const address = logs.some((log) => log.address === selection) ? selection : logs.at(-1)?.address
@@ -54,9 +61,18 @@ export function OscMonitor({ logs }: { logs: readonly OscLog[] }) {
   const channel = series.has(argument) ? argument : series.keys().next().value
   const points = channel === undefined ? [] : (series.get(channel) ?? []).slice(-120)
   return <section className="osc-monitor chart-section">
+    <div className="row col-span-full flex-wrap justify-between border-b border-border pb-2 tabular-nums">
+      <span>アドレス <strong>{addresses.size}</strong></span>
+      <span>メッセージ <strong>{logs.length}</strong></span>
+      <span title="最新ログから直近5秒間の平均">直近5秒 <strong>{rate.toFixed(1)}</strong> msg/s</span>
+      <span className={errors ? 'text-destructive' : undefined}>エラー <strong>{errors}</strong></span>
+    </div>
     <div>
       <h3>アドレスツリー</h3>
-      {logs.length ? <Branch nodes={addressTree(logs)} selected={address} choose={choose} /> : <p>アドレスの記録待ち</p>}
+      {logs.length ? <Branch nodes={addressTree(addresses)} selected={address} choose={value => {
+        choose(value)
+        onSelectAddress?.(value)
+      }} /> : <p>アドレスの記録待ち</p>}
     </div>
     <div className="stack">
       <h3>値の波形</h3>

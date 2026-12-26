@@ -1,4 +1,5 @@
-import { buildOscControlPayload, buildResetAllPayloads, type OscGimmickPad, type OscGimmickPayload } from '@/core/vrchatOscPad'
+import type { OscGimmickPayload } from '@/core/vrchatOscPad'
+import { OscLiveDashboard } from './OscLiveDashboard'
 import { argsOf } from '@/core/virtualInput'
 import { VirtualInputHarness } from './VirtualInputHarness'
 import { SensoryLabPanel } from './SensoryLabPanel'
@@ -33,53 +34,12 @@ const presets = [
   ['Jump', '/input/Jump', '[1]'],
   ['Vertical', '/input/Vertical', '[0.5]'],
 ]
-function GimmickPad({ pad, send }: { pad: OscGimmickPad; send: (payload: OscGimmickPayload) => void }) {
-  function change(index: number, raw: number | boolean) {
-    const { nextValue, payload } = buildOscControlPayload(pad.controls[index], raw)
-    const controls = pad.controls.map((control, i) => i === index ? { ...control, value: nextValue } : control)
-    app().setStudio({ oscGimmickPad: { ...pad, controls } })
-    send(payload)
-  }
-  function reset() {
-    const result = buildResetAllPayloads(pad)
-    app().setStudio({ oscGimmickPad: result.pad })
-    result.payloads.forEach(send)
-  }
-  return <section className="stack rounded-lg border border-border p-3" aria-label="アバターギミック ライブパッド">
-    <header>
-      <h2>アバターギミック ライブパッド</h2>
-      <p className="break-words text-muted-foreground">{pad.avatarName}・<span className="whitespace-nowrap">OSC パラメータ {pad.controls.length} 件</span></p>
-    </header>
-    <div className="row flex-wrap">
-      <button type="button" disabled={!pad.controls.length} onClick={reset}>初期値へ全リセット</button>
-      <button type="button" onClick={() => app().setStudio({ oscGimmickPad: undefined })}>クリア</button>
-    </div>
-    {pad.controls.map(({ id, menuLabel, paramName, address, paramType, value, optionCount }, index) => {
-      const label = menuLabel || paramName
-      return <div key={id} role="group" aria-label={label} className="min-w-0 border-t border-border pt-2">
-        <div className="row flex-wrap justify-between">
-          <strong className="break-all">{label}</strong>
-          {paramType === 'Bool' && <button type="button" aria-pressed={value !== 0}
-            onClick={() => change(index, !value)}>{value ? 'ON' : 'OFF'}</button>}
-          {paramType === 'Float' && <span className="num tabular-nums">{value.toFixed(2)}</span>}
-        </div>
-        <p className="num break-all text-muted-foreground">{address}</p>
-        {paramType === 'Float' && <input type="range" className="w-full scheme-dark" aria-label={label}
-          min={0} max={1} step={0.01} value={value} onChange={e => change(index, e.target.valueAsNumber)} />}
-        {paramType === 'Int' && <div className="row flex-wrap pt-2">
-          {optionCount <= 8 ? Array.from({ length: optionCount }, (_, i) =>
-            <button type="button" key={i} aria-pressed={value === i} onClick={() => change(index, i)}>{i}</button>)
-            : <select aria-label={label} value={value} onChange={e => change(index, Number(e.target.value))}>
-              {Array.from({ length: optionCount }, (_, i) => <option key={i} value={i}>{i}</option>)}
-            </select>}
-        </div>}
-      </div>
-    })}
-  </section>
-}
+const directions = [
+  ['all', 'すべて'], ['receive', '受信'], ['send', '送信'], ['error', 'エラー'],
+] as const
 
 function Osc() {
-  const oscGimmickPad = useAppStore(s => s.studio.oscGimmickPad)
+  const [direction, setDirection] = useState<typeof directions[number][0]>('all')
   const oscLogs = useAppStore((s) => s.oscLogs),
     oscListening = useAppStore((s) => s.oscListening),
     receive = useAppStore((s) => s.studio.listenPort),
@@ -178,7 +138,8 @@ function Osc() {
     id: 'sample-' + i, address, args, source: '同梱サンプル', direction: 'receive', timestamp_ms: at,
   }))
   const logs = (source === 'sample' ? sampleLogs : source === 'capture' ? captureLogs : (paused ?? oscLogs))
-    .filter((log) => log.address.includes(filter.trim()))
+    .filter(log => log.address.includes(filter.trim())
+      && (direction === 'all' || (direction === 'error' ? !!log.error : log.direction === direction)))
 
   async function captureAction(action: 'start' | 'stop' | 'replay') {
     setCaptureBusy(true)
@@ -322,7 +283,22 @@ function Osc() {
               {error}
             </p>
           )}
-          {oscGimmickPad && <GimmickPad pad={oscGimmickPad} send={send} />}
+          <OscLiveDashboard send={send} avatar={avatar}>
+            {native && <>
+              <button type="button" disabled={avatarLoading} onClick={() => void loadAvatars()}>
+                {avatarLoading ? '設定を読み込み中' : 'VRChat アバター設定を読み込む'}
+              </button>
+              {avatars?.length === 0 && <p role="status">VRChat の OSC アバター設定が見つかりませんでした。</p>}
+              {!!avatars?.length && (
+                <label className="field">
+                  アバター
+                  <select value={avatarId} onChange={(event) => setAvatarId(event.target.value)}>
+                    {avatars.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
+                  </select>
+                </label>
+              )}
+            </>}
+          </OscLiveDashboard>
           <label className="field">
             VRChat プリセット
             <select
@@ -381,18 +357,6 @@ function Osc() {
                   + (recording.limitReached ? ' (録画上限に達しました)' : '')
                 ) : '録画状態を確認中'}
               </p>
-              <button type="button" disabled={avatarLoading} onClick={() => void loadAvatars()}>
-                {avatarLoading ? '設定を読み込み中' : 'VRChat アバター設定を読み込む'}
-              </button>
-              {avatars?.length === 0 && <p role="status">VRChat の OSC アバター設定が見つかりませんでした。</p>}
-              {!!avatars?.length && (
-                <label className="field">
-                  アバター
-                  <select value={avatarId} onChange={(event) => setAvatarId(event.target.value)}>
-                    {avatars.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
-                  </select>
-                </label>
-              )}
               {avatar && avatar.parameters.some(({ input }) => input && ['Bool', 'Float', 'Int'].includes(input.type)) && (
                 <label className="field">
                   アバターの送信パラメーター
@@ -469,19 +433,23 @@ function Osc() {
             </button>
           </div>}
         </div>
-        <div className="px-4 pb-3">
-          <label>
-            アドレス絞込
+        <div className="row flex-wrap px-4 pb-3">
+          <label className="row min-w-0 flex-auto">
+            <span className="whitespace-nowrap">アドレス絞込</span>
             <input
-              className="num flex-1"
+              className="num min-w-0 flex-1"
               type="search"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
           </label>
+          <div className="segmented flex-wrap" role="group" aria-label="ログの方向">
+            {directions.map(([key, label]) => <button type="button" key={key} aria-pressed={direction === key}
+              onClick={() => setDirection(key)}>{label}</button>)}
+          </div>
         </div>
         <div className="scroll">
-          <OscMonitor key={source} logs={logs} />
+          <OscMonitor key={source} logs={logs} onSelectAddress={setAddr} />
           <table className="osc-log num table-fixed">
             <colgroup><col className="w-28" /><col className="w-16" /><col className="w-[32%]" /><col /></colgroup>
             <thead>
@@ -518,7 +486,7 @@ function Osc() {
           </table>
           {!logs.length && (
             <div className="p-5 text-muted-foreground" role="status">
-              {filter.trim()
+              {filter.trim() || direction !== 'all'
                 ? '一致するログはありません'
                 : replay ? (playing ? '再生中のメッセージを待っています' : '再生を開始するとログが表示されます')
                 : paused
