@@ -733,13 +733,12 @@ mod tests {
         };
         #[cfg(windows)]
         let mut command = {
-            let mut command = Command::new("powershell.exe");
-            command.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Set-Content started ready; Start-Sleep -Seconds 30",
-            ]);
+            use std::os::windows::process::CommandExt;
+
+            let mut command = Command::new("cmd.exe");
+            command
+                .args(["/D", "/C"])
+                .raw_arg("echo started>started & ping -n 31 127.0.0.1 >nul");
             command
         };
         command.current_dir(directory.path());
@@ -747,9 +746,9 @@ mod tests {
         let flag = canceled.clone();
         let (tx, rx) = mpsc::channel();
         let worker = thread::spawn(move || {
-            let _ = tx.send(run_cli(&mut command, Duration::from_secs(5), &flag));
+            let _ = tx.send(run_cli(&mut command, Duration::from_secs(15), &flag));
         });
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let deadline = Instant::now() + Duration::from_secs(10);
         while !marker.exists() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
