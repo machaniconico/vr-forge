@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [0.7.0]
+
+- **Phase 43 | VRChat 衣装・マテリアル切替ビルダー**　衣装、マテリアル、小物の切替を設定し、同期パラメータの予算を確認できます。VRChat SDK3 と Modular Avatar に対応し、Unity 用素材を ZIP または `.unitypackage` で保存できます。
+- **Phase 44 | VRChat OSC ライブダッシュボード**　アバター JSON を読み込み、名前・アドレス・型で絞り込んだパラメータをライブ操作できます。設定値はスナップショットとして保存・適用でき、JSON の入出力にも対応します。
+- **Phase 45 | 3D Lab のビフォー・アフター監査**　2 つの GLB / VRM 監査結果の差分を確認し、比較結果をポートフォリオのベンチマークや Markdown レポートに保存できます。
+- **Phase 46 | Studio と Quest 監査の改善**　Studio の「VRChat・Unity 素材」9 モードを横スクロールできる 1 行にまとめました。PhysBone 予算の KPI バーに使用率と色分けを追加し、Quest 互換性監査の Unity 組み込みシェーダー対応表を拡充しました。
+
 ## [v0.6.0]
 
 - **Phase 39 | VRChat UdonSharp (U#) ワールドギミック生成**　6 種のテンプレートから U# スクリプト、`UdonSharpProgramAsset` の接続ガイド、Unity Editor 用セットアップスクリプトを生成します。`.unitypackage` の保存と Unity プロジェクトへの直接配置に対応します。

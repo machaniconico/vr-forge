@@ -1,4 +1,4 @@
-# VR Forge v0.6.0
+# VR Forge v0.7.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -80,6 +80,13 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 41 | Calculators → Quest 互換性監査**　デスクトップ版では Unity プロジェクトの `Assets/` と `Packages/` を Rust で読み取り専用スキャンし、シェーダー、テクスチャ、オーディオ、メッシュの確認箇所を表示します。Unity Editor 用パッチで元画像を保持したまま Android 向け ASTC 6×6 とミップマップを設定できます。直接配置したパッチは配置前の状態に戻せます。
 - **Phase 42 | GitHub Actions の Windows リリース**　バージョンタグをプッシュすると、ポータブル EXE と NSIS セットアップ EXE をビルド・検証して GitHub Releases に公開します。`SHA256SUMS.txt` には両方の SHA-256 が 1 行ずつ入ります。
 
+## Phase 43〜46 の追加機能
+
+- **Phase 43 | Tool Studio → VRChat・Unity 素材 → 衣装・マテリアル切替**　衣装やマテリアル、小物の切替を設定し、Modular Avatar または VRChat SDK3 向けに書き出せます。
+- **Phase 44 | Tool Studio → OSC テスター**　VRChat アバター JSON からパラメータを読み込んでライブ操作し、値の組み合わせをスナップショットとして保存・適用できます。
+- **Phase 45 | 3D Lab → GLB / VRM 監査**　最適化前後のモデルを比較し、差分をポートフォリオのベンチマークや Markdown レポートに保存できます。
+- **Phase 46 | 表示と Quest 互換性監査**　Studio の「VRChat・Unity 素材」9 モードを横スクロール式の 1 行にまとめました。PhysBone 予算は KPI バーの色と使用率で確認でき、Quest 互換性監査はより多くの Unity 組み込みシェーダーを識別します。
+
 ## 主な機能（7 ワークスペース）
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
@@ -93,8 +100,6 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 ## 開発・ビルドコマンド
 
-v0.6.0 の検証では Vitest 76 ファイル・986 件、Rust 118 件、CI 受け入れテスト 83 件がすべて通過しました。
-
 ```bash
 pnpm install
 pnpm dev              # Web プレビュー (http://localhost:1420)
@@ -107,6 +112,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
+node scripts/check-release-version.mjs v0.7.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
