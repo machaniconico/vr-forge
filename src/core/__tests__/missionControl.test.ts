@@ -58,7 +58,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(14)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(15)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -311,6 +311,19 @@ describe('deep link rendering', () => {
     expect(html.match(/type="number"/g)).toHaveLength(4)
     expect(html).toContain('aria-label="VAC 距離図')
     expect(html).toContain('推奨値を適用')
+  })
+
+  it('opens the PhysBone calculator from the command palette', () => {
+    const command = filterCommands(buildCommands({ native: false, oscListening: false }), 'physbone-budget')[0]
+    expect(command).toMatchObject({
+      id: 'calculator:physbone-budget', group: COMMAND_GROUPS.calculator,
+      run: { type: 'link', link: { targetTab: 'calculators', presetParams: { panel: 'physbone-budget' } } },
+    })
+    if (command.run.type !== 'link') throw new Error('リンクが必要です')
+    const html = render(command.run.link, CalculatorsView)
+    expect(html).toMatch(/aria-selected="true"[^>]*>PhysBone 予算</)
+    expect(html).toContain('Quest Good')
+    expect(html).toContain('PC Excellent')
   })
 
   it('guides an unconfigured custom headset to the optics panel', () => {

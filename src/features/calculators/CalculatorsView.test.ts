@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { calculatorFields, customHeadsetUpdate, resolveInputs } from './CalculatorsView'
 import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
+import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
@@ -99,7 +100,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(11)
+  expect(CALCULATOR_PANELS).toHaveLength(12)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -178,4 +179,15 @@ it('renders the lighting tab with the Quest room budget and three preview files'
   expect(html).toMatch(/<tfoot>.*照明以外に使える時間.*<\/tfoot>/)
   expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(3)
   expect(html).not.toContain('<ol')
+})
+
+it('renders the Quest Good PhysBone preset, numeric breakdown and Unity exports', () => {
+  const html = renderToStaticMarkup(createElement(PhysBoneBudgetPanel))
+  for (const text of ['Quest Good 最適化アバター', 'PC Excellent', '目標達成', 'チェーンを追加',
+    '共有コライダー', 'Hair_Root', '.unitypackage 保存', 'C# 保存', 'Markdown 保存',
+    'QuestAvatar_PhysBoneSetupEditor.cs', 'QuestAvatar_PhysBoneReport.md', 'QuestAvatar_PhysBoneBudget.json']) {
+    expect(html).toContain(text)
+  }
+  expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(4)
+  expect(html).toMatch(/<td class="num text-right tabular-nums">6<\/td>/)
 })

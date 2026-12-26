@@ -36,6 +36,12 @@ const rules = {
     ['TextureImporter', 'VRChat SDK'], '不要な衣装と画像参照を外し、再ビルド後の容量を確認する。'),
 }
 type Metric = keyof typeof rules
+export const PHYSBONE_RANK_RULES = {
+  physBoneComponents: rules.physBoneComponents,
+  physBoneTransforms: rules.physBoneTransforms,
+  physBoneColliders: rules.physBoneColliders,
+  physBoneCollisionChecks: rules.physBoneCollisionChecks,
+}
 const keys = Object.keys(rules) as Metric[]
 export type AvatarRankInput = Record<Metric, number> & {
   avatarName: string
@@ -88,7 +94,7 @@ export const AVATAR_RANK_PRESETS: AvatarRankInput[] = [
 
 const clean = (n: number) => Number.isFinite(n) && n > 0 ? n : 0
 const formatMetric = (metric: Metric, value: number) => metric.endsWith('MiB') ? value.toFixed(2) : String(value)
-const grade = (n: number, limits: Limits) => ranks[limits.findIndex(limit => n <= limit)] ?? 'Very Poor'
+export const gradeVrchatMetric = (n: number, limits: Limits) => ranks[limits.findIndex(limit => n <= limit)] ?? 'Very Poor'
 
 export function evaluateAvatarRank(input: AvatarRankInput): AvatarRankReport {
   const normalized = { ...input }
@@ -105,7 +111,7 @@ export function evaluateAvatarRank(input: AvatarRankInput): AvatarRankReport {
       const ratio = targetLimit ? delta / targetLimit : Number.MAX_VALUE
       reductionPlan.push({ metric, label, current, targetLimit, delta, ratio, recommendedTools, action })
     }
-    return { metric, label, current, targetLimit, pcRank: grade(current, spec.pc), questRank: grade(current, spec.quest) }
+    return { metric, label, current, targetLimit, pcRank: gradeVrchatMetric(current, spec.pc), questRank: gradeVrchatMetric(current, spec.quest) }
   })
   reductionPlan.sort((a, b) => b.ratio - a.ratio || b.delta - a.delta)
   function summary(key: 'pcRank' | 'questRank') {
