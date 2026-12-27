@@ -9,6 +9,7 @@ import { calculatorFields, customHeadsetUpdate, resolveInputs } from './Calculat
 import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
+import { UdonSyncBudgetPanel } from './UdonSyncBudgetPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 import { VrchatUploadPreflightPanel } from './VrchatUploadPreflightPanel'
 
@@ -102,7 +103,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(14)
+  expect(CALCULATOR_PANELS).toHaveLength(15)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -219,4 +220,19 @@ it('renders the VRChat upload preflight tab with verdict, filters and exports', 
     expect(html).toContain(text)
   }
   expect(html).toContain('aria-label="VRChat 公開プリフライト入力"')
+})
+
+it('renders the Udon sync budget tab with presets, scaling table and Unity exports', () => {
+  expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({
+    id: 'udon-sync-budget', name: 'Udon 同期帯域',
+  }))
+  const html = renderToStaticMarkup(createElement(UdonSyncBudgetPanel))
+  for (const text of ['カフェ・雑談ワールド（16 人・余裕）', 'Udon 同期帯域', '予算内', '最大送信帯域',
+    '受信帯域', 'Before → After 削減', '人数スケーリング', 'チャンネル別ペイロード上限判定', '改善提案',
+    'Continuous を Manual 化', 'bool をビットマスク化', 'short 量子化', 'チャンネルを追加',
+    '.unitypackage 保存', 'UdonSharp C# 保存', 'Markdown 保存',
+    'VRForge_CafeChat_UdonSyncTemplate.cs', 'VRForge_CafeChat_UdonSyncBudget.md']) {
+    expect(html).toContain(text)
+  }
+  expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(2)
 })
