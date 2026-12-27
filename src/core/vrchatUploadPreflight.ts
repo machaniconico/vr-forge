@@ -93,7 +93,7 @@ const METRIC_LABELS: Readonly<Record<MetricKey, string>> = {
   materials: 'マテリアル数',
   textureMemoryMb: 'テクスチャメモリ (MB)',
   syncedBits: '同期パラメーター (Synced Bits)',
-  physBoneComponents: 'PhysBone コンポーネント数',
+  physBoneComponents: 'PhysBone 数',
   physBoneColliders: 'PhysBone コライダー数',
   rankedContacts: 'Ranked Contacts 数',
   audioSources: 'Audio Sources 数',
@@ -261,7 +261,7 @@ export function evaluateVrchatUploadPreflight(input: VrchatUploadPreflightInput)
     numericCheck('downloadSizeMb', 'download-size', '容量', 'ダウンロード容量',
       '不要なアセットや高解像度テクスチャを見直し、100 MB 以内を目指してください。', links.vrchatAssets, value => ({
         status: value > 200 ? 'fail' : value > 100 ? 'warn' : 'pass',
-        detail: 'Download ' + mbText(value) + ' / 上限 200 MB（100 MB 超過で注意）',
+        detail: 'ダウンロード ' + mbText(value) + ' / 上限 200 MB（100 MB 超過で注意）',
       }))
     numericCheck('uncompressedSizeMb', 'uncompressed-size', '容量', '非圧縮容量',
       'テクスチャとメッシュを圧縮・削減し、500 MB 以内に収めてください。', links.vrchatAssets, value => ({
@@ -272,7 +272,7 @@ export function evaluateVrchatUploadPreflight(input: VrchatUploadPreflightInput)
     numericCheck('downloadSizeMb', 'download-size', '容量', 'Quest ダウンロード容量',
       'Quest 版アセットを削減し、10 MB 以内に収めてください。', links.vrchatAssets, value => ({
         status: value > 10 ? 'fail' : 'pass',
-        detail: 'Quest Download ' + mbText(value) + ' / 上限 10 MB',
+        detail: 'Quest ダウンロード ' + mbText(value) + ' / 上限 10 MB',
       }))
     numericCheck('uncompressedSizeMb', 'uncompressed-size', '容量', 'Quest 非圧縮容量',
       'Quest 用テクスチャとメッシュを圧縮・削減し、40 MB 以内に収めてください。', links.vrchatAssets, value => ({
@@ -283,7 +283,7 @@ export function evaluateVrchatUploadPreflight(input: VrchatUploadPreflightInput)
     numericCheck('downloadSizeMb', 'download-size', '容量', 'Quest ダウンロード容量',
       'Fallback 条件を満たすよう、Quest 版アセットを 10 MB 以内に削減してください。', links.vrchatAssets, value => ({
         status: value > 10 ? 'fail' : 'pass',
-        detail: 'Quest Download ' + mbText(value) + ' / 上限 10 MB',
+        detail: 'Quest ダウンロード ' + mbText(value) + ' / 上限 10 MB',
       }))
     numericCheck('uncompressedSizeMb', 'uncompressed-size', '容量', 'Quest 非圧縮容量',
       'Fallback 条件を満たすよう、Quest 版アセットを 40 MB 以内に削減してください。', links.vrchatAssets, value => ({

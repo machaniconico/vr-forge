@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [0.8.0]
+
+- **Phase 47 | VRChat Contact 設計**　Receiver・Sender・PhysBone Collider を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Unity 用のセットアップ素材を書き出せます。
+- **Phase 48 | 描画・Occlusion 予算**　VRChat ワールドの描画負荷を PC / Quest 向けに試算し、バッチングや Occlusion による SetPass・Batches・GPU 時間の変化を比較できます。
+- **Phase 49 | VRChat 公開プリフライト**　アバターとワールドの容量、Quest 互換性、SDK 設定を公開前に確認し、結果を Markdown または JSON で保存できます。
+- **Phase 50 | Helium High 視覚監査の反映**　Contact のプリセット名とラベルを短くし、同期ビットをメーターの直上に表示します。描画予算の削減値を強調し、公開プリフライトでは状態別の件数と選択中のフィルターを表示します。対処方法は注意・不合格の項目に表示します。
+
 ## [0.7.0]
 
 - **Phase 43 | VRChat 衣装・マテリアル切替ビルダー**　衣装、マテリアル、小物の切替を設定し、同期パラメータの予算を確認できます。VRChat SDK3 と Modular Avatar に対応し、Unity 用素材を ZIP または `.unitypackage` で保存できます。

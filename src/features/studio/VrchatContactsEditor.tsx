@@ -1,5 +1,5 @@
 import { Plus, Radio, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import type { VrchatRank } from '@/core/vrchatAvatarOptimizer'
 import { unityEntry } from '@/core/unityDirectDeploy'
@@ -54,6 +54,7 @@ function ContactTags({ tags, change }: { tags: string[]; change: (tags: string[]
 }
 
 export function VrchatContactsEditor({ input, change, tools }: ContactEditorProps) {
+  const meterLabelId = useId()
   const { Split, Files, fields, preset, nextName, packageAction, textEntries, openOsc } = tools
   const { receivers, senders, colliders } = input
   const f = fields(input, change)
@@ -102,14 +103,14 @@ export function VrchatContactsEditor({ input, change, tools }: ContactEditorProp
         {row.text('paramName', 'パラメータ名')}
         <div className="grid grid-cols-2 gap-2">
           {row.select('receiverType', '種類', ['Constant', 'OnEnter', 'Proximity'] as const)}
-          {row.select('shape', 'Shape', ['Sphere', 'Capsule'] as const)}
+          {row.select('shape', '形状', ['Sphere', 'Capsule'] as const)}
         </div>
         {row.text('targetPath', '対象パス')}
         <div className="grid grid-cols-2 gap-2">
-          {row.number('radius', '半径 (m)', 0.001, MAX_CONTACT_RADIUS, 0.001, 3)}
-          {receiver.shape === 'Capsule' && row.number('height', '高さ (m)', 0, 5, 0.001, 3)}
+          {row.number('radius', '半径（m）', 0.001, MAX_CONTACT_RADIUS, 0.001, 3)}
+          {receiver.shape === 'Capsule' && row.number('height', '高さ（m）', 0, 5, 0.001, 3)}
         </div>
-        {row.number('minVelocity', '最小速度 (m/s)', 0, 10, 0.01)}
+        {row.number('minVelocity', '最小速度（m/s）', 0, 10, 0.01)}
         <ContactTags tags={receiver.collisionTags} change={collisionTags => set({ ...receiver, collisionTags })} />
         <div className="row flex-wrap">{row.check('localOnly', 'Local Only')}{row.check('synced', '同期')}</div>
         {remove('Receiver ' + (i + 1), () => change({ ...input, receivers: receivers.filter(item => item !== receiver) }))}
@@ -125,10 +126,10 @@ export function VrchatContactsEditor({ input, change, tools }: ContactEditorProp
         <legend>Sender {i + 1}</legend>
         {row.text('label', '表示名')}
         <div className="grid grid-cols-2 gap-2">
-          {row.select('shape', 'Shape', ['Sphere', 'Capsule'] as const)}
-          {row.number('radius', '半径 (m)', 0.001, MAX_CONTACT_RADIUS, 0.001, 3)}
+          {row.select('shape', '形状', ['Sphere', 'Capsule'] as const)}
+          {row.number('radius', '半径（m）', 0.001, MAX_CONTACT_RADIUS, 0.001, 3)}
         </div>
-        {sender.shape === 'Capsule' && row.number('height', '高さ (m)', 0, 5, 0.001, 3)}
+        {sender.shape === 'Capsule' && row.number('height', '高さ（m）', 0, 5, 0.001, 3)}
         {row.text('targetPath', '対象パス')}
         <ContactTags tags={sender.collisionTags} change={collisionTags => set({ ...sender, collisionTags })} />
         <div className="row flex-wrap">{row.check('localOnly', 'Local Only')}</div>
@@ -145,10 +146,10 @@ export function VrchatContactsEditor({ input, change, tools }: ContactEditorProp
         <legend>Collider {i + 1}</legend>
         {row.text('label', '表示名')}
         <div className="grid grid-cols-2 gap-2">
-          {row.select('shape', 'Shape', ['Sphere', 'Capsule', 'Plane'] as const)}
-          {row.number('radius', '半径 (m)', 0.001, 5, 0.001, 3)}
+          {row.select('shape', '形状', ['Sphere', 'Capsule', 'Plane'] as const)}
+          {row.number('radius', '半径（m）', 0.001, 5, 0.001, 3)}
         </div>
-        {collider.shape === 'Capsule' && row.number('height', '高さ (m)', 0, 5, 0.001, 3)}
+        {collider.shape === 'Capsule' && row.number('height', '高さ（m）', 0, 5, 0.001, 3)}
         {row.text('targetPath', '対象パス')}
         <div className="row flex-wrap">{row.check('bonesAsSpheres', 'Bones As Spheres')}</div>
         {remove('Collider ' + (i + 1), () => change({ ...input, colliders: colliders.filter(item => item !== collider) }))}
@@ -168,12 +169,14 @@ export function VrchatContactsEditor({ input, change, tools }: ContactEditorProp
         <strong className={rankClass[report.pcRank]}>PC {report.pcRank}</strong>
         <strong className={rankClass[report.questRank]}>Quest {report.questRank}</strong>
         <span>Contact 総数 {report.contactCount}（ランク対象 {report.rankedContactCount}） · Collider {report.colliderCount}</span>
-        <strong>同期 {report.syncedBits} / {report.limitBits} bit</strong>
       </div>
-      <div className="h-2 overflow-hidden rounded bg-surface-0" role="meter" aria-label="同期ビット使用量"
-        aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}>
-        <div className={`h-full ${report.status === 'over' ? 'bg-destructive' : report.syncedBits >= 224 ? 'bg-warning' : 'bg-success'}`}
-          style={{ width: Math.min(100, 100 * report.syncedBits / report.limitBits) + '%' }} />
+      <div className="space-y-1">
+        <strong id={meterLabelId} className="block tabular-nums">同期ビット {report.syncedBits} / {report.limitBits} bit</strong>
+        <div className="h-2 overflow-hidden rounded bg-surface-0" role="meter" aria-labelledby={meterLabelId}
+          aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}>
+          <div className={`h-full ${report.status === 'over' ? 'bg-destructive' : report.syncedBits >= 224 ? 'bg-warning' : 'bg-success'}`}
+            style={{ width: Math.min(100, 100 * report.syncedBits / report.limitBits) + '%' }} />
+        </div>
       </div>
       {errors.map(msg => <p className="text-destructive break-all" key={msg}>エラー　{msg}</p>)}
       {report.warnings.map(msg => <p className="text-warning" key={msg}>注意　{msg}</p>)}

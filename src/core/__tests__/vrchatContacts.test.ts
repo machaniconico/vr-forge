@@ -37,9 +37,9 @@ function receivers(type: 'Constant' | 'OnEnter' | 'Proximity', synced: boolean):
 describe('presets and bundles', () => {
   it('exports three named presets and generates matching script, manifest and guide for each', () => {
     expect(CONTACT_DESIGN_PRESETS.map(p => p.avatarName)).toEqual([
-      'なでなで＆ほっぺツン（定番）',
-      'ハイタッチ＆握手ギミック',
-      'Quest 軽量プリセット（Good 圏内）',
+      'なでなで＆ほっぺツン',
+      'ハイタッチ＆握手',
+      'Quest 軽量構成',
     ])
     expect(VRCHAT_STANDARD_CONTACT_TAGS).toContain('Head')
     expect(VRCHAT_STANDARD_CONTACT_TAGS).toContain('Hand')

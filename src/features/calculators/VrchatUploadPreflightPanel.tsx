@@ -26,7 +26,7 @@ const metricFields: Readonly<Record<MetricKey, { label: string; step: number }>>
   materials: { label: 'マテリアル数', step: 1 },
   textureMemoryMb: { label: 'テクスチャメモリ (MB)', step: 0.1 },
   syncedBits: { label: '同期パラメーター (Synced Bits)', step: 1 },
-  physBoneComponents: { label: 'PhysBone コンポーネント数', step: 1 },
+  physBoneComponents: { label: 'PhysBone 数', step: 1 },
   physBoneColliders: { label: 'PhysBone コライダー数', step: 1 },
   rankedContacts: { label: 'Ranked Contacts 数', step: 1 },
   audioSources: { label: 'Audio Sources 数', step: 1 },
@@ -252,9 +252,10 @@ export function VrchatUploadPreflightPanel() {
         <div className="spread flex-wrap gap-2">
           <h3>チェック項目</h3>
           <div className="actions flex-wrap" role="group" aria-label="状態で絞り込み">
-            {filters.map(({ value, label }) => <button key={value} type="button" className="min-h-11"
+            {filters.map(({ value, label }) => <button key={value} type="button"
+              className={filter === value ? 'primary min-h-11' : 'min-h-11'}
               aria-pressed={filter === value} onClick={() => setFilter(value)}>
-              {label}
+              {label} ({value === 'all' ? report.checks.length : report.summary[value]})
             </button>)}
           </div>
         </div>
@@ -270,12 +271,12 @@ export function VrchatUploadPreflightPanel() {
               <span className="rounded-chip bg-surface-0 px-2 text-[12px] text-muted-foreground">{check.category}</span>
             </div>
             <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{check.detail}</p>
-            <div className="spread flex-wrap gap-2">
-              <p className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{check.actionHint}</p>
+            {(check.status !== 'pass' || check.toolLink) && <div className="spread flex-wrap gap-2">
+              {check.status !== 'pass' && <p className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{check.actionHint}</p>}
               {check.toolLink && <button type="button" onClick={() => app().openDeepLink(check.toolLink!)}>
                 ツールを開く
               </button>}
-            </div>
+            </div>}
           </li>)}
           {visibleChecks.length === 0 && <li className="py-3 text-muted-foreground">該当する項目はありません。</li>}
         </ul>

@@ -99,7 +99,7 @@ function point(x = 0, y = 0, z = 0): ContactPoint {
 
 export const CONTACT_DESIGN_PRESETS: ContactDesignSpec[] = [
   {
-    avatarName: 'なでなで＆ほっぺツン（定番）',
+    avatarName: 'なでなで＆ほっぺツン',
     useModularAvatar: true,
     receivers: [
       {
@@ -130,7 +130,7 @@ export const CONTACT_DESIGN_PRESETS: ContactDesignSpec[] = [
     ],
   },
   {
-    avatarName: 'ハイタッチ＆握手ギミック',
+    avatarName: 'ハイタッチ＆握手',
     useModularAvatar: true,
     receivers: [
       {
@@ -170,7 +170,7 @@ export const CONTACT_DESIGN_PRESETS: ContactDesignSpec[] = [
     ],
   },
   {
-    avatarName: 'Quest 軽量プリセット（Good 圏内）',
+    avatarName: 'Quest 軽量構成',
     useModularAvatar: false,
     receivers: [
       {

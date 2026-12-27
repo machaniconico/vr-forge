@@ -157,7 +157,7 @@ export function WorldRenderBudgetPanel() {
     { title: 'SetPass 削減', item: report.reductions.setPass, unit: '回' },
     { title: 'Batches 削減', item: report.reductions.batches, unit: '回' },
     { title: 'GPU 削減', item: report.reductions.gpuMs, unit: 'ms' },
-    { title: 'DrawCall オーバーヘッド削減', item: report.reductions.drawCallOverheadMs, unit: 'ms' },
+    { title: 'DrawCall 負荷削減', item: report.reductions.drawCallOverheadMs, unit: 'ms' },
   ]
 
   return <div className="split">
@@ -267,7 +267,7 @@ export function WorldRenderBudgetPanel() {
             <dd className="num tabular-nums">
               <span>{displayNumber(item.before)} → {displayNumber(item.after)}</span>{' '}
               <span className="text-muted-foreground">{unit}</span>
-              <div className="mt-1 text-sm text-muted-foreground">
+              <div className={`mt-1 text-sm ${item.amount > 0 ? 'text-success' : 'text-muted-foreground'}`}>
                 -{displayNumber(item.amount)} {unit}（-{displayNumber(item.percent)}%）
               </div>
             </dd>
