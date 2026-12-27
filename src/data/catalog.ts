@@ -29,6 +29,7 @@ export const CALCULATOR_PANELS = [
   { id: 'hmd-porting', name: 'HMD 比較・移植', commandLabel: 'マルチ HMD 比較マトリクス ＆ 移植プランナー', keywords: 'HMD 比較 移植 Quest Vision Pro PSVR2 Index PICO クロスプラットフォーム OpenXR' },
   { id: 'world-lighting-budget', name: 'ライティング予算', keywords: 'VRChat World Lighting ライトマップ 照明 影 AudioLink GPU Quest PC' },
   { id: 'physbone-budget', name: 'PhysBone 予算', keywords: 'VRChat アバター ボーン 揺れもの コライダー 衝突 最適化 Quest PC' },
+  { id: 'world-render-budget', name: '描画・Occlusion 予算', keywords: 'VRChat World DrawCall SetPass Batching Occlusion Culling Mirror GPU Quest PC' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

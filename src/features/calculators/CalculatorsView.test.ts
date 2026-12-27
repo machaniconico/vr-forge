@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { calculatorFields, customHeadsetUpdate, resolveInputs } from './CalculatorsView'
 import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
+import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 
 vi.mock('react', async importOriginal => {
@@ -100,7 +101,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(12)
+  expect(CALCULATOR_PANELS).toHaveLength(13)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -190,4 +191,18 @@ it('renders the Quest Good PhysBone preset, numeric breakdown and Unity exports'
   }
   expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(4)
   expect(html).toMatch(/<td class="num text-right tabular-nums">6<\/td>/)
+})
+
+it('renders the render/Occlusion budget tab with the Quest home preset and Unity exports', () => {
+  expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({
+    id: 'world-render-budget', name: '描画・Occlusion 予算',
+  }))
+  const html = renderToStaticMarkup(createElement(WorldRenderBudgetPanel))
+  for (const text of ['Quest · 72 Hz', '小規模ホームワールド（Quest 目標内）', '目標内', 'SetPass Calls',
+    'Batches', '推定 GPU', 'Before → After 削減', '改善提案', 'Static Batching', 'Occlusion Culling',
+    'エリアを追加', '.unitypackage 保存', 'C# 保存', 'Markdown 保存',
+    'Editor/VRForge_CozyHome_WorldRenderAudit.cs', 'VRForge_CozyHome_WorldRenderBudget.md']) {
+    expect(html).toContain(text)
+  }
+  expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(3)
 })

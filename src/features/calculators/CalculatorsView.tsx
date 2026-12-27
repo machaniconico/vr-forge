@@ -1,6 +1,7 @@
 import { HmdPortingPanel } from './HmdPortingPanel'
 import { BottleneckWizardPanel } from './BottleneckWizardPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
+import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
 import { MrPlayspacePanel } from './MrPlayspacePanel'
@@ -312,6 +313,7 @@ export default function CalculatorsView() {
         ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
         ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
         ids[index] === 'world-lighting-budget' ? <WorldLightingBudgetPanel /> :
+        ids[index] === 'world-render-budget' ? <WorldRenderBudgetPanel /> :
         ids[index] === 'physbone-budget' ? <PhysBoneBudgetPanel /> :
         ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
         ids[index] === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
