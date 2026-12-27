@@ -593,13 +593,14 @@ function reduction(before: number, after: number): VrchatAudioReduction {
   return { before: round2(before), after: round2(after), saved, percent }
 }
 
-function buildAttenuationCurve(nearMeters: number, farMeters: number): VrchatAudioAttenuationPoint[] {
+export function buildAttenuationCurve(nearMeters: number, farMeters: number, segments = 20): VrchatAudioAttenuationPoint[] {
+  const segmentCount = Number.isFinite(segments) ? Math.max(1, Math.min(200, Math.round(segments))) : 20
   const maxDistance = Math.max(40, Math.ceil(farMeters))
   const distances = new Set([0, nearMeters, farMeters, maxDistance])
   const span = farMeters - nearMeters
   if (span > 0) distances.add(nearMeters + span / 2)
-  for (let i = 0; i <= 20; i += 1) {
-    distances.add(maxDistance * i / 20)
+  for (let i = 0; i <= segmentCount; i += 1) {
+    distances.add(maxDistance * i / segmentCount)
   }
   return [...distances].sort((a, b) => a - b).map(distanceM => {
     let gainLinear = 0

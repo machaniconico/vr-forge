@@ -7,7 +7,7 @@ import { buildUnityPackage, unityPackageStem } from '@/core/unityPackage'
 import {
   LIGHTMAP_RESOLUTIONS, MEMORY_KIND_LABELS, MEMORY_STATUS_LABELS, MEMORY_TARGET_LABELS, MEMORY_TEXTURE_SIZES,
   MESH_COMPRESSION_LEVELS, PC_TEXTURE_FORMATS, QUEST_TEXTURE_FORMATS, VRCHAT_MEMORY_LIMITS, VRCHAT_MEMORY_PRESETS,
-  evaluateVrchatMemoryBudget, formatMemoryMb, formatMemoryReduction, generateVrchatMemoryBundle, normalizeVrchatMemoryInput,
+  evaluateVrchatMemoryBudget, formatMemoryMb, generateVrchatMemoryBundle, normalizeVrchatMemoryInput,
   type VrchatMemoryBudgetInput, type VrchatMemoryBudgetReport,
 } from '@/core/vrchatMemoryBudget'
 import { exportTextFile, exportUnityPackage } from '@/lib/tauriBridge'
@@ -56,18 +56,26 @@ function MemoryComparison({ comparison, kind, scale }: {
         <span className="row"><span className="size-2 rounded bg-border-strong" />上段 Before</span>
         <span className="row"><span className="size-2 rounded bg-accent" />下段 After</span>
       </div>
-      <div className="grid gap-2" aria-hidden="true">
-        {reductions.filter(row => breakdownKeys.some(key => key === row.key)).map(row =>
-          <div className="grid gap-1 text-sm" key={row.key}>
-            <span>{row.label}</span>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-surface-2">
-              <div className="h-full bg-border-strong" style={{ width: (row.before / scale * 100) + '%' }} />
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-surface-2">
-              <div className="h-full bg-accent" style={{ width: (row.after / scale * 100) + '%' }} />
-            </div>
-          </div>)}
-      </div>
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2">
+        {reductions.filter(row => breakdownKeys.some(key => key === row.key)).map(row => {
+          const beforeMb = row.before.toFixed(2)
+          const afterMb = row.after.toFixed(2)
+          return <div className="col-span-2 grid grid-cols-subgrid items-center gap-y-1 text-sm" key={row.key}>
+            <dt>{row.label}</dt>
+            <dd className="num text-right text-xs tabular-nums [grid-area:1/2/3/3]">
+              {beforeMb === afterMb ? afterMb : `${beforeMb} → ${afterMb}`} MB
+            </dd>
+            <dd className="grid gap-1" aria-hidden="true">
+              <div className="h-1.5 w-full overflow-hidden rounded bg-surface-2">
+                <div className="h-full bg-border-strong" style={{ width: (row.before / scale * 100) + '%' }} />
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded bg-surface-2">
+                <div className="h-full bg-accent" style={{ width: (row.after / scale * 100) + '%' }} />
+              </div>
+            </dd>
+          </div>
+        })}
+      </dl>
     </figure>
 
     <div className="overflow-x-auto" role="region" aria-label={name + ' Before / After 比較'} tabIndex={0}>
@@ -78,12 +86,21 @@ function MemoryComparison({ comparison, kind, scale }: {
           <th scope="col" className="text-right">After</th>
           <th scope="col" className="text-right">差分</th>
         </tr></thead>
-        <tbody>{reductions.map(row => <tr key={row.key}>
-          <th scope="row">{row.label}</th>
-          <td className="num text-right tabular-nums">{formatMemoryMb(row.before)}</td>
-          <td className="num text-right tabular-nums">{formatMemoryMb(row.after)}</td>
-          <td className="num text-right tabular-nums">{formatMemoryReduction(row.saved)}</td>
-        </tr>)}</tbody>
+        <tbody>{reductions.map(row => {
+          const total = row.key === 'totalVramMb' || row.key === 'estimatedDownloadMb'
+          const reference = row.key === 'uncompressedTextureVramMb'
+          const magnitude = Math.abs(row.saved).toFixed(2)
+          const unchanged = magnitude === '0.00'
+          const sign = unchanged ? '' : row.saved > 0 ? '-' : '+'
+          const tone = unchanged ? 'text-muted-foreground' : row.saved > 0 ? 'text-success' : 'text-destructive'
+          const numeric = `num text-right tabular-nums${reference ? ' text-muted-foreground' : ''}`
+          return <tr key={row.key} className={total ? '[&>*]:border-t [&>*]:border-t-border-strong [&>*]:font-semibold' : undefined}>
+            <th scope="row" className={total ? 'text-foreground' : undefined}>{row.label}</th>
+            <td className={numeric}>{row.before.toFixed(2)}</td>
+            <td className={numeric}>{row.after.toFixed(2)}</td>
+            <td className={`num text-right tabular-nums ${tone}`}>{sign}{magnitude}</td>
+          </tr>
+        })}</tbody>
       </table>
     </div>
   </section>
@@ -231,7 +248,7 @@ export function VrchatMemoryBudgetPanel({ initialPresetId, initialInput }: {
           {numberField('BlendShape 数', mesh.blendShapeCount, report.input.mesh.blendShapeCount, blendShapeCount => updateGroup('mesh', { blendShapeCount }))}
           <ChoiceField label="Mesh Compression" value={mesh.compression} options={MESH_COMPRESSION_LEVELS.map(level => [level, level])}
             onChange={compression => updateGroup('mesh', { compression })} />
-          {numberField('オーディオ RAM（MB）', input.audioMb, report.input.audioMb, audioMb => update({ audioMb }), 0.01)}
+          {numberField('音声 RAM (MB)', input.audioMb, report.input.audioMb, audioMb => update({ audioMb }), 0.01)}
         </div>
 
         <h3 className="border-t pt-3">ライトマップ（ワールド）</h3>
@@ -255,7 +272,15 @@ export function VrchatMemoryBudgetPanel({ initialPresetId, initialInput }: {
       <div className="stack">
         <div className="spread flex-wrap gap-2" role="status">
           <h2>メモリ・DL容量予算</h2>
-          <StatusIndicator tone={tones[report.status]}>After {MEMORY_STATUS_LABELS[report.status]}</StatusIndicator>
+          {target === 'both'
+            ? <div role="group" className="flex flex-wrap gap-2 text-xs" aria-label="After の予算判定">
+              {report.comparisons.map(({ platform, after }) => <span key={platform} className="rounded border bg-surface-0 px-2 py-1">
+                <StatusIndicator tone={tones[after.status]}>
+                  {MEMORY_TARGET_LABELS[platform]}: {MEMORY_STATUS_LABELS[after.status]}
+                </StatusIndicator>
+              </span>)}
+            </div>
+            : <StatusIndicator tone={tones[report.status]}>After {MEMORY_STATUS_LABELS[report.status]}</StatusIndicator>}
         </div>
         <h3>Before / After 比較</h3>
         {report.comparisons.map(comparison =>

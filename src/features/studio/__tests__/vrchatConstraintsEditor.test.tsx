@@ -33,8 +33,10 @@ describe('VRC Constraint editor rendering', () => {
   it('renders the twelfth mode, controls, rank card and bundle actions', () => {
     const html = renderWithDraft(worldProp)
     expect(html).toMatch(/<button[^>]+aria-pressed="true"[^>]*>VRC Constraint<\/button>/)
+    expect(html).toMatch(/PC ランク <strong[^>]*>Excellent<\/strong>/)
+    expect(html).toMatch(/Quest ランク <strong[^>]*>Excellent<\/strong>/)
     for (const text of [
-      'VRC Constraint 設計', 'PC Excellent', 'Quest Excellent', 'Constraint 数 1', '最大 Depth 0',
+      'VRC Constraint 設計', 'Constraint 数 1', '最大 Depth 0',
       '同期ビット 1 / 256 bit', 'MA 統合', 'GlobalWeight', 'NestingDepth', 'FreezeToWorld',
       'SolveInLocalSpace', '軸ロック', 'ソースを追加', 'Constraint を追加', '同期トグル',
       'PropWorldDrop', 'OSC ライブテストへ送る', '.unitypackage 保存', 'ZIP 保存',

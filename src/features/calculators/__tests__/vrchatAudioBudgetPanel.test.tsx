@@ -31,9 +31,23 @@ describe('VrchatAudioBudgetPanel', () => {
     expect(html).toContain('stroke="var(--color-warning)"')
     expect(html).toMatch(/<svg[^>]*role="img"[^>]*>[\s\S]*?<\/svg>/)
     const polyline = html.match(/<polyline points="([^"]+)"/)
-    expect(polyline?.[1].split(' ')).toHaveLength(23)
-    expect(html).toContain('0m から 40m を 23 点で表示')
+    expect(polyline?.[1].split(' ')).toHaveLength(42)
+    expect(html).toContain('0m から 40m を 42 点で表示')
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  })
+
+  it('keeps the long Near and Far SVG labels on separate rows at any chart width', () => {
+    const base = VRCHAT_AUDIO_PRESETS[0]
+    const html = renderToStaticMarkup(createElement(VrchatAudioBudgetPanel, {
+      initialInput: {
+        ...base,
+        voice: { ...base.voice, nearMeters: 99.5, farMeters: 199.5 },
+      },
+    }))
+
+    const nearLabel = html.match(/<text\b[^>]*\by="(\d+)"[^>]*>Near 99\.5 m<\/text>/)
+    const farLabel = html.match(/<text\b[^>]*\by="(\d+)"[^>]*>Far 199\.5 m<\/text>/)
+    expect(Number(farLabel?.[1]) - Number(nearLabel?.[1])).toBeGreaterThanOrEqual(14)
   })
 
   it('switches preset content and reflects optimization checkbox values in the numbers', () => {

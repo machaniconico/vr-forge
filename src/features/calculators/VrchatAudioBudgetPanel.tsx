@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { copyCode, digits, fail, toast } from '@/components/ui/common'
@@ -8,8 +8,8 @@ import {
   VRCHAT_AUDIO_BUDGETS, VRCHAT_AUDIO_COMPRESSIONS, VRCHAT_AUDIO_LIMITS,
   VRCHAT_AUDIO_LOAD_TYPES, VRCHAT_AUDIO_PRESETS, VRCHAT_AUDIO_SAMPLE_RATES,
   VRCHAT_AUDIO_STATUS_LABELS, VRCHAT_AUDIO_TARGET_LABELS, VRCHAT_AUDIO_TARGETS,
-  evaluateVrchatAudioBudget, formatAudioReduction, generateVrchatAudioBundle, normalizeVrchatAudioInput,
-  type AudioCompression, type AudioLoadType, type AudioSampleRate, type AudioTarget,
+  buildAttenuationCurve, evaluateVrchatAudioBudget, formatAudioReduction, generateVrchatAudioBundle, normalizeVrchatAudioInput,
+  type AudioCompression, type AudioLoadType, type AudioSampleRate, type AudioTarget, type AudioThreshold,
   type VrchatAudioBudgetInput, type VrchatAudioBudgetReport, type VrchatAudioOptimizeConfig,
   type VrchatAudioSourcesConfig, type VrchatVoiceConfig,
 } from '@/core/vrchatAudioBudget'
@@ -45,26 +45,40 @@ const loadTypeLabels: Readonly<Record<AudioLoadType, string>> = {
 }
 
 function AttenuationChart({ report }: { report: VrchatAudioBudgetReport }) {
-  const curve = report.attenuationCurve
+  const chartRef = useRef<HTMLElement>(null)
+  const [chartWidth, setChartWidth] = useState(464)
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) =>
+      setChartWidth(Math.max(180, Math.floor(entry.contentRect.width))))
+    observer.observe(chart)
+    return () => observer.disconnect()
+  }, [])
+
   const voice = report.input.voice
-  const last = curve[curve.length - 1]
-  const maxDistance = last ? last.distanceM : Math.max(40, Math.ceil(voice.farMeters))
-  const left = 42
-  const right = 406
-  const top = 16
-  const bottom = 150
+  const curve = buildAttenuationCurve(voice.nearMeters, voice.farMeters, 40)
+  const maxDistance = curve[curve.length - 1].distanceM
+  const left = 66
+  const right = chartWidth - 28
+  const top = 42
+  const bottom = 158
   const x = (distanceM: number) => left + (distanceM / maxDistance) * (right - left)
   const y = (gain: number) => bottom - gain * (bottom - top)
   const points = curve.map(point => x(point.distanceM) + ',' + y(point.gainLinear)).join(' ')
-  const nearX = x(Math.min(voice.nearMeters, maxDistance))
-  const farX = x(Math.min(voice.farMeters, maxDistance))
+  const nearX = x(voice.nearMeters)
+  const farX = x(voice.farMeters)
   const areaPoints = left + ',' + bottom + ' ' + points + ' ' + right + ',' + bottom
-  return <figure className="stack">
-    <figcaption className="text-sm text-muted-foreground">
-      距離減衰カーブ（Near {displayNumber(voice.nearMeters)} m / Far {displayNumber(voice.farMeters)} m）
-    </figcaption>
-    <svg viewBox="0 0 420 190" role="img" className="w-full num text-sm"
+  return <figure ref={chartRef} className="grid gap-2">
+    <figcaption><h3>距離減衰カーブ</h3></figcaption>
+    <svg viewBox={`0 0 ${chartWidth} 184`} role="img" className="num block h-[184px] w-full" fontSize={11}
       aria-label={`距離減衰カーブ。Near ${displayNumber(voice.nearMeters)} m までは 0 dB、Far ${displayNumber(voice.farMeters)} m で無音。0m から ${displayNumber(maxDistance)}m を ${curve.length} 点で表示`}>
+      <text x={left} y={16} fill="var(--color-warning)">Near {displayNumber(voice.nearMeters)} m</text>
+      <text x={right} y={32} textAnchor="end" fill="var(--color-muted-foreground)">
+        Far {displayNumber(voice.farMeters)} m
+      </text>
+      <text transform={`translate(14 ${(top + bottom) / 2}) rotate(-90)`}
+        textAnchor="middle" fill="var(--color-muted-foreground)">Gain (0〜1)</text>
       {[0, 0.25, 0.5, 0.75, 1].map(value => <g key={value}>
         <line x1={left} x2={right} y1={y(value)} y2={y(value)}
           stroke="var(--color-border)" vectorEffect="non-scaling-stroke" />
@@ -78,21 +92,47 @@ function AttenuationChart({ report }: { report: VrchatAudioBudgetReport }) {
         stroke="var(--color-border-strong)" vectorEffect="non-scaling-stroke" />
       {[0, maxDistance / 2, maxDistance].map(value => <text key={value}
         x={x(value)} y={bottom + 18} textAnchor="middle" fill="var(--color-muted-foreground)">
-        {displayNumber(value)}m
+        {displayNumber(value)} m
       </text>)}
       <polygon points={areaPoints} fill="var(--color-accent)" fillOpacity="0.12" />
       <polyline points={points} fill="none" stroke="var(--color-accent)" strokeWidth="2"
         vectorEffect="non-scaling-stroke" />
       <line x1={nearX} x2={nearX} y1={top} y2={bottom}
         stroke="var(--color-warning)" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
-      <text x={nearX + 4} y={top + 12} fill="var(--color-warning)">Near {displayNumber(voice.nearMeters)}m</text>
       <line x1={farX} x2={farX} y1={top} y2={bottom}
-        stroke="var(--color-border-strong)" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
-      <text x={Math.min(farX + 4, right - 52)} y={top + 28} fill="var(--color-muted-foreground)">
-        Far {displayNumber(voice.farMeters)}m
-      </text>
+        stroke="var(--color-muted-foreground)" strokeDasharray="1 3" vectorEffect="non-scaling-stroke" />
     </svg>
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li className="flex items-center gap-1.5"><span aria-hidden className="w-4 border-t-2 border-accent" />減衰カーブ</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden className="w-4 border-t border-dashed border-warning" />Near</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden className="w-4 border-t border-dotted border-muted-foreground" />Far</li>
+    </ul>
   </figure>
+}
+
+function AudioBudgetMeter({ platform, label, value, budget, unit }: {
+  platform: string
+  label: string
+  value: number
+  budget: AudioThreshold
+  unit: string
+}) {
+  const usage = 100 * value / budget.limit
+  const percent = usage.toFixed(1) + '%'
+  const fill = value > budget.limit ? 'bg-destructive' : value > budget.warn ? 'bg-warning' : 'bg-success'
+  const amount = `${value.toFixed(2)} / ${budget.limit.toFixed(2)} ${unit}`
+  return <div className="grid gap-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-muted-foreground">
+      <span>{label}</span>
+      <span className="num tabular-nums">{percent}</span>
+    </div>
+    <div className="num text-sm tabular-nums">{amount}</div>
+    <div role="meter" aria-label={platform + ' ' + label} aria-valuemin={0} aria-valuemax={budget.limit}
+      aria-valuenow={Math.min(value, budget.limit)} aria-valuetext={`${amount} (${percent})`}
+      className="h-1.5 min-h-[6px] overflow-hidden rounded bg-surface-3">
+      <div className={`h-full ${fill}`} style={{ width: Math.min(100, usage) + '%' }} />
+    </div>
+  </div>
 }
 
 export function VrchatAudioExport({ input, report, initialPreview = 0 }: {
@@ -197,13 +237,11 @@ export function VrchatAudioBudgetPanel({
   const statusCards = [
     {
       key: 'pc', name: 'PC', status: after.pcStatus,
-      ram: after.totalRamMb, ramLimit: pcBudget.ramMb.limit,
-      cpu: after.pcCpuMs, cpuLimit: pcBudget.cpuMs.limit,
+      ram: after.totalRamMb, cpu: after.pcCpuMs, budget: pcBudget,
     },
     {
       key: 'quest', name: 'Quest', status: after.questStatus,
-      ram: after.totalRamMb, ramLimit: questBudget.ramMb.limit,
-      cpu: after.questCpuMs, cpuLimit: questBudget.cpuMs.limit,
+      ram: after.totalRamMb, cpu: after.questCpuMs, budget: questBudget,
     },
   ]
 
@@ -232,7 +270,7 @@ export function VrchatAudioBudgetPanel({
       <div className="stack">
         <h2>VRChat オーディオ・ボイス設計</h2>
         <label className="field">プリセット
-          <select value={preset} onChange={e => {
+          <select value={preset} title={VRCHAT_AUDIO_PRESETS.find(p => p.id === preset)?.name ?? 'カスタム'} onChange={e => {
             const selected = VRCHAT_AUDIO_PRESETS.find(p => p.id === e.target.value)
             if (selected) {
               setInput(normalizeVrchatAudioInput(selected))
@@ -240,7 +278,7 @@ export function VrchatAudioBudgetPanel({
             }
           }}>
             <option value="" disabled>カスタム</option>
-            {VRCHAT_AUDIO_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {VRCHAT_AUDIO_PRESETS.map(p => <option key={p.id} value={p.id} title={p.name}>{p.name}</option>)}
           </select>
         </label>
         <label className="field">ワールド名
@@ -255,10 +293,10 @@ export function VrchatAudioBudgetPanel({
 
         <h3 className="border-t pt-3">ボイス減衰</h3>
         <div className="grid grid-cols-2 items-end gap-2">
-          {voiceField('gainDb', 'Voice Gain dB', 1)}
-          {voiceField('nearMeters', 'Near 距離 m', 0.5)}
-          {voiceField('farMeters', 'Far 距離 m', 0.5)}
-          {voiceField('volumetricRadius', 'Volumetric Radius m', 0.5)}
+          {voiceField('gainDb', 'Voice Gain (dB)', 1)}
+          {voiceField('nearMeters', 'Near 距離 (m)', 0.5)}
+          {voiceField('farMeters', 'Far 距離 (m)', 0.5)}
+          {voiceField('volumetricRadius', 'Volumetric Radius (m)', 0.5)}
           {voiceField('playerCount', 'インスタンス人数', 1)}
           {voiceField('activeSpeakers', '同時話者数', 1, voice.playerCount)}
         </div>
@@ -269,7 +307,7 @@ export function VrchatAudioBudgetPanel({
         <div className="grid grid-cols-2 items-end gap-2">
           {sourceField('spatialSourceCount', '空間音源数', 1)}
           {sourceField('avatarAudioSources', 'アバター音源数', 1)}
-          {sourceField('bgmClipMinutes', 'BGM クリップ長 分', 0.5)}
+          {sourceField('bgmClipMinutes', 'BGM クリップ長 (分)', 0.5)}
           {sourceField('sfxClipCount', 'SFX クリップ数', 1)}
           {sourceField('vorbisQuality', 'Vorbis 品質', 5, sources.compression !== 'Vorbis')}
         </div>
@@ -324,8 +362,7 @@ export function VrchatAudioBudgetPanel({
             <StatusIndicator tone={tones[report.status]}>{VRCHAT_AUDIO_STATUS_LABELS[report.status]}</StatusIndicator>
           </div>
           <p className="text-sm text-muted-foreground">
-            {VRCHAT_AUDIO_TARGET_LABELS[normalized.target]} /
-            {sources.compression} / {sources.loadType} / {sources.sampleRateHz} Hz /
+            {VRCHAT_AUDIO_TARGET_LABELS[normalized.target]} / {sources.compression} / {sources.loadType} / {sources.sampleRateHz} Hz{' / '}
             {normalized.target === 'both'
               ? `同時ボイス PC ${after.pcConcurrentVoices} 本 / Quest ${after.questConcurrentVoices} 本（話者 ${voice.activeSpeakers}）`
               : `同時ボイス ${after.concurrentVoices} 本（話者 ${voice.activeSpeakers} + 空間音源 ${after.settings.spatialSourceCount}）`}
@@ -334,14 +371,13 @@ export function VrchatAudioBudgetPanel({
 
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
           {statusCards.map(card => <div key={card.key} className="rounded border bg-surface-0 p-3">
-            <dt className="spread gap-2 text-sm text-muted-foreground">
+            <dt className="spread flex-wrap text-sm text-muted-foreground">
               <span>{card.name} ステータス</span>
               <span className={`shrink-0 ${statusColors[card.status]}`}>{VRCHAT_AUDIO_STATUS_LABELS[card.status]}</span>
             </dt>
-            <dd className="num tabular-nums">
-              音声 RAM {displayNumber(card.ram)} / {displayNumber(card.ramLimit)} MB
-              <br />
-              CPU {displayNumber(card.cpu)} / {displayNumber(card.cpuLimit)} ms
+            <dd className="mt-2 grid gap-2">
+              <AudioBudgetMeter platform={card.name} label="音声 RAM" value={card.ram} budget={card.budget.ramMb} unit="MB" />
+              <AudioBudgetMeter platform={card.name} label="CPU" value={card.cpu} budget={card.budget.cpuMs} unit="ms" />
             </dd>
           </div>)}
         </dl>
@@ -360,7 +396,6 @@ export function VrchatAudioBudgetPanel({
           </div>)}
         </dl>
 
-        <h3>距離減衰カーブ</h3>
         <AttenuationChart report={report} />
 
         <h3>Before / After 比較</h3>

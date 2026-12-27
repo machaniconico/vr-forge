@@ -3,7 +3,7 @@ import { quoteCSharp } from '../csharp'
 import { safeName } from '../safeName'
 import {
   VRCHAT_AUDIO_BUDGETS, VRCHAT_AUDIO_PRESETS, VRCHAT_AUDIO_STATUS_LABELS,
-  buildVrchatAudioMarkdown, evaluateVrchatAudioBudget, generateVrchatAudioAuditScript,
+  buildAttenuationCurve, buildVrchatAudioMarkdown, evaluateVrchatAudioBudget, generateVrchatAudioAuditScript,
   generateVrchatAudioBundle, generateVrchatPlayerVoiceScript, normalizeVrchatAudioInput,
   type VrchatAudioBudgetInput,
 } from '../vrchatAudioBudget'
@@ -210,6 +210,23 @@ describe('VRChat audio and voice budget', () => {
       voice: { ...makeInput().voice, nearMeters: 0, farMeters: 70 },
     }))
     expect(longFar.attenuationCurve[longFar.attenuationCurve.length - 1].distanceM).toBe(70)
+  })
+
+  it.each([
+    [0, 5],
+    [-5, 5],
+    [NaN, 21],
+    [Infinity, 21],
+    [2.6, 7],
+    [201, 201],
+  ])('builds a finite attenuation curve with %s segments', (segments, pointCount) => {
+    const curve = buildAttenuationCurve(2, 10, segments)
+
+    expect(curve).toHaveLength(pointCount)
+    expect(curve.every(point => [point.distanceM, point.gainLinear, point.gainDb].every(Number.isFinite))).toBe(true)
+    expect(curve.find(point => point.distanceM === 2)?.gainLinear).toBe(1)
+    expect(curve.find(point => point.distanceM === 10)?.gainLinear).toBe(0)
+    expect(curve[curve.length - 1].distanceM).toBe(40)
   })
 
   it('normalizes malformed, nullish, nonfinite, non-string and inverted values without throwing', () => {

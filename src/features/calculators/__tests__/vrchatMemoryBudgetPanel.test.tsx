@@ -32,7 +32,7 @@ describe('VrchatMemoryBudgetPanel', () => {
 
     const avatar = renderToStaticMarkup(createElement(VrchatMemoryBudgetPanel, { initialPresetId: 'quest-lite-avatar' }))
     expect(avatar).toMatch(/ライトマップ枚数<input[^>]*disabled/)
-    expect(avatar).toMatch(/ライトマップ VRAM<\/th>(?:<td[^>]*>0<\/td>){3}/)
+    expect(avatar).toMatch(/ライトマップ VRAM<\/th>(?:<td[^>]*>0\.00<\/td>){3}/)
   })
 
   it('renders a signed reduction for downsizing and an increase for ASTC 8×8 to 6×6', () => {
@@ -43,11 +43,11 @@ describe('VrchatMemoryBudgetPanel', () => {
       optimize: { ...base.optimize, downscale4kTo2k: true },
     } as const
     const downsized = renderToStaticMarkup(createElement(VrchatMemoryBudgetPanel, { initialInput }))
-    expect(downsized).toMatch(/テクスチャ VRAM<\/th><td[^>]*>16<\/td><td[^>]*>4<\/td><td[^>]*>-12<\/td>/)
+    expect(downsized).toMatch(/テクスチャ VRAM<\/th><td[^>]*>16\.00<\/td><td[^>]*>4\.00<\/td><td[^>]*>-12\.00<\/td>/)
     const increased = renderToStaticMarkup(createElement(VrchatMemoryBudgetPanel, {
       initialInput: { ...initialInput, optimize: { ...initialInput.optimize, downscale4kTo2k: false } },
     }))
-    expect(increased).toMatch(/テクスチャ VRAM<\/th><td[^>]*>4<\/td><td[^>]*>7\.12<\/td><td[^>]*>\+3\.12<\/td>/)
+    expect(increased).toMatch(/テクスチャ VRAM<\/th><td[^>]*>4\.00<\/td><td[^>]*>7\.12<\/td><td[^>]*>\+3\.12<\/td>/)
   })
 
   it.each([

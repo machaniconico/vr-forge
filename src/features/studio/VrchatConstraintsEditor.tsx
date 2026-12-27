@@ -5,7 +5,7 @@ import { unityEntry } from '@/core/unityDirectDeploy'
 import { unityPackageStem } from '@/core/unityPackage'
 import {
   buildConstraintOscPad, CONSTRAINT_DESIGN_PRESETS, evaluateConstraintDesign,
-  generateConstraintBundle, VRC_CONSTRAINT_COMPONENTS, VRC_CONSTRAINT_TYPES,
+  generateConstraintBundle, VRC_CONSTRAINT_TYPES,
   type ConstraintDesignSpec, type ConstraintEntry, type ConstraintSourceItem, type VrcRank,
 } from '@/core/vrchatConstraints'
 import { exportBinaryZip } from '@/lib/tauriBridge'
@@ -33,6 +33,13 @@ export function VrchatConstraintsEditor({ input, change, tools }: ConstraintEdit
   const { constraints } = input
   const f = fields(input, change)
   const report = evaluateConstraintDesign(input)
+  const syncUsage = 100 * report.syncedBits / report.limitBits
+  const stats = [
+    { label: 'PC ランク', value: report.pcRank, tone: rankClass[report.pcRank] },
+    { label: 'Quest ランク', value: report.questRank, tone: rankClass[report.questRank] },
+    { label: 'Constraint 数', value: report.constraintCount },
+    { label: '最大 Depth', value: report.maxDepth },
+  ]
   const errors = report.errors
   const files = errors.length ? [] : generateConstraintBundle(input)
   const entries = () => textEntries(files)
@@ -75,10 +82,9 @@ export function VrchatConstraintsEditor({ input, change, tools }: ConstraintEdit
       return <fieldset className={section} key={typeof constraint.id === 'string' ? constraint.id : i}>
         <legend>Constraint {i + 1}</legend>
         {row.text('name', '表示名')}
-        {row.select('type', '種別', VRC_CONSTRAINT_TYPES,
-          VRC_CONSTRAINT_TYPES.map(type => `${type} (${VRC_CONSTRAINT_COMPONENTS[type]})`))}
+        {row.select('type', '種別', VRC_CONSTRAINT_TYPES)}
         {row.text('targetPath', '対象パス')}
-        <div className="row flex-wrap">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {row.check('isActive', '有効')}
           {row.check('freezeToWorld', 'FreezeToWorld')}
           {row.check('solveInLocalSpace', 'SolveInLocalSpace')}
@@ -89,7 +95,7 @@ export function VrchatConstraintsEditor({ input, change, tools }: ConstraintEdit
         </div>
         <fieldset className="grid min-w-0 gap-1">
           <legend>軸ロック</legend>
-          <div className="row flex-wrap">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {(['x', 'y', 'z'] as const).map(axis =>
               <label key={axis}>
                 <input type="checkbox" checked={constraint.lockAxes[axis]}
@@ -125,7 +131,10 @@ export function VrchatConstraintsEditor({ input, change, tools }: ConstraintEdit
             weight: 1,
           } satisfies ConstraintSourceItem],
         })}><Plus />ソースを追加</button>
-        <div className="row flex-wrap">{row.check('syncedToggle', '同期トグル（Bool 1 bit）')}{row.check('defaultOn', '初期 ON')}</div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {row.check('syncedToggle', '同期トグル（Bool 1 bit）')}
+          {row.check('defaultOn', '初期 ON')}
+        </div>
         {constraint.syncedToggle && row.text('paramName', 'パラメータ名')}
         {remove('Constraint ' + (i + 1), () => change({
           ...input,
@@ -135,30 +144,46 @@ export function VrchatConstraintsEditor({ input, change, tools }: ConstraintEdit
     })}
     <button onClick={addConstraint}><Plus />Constraint を追加</button>
   </div>}>
-    <div role="status" className="min-w-0 space-y-2 rounded border bg-surface-0 p-3 text-sm">
-      <div className="spread flex-wrap">
-        <h3>VRC Constraint 設計</h3>
-        <span className="rounded border px-2">{input.useModularAvatar ? 'MA 統合' : 'SDK3 直接'}</span>
-        <StatusIndicator tone={errors.length ? 'error' : report.status === 'ok' ? 'ok' : 'warn'}>
-          {report.status === 'over' ? '上限超過' : errors.length ? '設定エラー' : report.status === 'warn' ? '要確認' : '上限内'}
-        </StatusIndicator>
-      </div>
-      <div className="spread flex-wrap tabular-nums">
-        <strong className={rankClass[report.pcRank]}>PC {report.pcRank}</strong>
-        <strong className={rankClass[report.questRank]}>Quest {report.questRank}</strong>
-        <span>Constraint 数 {report.constraintCount} · 最大 Depth {report.maxDepth}</span>
-      </div>
-      <div className="space-y-1">
-        <strong id={meterLabelId} className="block tabular-nums">同期ビット {report.syncedBits} / {report.limitBits} bit</strong>
-        <div className="h-2 overflow-hidden rounded bg-surface-2" role="meter" aria-labelledby={meterLabelId}
-          aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}>
-          <div className={`h-full ${report.status === 'over' ? 'bg-destructive' : report.syncedBits >= 224 ? 'bg-warning' : 'bg-success'}`}
-            style={{ width: Math.min(100, 100 * report.syncedBits / report.limitBits) + '%' }} />
+    <div className="@container min-w-0 rounded border bg-surface-0 p-3 text-sm">
+      <div role="status" className="space-y-2">
+        <div className="spread flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3>VRC Constraint 設計</h3>
+            <span className="whitespace-nowrap rounded border bg-surface-2 px-2 text-xs">
+              {input.useModularAvatar ? 'MA 統合' : 'SDK3 直接'}
+            </span>
+          </div>
+          <StatusIndicator tone={errors.length ? 'error' : report.status === 'ok' ? 'ok' : 'warn'}>
+            {report.status === 'over' ? '上限超過' : errors.length ? '設定エラー' : report.status === 'warn' ? '要確認' : '上限内'}
+          </StatusIndicator>
         </div>
+        <div className="grid grid-cols-2 gap-2 text-xs tabular-nums @min-[34rem]:grid-cols-4">
+          {stats.map(({ label, value, tone }) => <span key={label} className="rounded border bg-surface-2 px-2 py-1 text-muted-foreground">
+            {tone ? <>{label}{' '}<strong className={tone}>{value}</strong></>
+              : <strong className="text-foreground">{label} {value}</strong>}
+          </span>)}
+        </div>
+        <div className="space-y-1">
+          <div className="spread flex-wrap tabular-nums">
+            <strong id={meterLabelId}>同期ビット {report.syncedBits} / {report.limitBits} bit</strong>
+            <span className="text-muted-foreground">{syncUsage.toFixed(1)}%</span>
+          </div>
+          <div className="h-2 min-h-[8px] overflow-hidden rounded bg-surface-3" role="meter" aria-labelledby={meterLabelId}
+            aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}
+            aria-valuetext={`${report.syncedBits} / ${report.limitBits} bit (${syncUsage.toFixed(1)}%)`}>
+            <div className={`h-full ${report.status === 'over' ? 'bg-destructive' : report.syncedBits >= 224 ? 'bg-warning' : 'bg-success'}`}
+              style={{ width: Math.min(100, syncUsage) + '%' }} />
+          </div>
+        </div>
+        {errors.map(msg => <p className="text-destructive break-all" key={msg}>エラー　{msg}</p>)}
+        {report.warnings.map(msg => <p className="text-warning" key={msg}>注意　{msg}</p>)}
       </div>
-      {errors.map(msg => <p className="text-destructive break-all" key={msg}>エラー　{msg}</p>)}
-      {report.warnings.map(msg => <p className="text-warning" key={msg}>注意　{msg}</p>)}
-      {report.notes.map(msg => <p className="text-muted-foreground" key={msg}>{msg}</p>)}
+      <details className="mt-2 border-t border-border">
+        <summary className="cursor-pointer text-muted-foreground">ランク上限・仕様を確認</summary>
+        <ul className="space-y-1 pb-1 text-muted-foreground">
+          {report.notes.map(msg => <li key={msg}>{msg}</li>)}
+        </ul>
+      </details>
     </div>
     <Files files={files} actions={[
       {
