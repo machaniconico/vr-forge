@@ -4,6 +4,8 @@ import { CONTACT_DESIGN_PRESETS, buildContactOscPad, type ContactDesignSpec } fr
 import { VrchatContactsEditor } from './VrchatContactsEditor'
 import { FX_EXPRESSION_PRESETS, buildFxExpressionOscPad, type FxExpressionDesignSpec } from '@/core/vrchatFxExpressions'
 import { VrchatFxExpressionsEditor } from './VrchatFxExpressionsEditor'
+import { CONSTRAINT_DESIGN_PRESETS, buildConstraintOscPad, type ConstraintDesignSpec } from '@/core/vrchatConstraints'
+import { VrchatConstraintsEditor } from './VrchatConstraintsEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -255,7 +257,7 @@ function UnityTarget({ children }: { children: ReactNode }) {
   </div>
 }
 
-type Action = { buildDeploy?: BuildFiles; label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
+type Action = { buildDeploy?: BuildFiles; disabled?: boolean; label: string; icon?: ReactNode; primary?: boolean; message: string; run: () => Promise<string | null | void> }
 function Actions({ actions, disabled, children }: { actions: Action[]; disabled?: boolean; children?: ReactNode }) {
   const review = useContext(DeployContext)
   const [busy, setBusy] = useState('')
@@ -276,11 +278,11 @@ function Actions({ actions, disabled, children }: { actions: Action[]; disabled?
       const build = action.buildDeploy
       return <Fragment key={action.label}>
         <button className={action.primary ? 'primary' : undefined}
-          disabled={!!busy || disabled} onClick={() => void perform(action)}>
+          disabled={!!busy || disabled || action.disabled} onClick={() => void perform(action)}>
           {action.icon ?? (action.label === 'コピー' ? <Copy /> : <Download />)}
           {busy === action.label ? '処理中' : action.label}
         </button>
-        {review && build && <button disabled={!!busy || disabled} onClick={() => review(build)}>
+        {review && build && <button disabled={!!busy || disabled || action.disabled} onClick={() => review(build)}>
           <FolderOpen />Unity へ直接配置
         </button>}
       </Fragment>
@@ -1103,17 +1105,26 @@ const fxExpressionTools = {
 }
 export type FxExpressionEditorProps = Editor<FxExpressionDesignSpec> & { tools: typeof fxExpressionTools }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン']
+const constraintTools = {
+  Split, Files, fields, preset, nextName, packageAction, textEntries,
+  openOsc: (constraintDesignDraft: ConstraintDesignSpec, oscGimmickPad: ReturnType<typeof buildConstraintOscPad>) =>
+    app().openVrchatAssetOsc(oscGimmickPad, { mode: 11, draft: constraintDesignDraft }),
+}
+export type ConstraintEditorProps = Editor<ConstraintDesignSpec> & { tools: typeof constraintTools }
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const contactDraft = useAppStore(s => s.studio.contactDesignDraft)
   const fxDraft = useAppStore(s => s.studio.fxExpressionDraft)
+  const constraintDraft = useAppStore(s => s.studio.constraintDesignDraft)
   const restoredMode = useAppStore(s => s.studio.vrchatAssetMode)
-  const [mode, select] = useState(restoredMode ?? (fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
+  const [mode, select] = useState(restoredMode ?? (constraintDraft ? 11 : fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const setContact = (contactDesignDraft: ContactDesignSpec) => app().setStudio({ contactDesignDraft })
   const setFxExpression = (fxExpressionDraft: FxExpressionDesignSpec) => app().setStudio({ fxExpressionDraft })
+  const setConstraintDesign = (constraintDesignDraft: ConstraintDesignSpec) => app().setStudio({ constraintDesignDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [udon, setUdon] = useState(UDON_PRESETS[0])
@@ -1138,5 +1149,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 8 && <VrchatOutfitSwapEditor input={outfit} change={setOutfit} tools={outfitTools} />}
     {mode === 9 && <VrchatContactsEditor input={contactDraft ?? CONTACT_DESIGN_PRESETS[0]} change={setContact} tools={contactTools} />}
     {mode === 10 && <VrchatFxExpressionsEditor input={fxDraft ?? FX_EXPRESSION_PRESETS[0]} change={setFxExpression} tools={fxExpressionTools} />}
+    {mode === 11 && <VrchatConstraintsEditor input={constraintDraft ?? CONSTRAINT_DESIGN_PRESETS[0]} change={setConstraintDesign} tools={constraintTools} />}
   </UnityTarget>
 }
