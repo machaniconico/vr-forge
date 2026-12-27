@@ -58,7 +58,7 @@ describe('command palette index', () => {
 
   it('covers every destination', () => {
     expect(count(COMMAND_GROUPS.workspace)).toBe(7)
-    expect(count(COMMAND_GROUPS.calculator)).toBe(20)
+    expect(count(COMMAND_GROUPS.calculator)).toBe(21)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
     expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
@@ -325,6 +325,22 @@ describe('deep link rendering', () => {
     expect(html).toContain('Quest Good')
     expect(html).toContain('PC Excellent')
   })
+
+  it.each(['vrchat-memory-budget', 'メモリ・DL容量', 'AssetBundle BlendShape'])(
+    'opens the VRChat memory budget calculator via %s',
+    query => {
+      const command = filterCommands(buildCommands({ native: false, oscListening: false }), query)[0]
+      expect(command).toMatchObject({
+        id: 'calculator:vrchat-memory-budget', group: COMMAND_GROUPS.calculator,
+        run: { type: 'link', link: { targetTab: 'calculators', presetParams: { panel: 'vrchat-memory-budget' } } },
+      })
+      if (command.run.type !== 'link') throw new Error('リンクが必要です')
+      const html = render(command.run.link, CalculatorsView)
+      expect(html).toMatch(/aria-selected="true"[^>]*>メモリ・DL容量</)
+      expect(html).toContain('PC のメモリ・DL容量比較')
+      expect(html).toContain('Quest のメモリ・DL容量比較')
+    },
+  )
 
   it('guides an unconfigured custom headset to the optics panel', () => {
     useAppStore.setState({ selectedHeadsetId: 'custom', customHeadset: null })

@@ -5,6 +5,7 @@ import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
 import { UdonSyncBudgetPanel } from './UdonSyncBudgetPanel'
 import { AudioLinkPostProcessPanel } from './AudioLinkPostProcessPanel'
 import { VrchatAudioBudgetPanel } from './VrchatAudioBudgetPanel'
+import { VrchatMemoryBudgetPanel } from './VrchatMemoryBudgetPanel'
 import { VrchatUploadPreflightPanel } from './VrchatUploadPreflightPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
@@ -321,6 +322,7 @@ export default function CalculatorsView() {
         ids[index] === 'udon-sync-budget' ? <UdonSyncBudgetPanel /> :
         ids[index] === 'audiolink-postprocess-budget' ? <AudioLinkPostProcessPanel /> :
         ids[index] === 'vrchat-audio-budget' ? <VrchatAudioBudgetPanel /> :
+        ids[index] === 'vrchat-memory-budget' ? <VrchatMemoryBudgetPanel /> :
         ids[index] === 'vrchat-upload-preflight' ? <VrchatUploadPreflightPanel /> :
         ids[index] === 'physbone-budget' ? <PhysBoneBudgetPanel /> :
         ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :

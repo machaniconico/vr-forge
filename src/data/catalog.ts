@@ -34,6 +34,7 @@ export const CALCULATOR_PANELS = [
   { id: 'udon-sync-budget', name: 'Udon 同期帯域', keywords: 'VRChat World UdonSharp UdonSynced Networking Manual Continuous 同期帯域 11KB/s 人数 スケーリング' },
   { id: 'audiolink-postprocess-budget', name: 'AudioLink・PP 負荷', keywords: 'VRChat World AudioLink PostProcess Bloom AO DoF Quest フォールバック GPU VRAM' },
   { id: 'vrchat-audio-budget', name: 'オーディオ・ボイス', keywords: 'VRChat World Avatar Audio Voice ONSP SpatialAudio Vorbis Streaming Quest RAM CPU 距離減衰' },
+  { id: 'vrchat-memory-budget', name: 'メモリ・DL容量', commandLabel: 'メモリ・DL容量予算', keywords: 'VRChat World Avatar VRAM AssetBundle テクスチャ BlendShape ライトマップ ダウンロード Quest PC' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'
