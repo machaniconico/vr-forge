@@ -84,6 +84,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 - **Phase 43 | Tool Studio → VRChat・Unity 素材 → 衣装・マテリアル切替**　衣装やマテリアル、小物の切替を設定し、Modular Avatar または VRChat SDK3 向けに書き出せます。
 - **Phase 44 | Tool Studio → OSC テスター**　VRChat アバター JSON からパラメータを読み込んでライブ操作し、値の組み合わせをスナップショットとして保存・適用できます。
+- **Phase 51 | Tool Studio → 表情・ハンドサイン**　`GestureLeft` / `GestureRight` は VRChat 仕様で読み取り専用です。OSC テストにはネットワーク非同期のローカル Int パラメータ `VRForge_FxTest`（0 bit）を使います。`0` でジェスチャー追従に戻り、`1` から順に各表情スロットを表示します。
 - **Phase 45 | 3D Lab → GLB / VRM 監査**　最適化前後のモデルを比較し、差分をポートフォリオのベンチマークや Markdown レポートに保存できます。
 - **Phase 46 | 表示と Quest 互換性監査**　Studio の「VRChat・Unity 素材」9 モードを横スクロール式の 1 行にまとめました。PhysBone 予算は KPI バーの色と使用率で確認でき、Quest 互換性監査はより多くの Unity 組み込みシェーダーを識別します。
 - **Phase 47 | Tool Studio → VRChat・Unity 素材 → Contact 設計**　Receiver・Sender・PhysBone Collider を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Unity 用の設定を ZIP または `.unitypackage` で保存できます。

@@ -89,7 +89,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       id: 'studio:vrchat-assets',
       group: COMMAND_GROUPS.action,
       label: 'VRChat・Unity 素材を開く',
-      keywords: 'studio:vrchat-assets テクスチャ アイコン アバター ギミック ワールド プロップ GLB Prefab PBR PhysBone UdonSharp URP contact receiver sender collider',
+      keywords: 'studio:vrchat-assets テクスチャ アイコン アバター ギミック ワールド プロップ GLB Prefab PBR PhysBone UdonSharp URP contact receiver sender collider expression gesture fx handsign blink lipsync',
       run: link('studio', { panel: 'vrchat-assets' }),
     },
     {

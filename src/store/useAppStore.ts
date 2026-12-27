@@ -1,5 +1,6 @@
 import type { AvatarGimmickSpec } from '../core/vrchatAvatarGimmick'
 import type { ContactDesignSpec } from '../core/vrchatContacts'
+import type { FxExpressionDesignSpec } from '../core/vrchatFxExpressions'
 import type { OscGimmickPad } from '../core/vrchatOscPad'
 import type { GestureRule, HandPoseInput } from '../core/handTracking'
 import type { SpatialAudioParams } from '../core/spatialAudio'
@@ -38,7 +39,8 @@ interface WorkspaceData {
 export interface StudioSession {
   avatarGimmickDraft?: AvatarGimmickSpec
   contactDesignDraft?: ContactDesignSpec
-  vrchatAssetMode?: 1 | 9
+  fxExpressionDraft?: FxExpressionDesignSpec
+  vrchatAssetMode?: 1 | 9 | 10
   oscGimmickPad?: OscGimmickPad
   tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   handTracking?: {
@@ -141,7 +143,8 @@ export interface AppState extends WorkspaceData, SessionData {
   setOscListening: (listening: boolean) => void
   setStudio: (changes: Partial<StudioSession>) => void
   openVrchatAssetOsc: (oscGimmickPad: OscGimmickPad, source:
-    { mode: 1; draft: AvatarGimmickSpec } | { mode: 9; draft: ContactDesignSpec }) => void
+    { mode: 1; draft: AvatarGimmickSpec } | { mode: 9; draft: ContactDesignSpec }
+    | { mode: 10; draft: FxExpressionDesignSpec }) => void
   setStudioDraft: (key: string, code: string | null) => void
   setExportIncluded: (id: string, included: boolean) => void
   remember: (changes: RecentViews) => void
@@ -364,7 +367,9 @@ export const useAppStore = create<AppState>((set, get) => {
     setStudio: (changes) => set((state) => ({ studio: { ...state.studio, ...changes } })),
     openVrchatAssetOsc: (oscGimmickPad, source) => get().setStudio({
       oscGimmickPad, vrchatAssetMode: source.mode, tab: 0,
-      ...(source.mode === 1 ? { avatarGimmickDraft: source.draft } : { contactDesignDraft: source.draft }),
+      ...(source.mode === 1 ? { avatarGimmickDraft: source.draft }
+        : source.mode === 9 ? { contactDesignDraft: source.draft }
+        : { fxExpressionDraft: source.draft }),
     }),
     setStudioDraft: (key, code) => set((state) => {
       const drafts = { ...state.studio.drafts }

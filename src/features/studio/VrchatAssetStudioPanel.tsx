@@ -2,6 +2,8 @@ import { OUTFIT_SWAP_PRESETS } from '@/core/vrchatOutfitSwap'
 import { VrchatOutfitSwapEditor } from './VrchatOutfitSwapEditor'
 import { CONTACT_DESIGN_PRESETS, buildContactOscPad, type ContactDesignSpec } from '@/core/vrchatContacts'
 import { VrchatContactsEditor } from './VrchatContactsEditor'
+import { FX_EXPRESSION_PRESETS, buildFxExpressionOscPad, type FxExpressionDesignSpec } from '@/core/vrchatFxExpressions'
+import { VrchatFxExpressionsEditor } from './VrchatFxExpressionsEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -1094,15 +1096,24 @@ const contactTools = {
 }
 export type ContactEditorProps = Editor<ContactDesignSpec> & { tools: typeof contactTools }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計']
+const fxExpressionTools = {
+  Split, Files, fields, preset, nextName, packageAction, textEntries,
+  openOsc: (fxExpressionDraft: FxExpressionDesignSpec, oscGimmickPad: ReturnType<typeof buildFxExpressionOscPad>) =>
+    app().openVrchatAssetOsc(oscGimmickPad, { mode: 10, draft: fxExpressionDraft }),
+}
+export type FxExpressionEditorProps = Editor<FxExpressionDesignSpec> & { tools: typeof fxExpressionTools }
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン']
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const contactDraft = useAppStore(s => s.studio.contactDesignDraft)
+  const fxDraft = useAppStore(s => s.studio.fxExpressionDraft)
   const restoredMode = useAppStore(s => s.studio.vrchatAssetMode)
-  const [mode, select] = useState(restoredMode ?? (contactDraft ? 9 : draft ? 1 : 0))
+  const [mode, select] = useState(restoredMode ?? (fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const setContact = (contactDesignDraft: ContactDesignSpec) => app().setStudio({ contactDesignDraft })
+  const setFxExpression = (fxExpressionDraft: FxExpressionDesignSpec) => app().setStudio({ fxExpressionDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [udon, setUdon] = useState(UDON_PRESETS[0])
@@ -1126,5 +1137,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 7 && <UdonEditor input={udon} change={setUdon} />}
     {mode === 8 && <VrchatOutfitSwapEditor input={outfit} change={setOutfit} tools={outfitTools} />}
     {mode === 9 && <VrchatContactsEditor input={contactDraft ?? CONTACT_DESIGN_PRESETS[0]} change={setContact} tools={contactTools} />}
+    {mode === 10 && <VrchatFxExpressionsEditor input={fxDraft ?? FX_EXPRESSION_PRESETS[0]} change={setFxExpression} tools={fxExpressionTools} />}
   </UnityTarget>
 }
