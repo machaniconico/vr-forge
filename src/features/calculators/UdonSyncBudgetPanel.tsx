@@ -17,11 +17,12 @@ import { exportTextFile, exportUnityPackage } from '@/lib/tauriBridge'
 import { CodeHighlight } from '../studio/CodeHighlight'
 
 const tones = { ok: 'ok', warn: 'warn', over: 'error' } as const
+const statusColors = { ok: 'text-success', warn: 'text-warning', over: 'text-destructive' } as const
 const actions = ['.unitypackage 保存', 'UdonSharp C# 保存', 'Markdown 保存', 'コピー'] as const
 
 const displayNumber = (value: number) => {
   const n = Math.round((Number.isFinite(value) ? value : 0) * 100) / 100
-  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+  return (n || 0).toLocaleString('ja-JP', { maximumFractionDigits: 2 })
 }
 
 function UdonSyncExport({ input, report }: { input: UdonSyncBudgetInput; report: UdonSyncBudgetReport }) {
@@ -239,7 +240,7 @@ export function UdonSyncBudgetPanel() {
           </div>
           <p className="text-sm text-muted-foreground">
             インスタンス {normalized.playerCount} 人 / チャンネル {normalized.channels.length} 件 /
-            Continuous 上限 {VRCHAT_UDON_CONTINUOUS_MAX_BYTES} B / Manual 上限 {VRCHAT_UDON_MANUAL_MAX_BYTES} B
+            Continuous 上限 {displayNumber(VRCHAT_UDON_CONTINUOUS_MAX_BYTES)} B / Manual 上限 {displayNumber(VRCHAT_UDON_MANUAL_MAX_BYTES)} B
           </p>
         </div>
 
@@ -250,7 +251,7 @@ export function UdonSyncBudgetPanel() {
               <span className="shrink-0 tabular-nums">{Math.round(utilization)}%</span>
             </dt>
             <dd className="num tabular-nums">
-              <span className="value">{displayNumber(sendBytes)}</span> / {report.limitBytesPerSec} B/s
+              <span className="value">{displayNumber(sendBytes)}</span> / {displayNumber(report.limitBytesPerSec)} B/s
               {over && <span className="ml-2 text-sm text-destructive">
                 +{displayNumber(sendBytes - report.limitBytesPerSec)} 超過
               </span>}
@@ -286,7 +287,7 @@ export function UdonSyncBudgetPanel() {
               <span>{displayNumber(item.before)} → {displayNumber(item.after)}</span>{' '}
               <span className="text-muted-foreground">{unit}</span>
               <div className={`mt-1 text-sm ${item.amount > 0 ? 'text-success' : 'text-muted-foreground'}`}>
-                -{displayNumber(item.amount)} {unit}（-{displayNumber(item.percent)}%）
+                {displayNumber(-item.amount)} {unit}（{displayNumber(-item.percent)}%）
               </div>
             </dd>
           </div>)}
@@ -306,7 +307,7 @@ export function UdonSyncBudgetPanel() {
                 <th scope="row" className="num tabular-nums">{row.playerCount} 人</th>
                 <td className="num text-right tabular-nums">{displayNumber(row.peakSenderBytesPerSec)}</td>
                 <td className="num text-right tabular-nums">{displayNumber(row.instanceReceiveBytesPerSec)}</td>
-                <td>{UDON_SYNC_STATUS_LABELS[row.status]}</td>
+                <td className={statusColors[row.status]}>{UDON_SYNC_STATUS_LABELS[row.status]}</td>
               </tr>)}
             </tbody>
           </table>

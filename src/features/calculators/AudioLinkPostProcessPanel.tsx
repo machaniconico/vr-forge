@@ -147,9 +147,9 @@ export function AudioLinkPostProcessPanel() {
         <h3 className="border-t pt-3">AudioLink</h3>
         <label className="row"><input type="checkbox" checked={audio.enabled}
           onChange={e => updateAudio({ enabled: e.target.checked })} />AudioLink を有効化</label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 items-end gap-2">
           {numberField('reactiveMaterials', '対応マテリアル数', !audio.enabled)}
-          {numberField('audioReactiveParticles', 'リアクティブパーティクル数', !audio.enabled)}
+          {numberField('audioReactiveParticles', 'パーティクル数', !audio.enabled)}
         </div>
         <label className="field">
           <span className="spread">画面占有率
@@ -255,7 +255,7 @@ export function AudioLinkPostProcessPanel() {
               <span>{displayNumber(item.before)} → {displayNumber(item.after)}</span>{' '}
               <span className="text-muted-foreground">{unit}</span>
               <div className={`mt-1 text-sm ${item.amount > 0 ? 'text-success' : 'text-muted-foreground'}`}>
-                -{displayNumber(item.amount)} {unit}（-{displayNumber(item.percent)}%）
+                {displayNumber(-item.amount)} {unit}（{displayNumber(-item.percent)}%）
               </div>
             </dd>
           </div>)}
@@ -274,10 +274,10 @@ export function AudioLinkPostProcessPanel() {
             <tbody>
               {report.breakdown.map(row => <tr key={row.key}>
                 <th scope="row">{row.label}</th>
-                <td className="num text-right tabular-nums">{displayNumber(row.beforeGpuMs)} ms</td>
-                <td className="num text-right tabular-nums">{displayNumber(row.afterGpuMs)} ms</td>
-                <td className="num text-right tabular-nums">{displayNumber(row.beforeVramMb)} MB</td>
-                <td className="num text-right tabular-nums">{displayNumber(row.afterVramMb)} MB</td>
+                <td className="num text-right tabular-nums">{row.beforeGpuMs.toFixed(2)} ms</td>
+                <td className="num text-right tabular-nums">{row.afterGpuMs.toFixed(2)} ms</td>
+                <td className="num text-right tabular-nums">{row.beforeVramMb.toFixed(1)} MB</td>
+                <td className="num text-right tabular-nums">{row.afterVramMb.toFixed(1)} MB</td>
               </tr>)}
             </tbody>
           </table>

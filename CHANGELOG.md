@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [0.9.0]
+
+- **Phase 51 | VRChat FX 表情・ハンドサイン**　左右のジェスチャーに表情を割り当て、同期ビットを確認できます。OSC で表情を試し、Unity 用素材を ZIP または `.unitypackage` で保存できます。
+- **Phase 52 | Udon 同期帯域**　チャンネルの同期方式や人数ごとの帯域を試算し、ペイロード上限と最適化前後の削減量を確認できます。UdonSharp テンプレートと改善レポートを書き出せます。
+- **Phase 53 | AudioLink・PP 負荷**　PC / Quest 向けに GPU 時間と VRAM を試算し、Quest 向けのフォールバックを適用した場合の負荷を比較できます。Unity Editor 用の監査スクリプトとレポートを書き出せます。
+- **Phase 54 | Helium High 視覚監査の反映**　同期ビットのメーターと入力ラベルを見やすくし、人数別の帯域判定を色分けしました。削減量のゼロ表記と負荷内訳の小数桁を揃えました。
+
 ## [0.8.0]
 
 - **Phase 47 | VRChat Contact 設計**　Receiver・Sender・PhysBone Collider を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Unity 用のセットアップ素材を書き出せます。

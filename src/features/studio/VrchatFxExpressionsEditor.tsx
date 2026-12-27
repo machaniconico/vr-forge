@@ -77,7 +77,7 @@ export function VrchatFxExpressionsEditor({ input, change, tools }: FxExpression
         <legend>スロット {i + 1}</legend>
         {row.text('label', '表示名')}
         <div className="grid grid-cols-2 gap-2">
-          {row.select('hand', '手', ['Left', 'Right'] as const, ['左手（Left）', '右手（Right）'])}
+          {row.select('hand', '手', ['Left', 'Right'] as const, ['左手', '右手'])}
           {row.select('gesture', 'ジェスチャー', gestureIds, gestureLabels)}
         </div>
         <div className="row flex-wrap">
@@ -122,7 +122,7 @@ export function VrchatFxExpressionsEditor({ input, change, tools }: FxExpression
       </div>
       <div className="space-y-1">
         <strong id={meterLabelId} className="block tabular-nums">同期ビット {report.syncedBits} / {report.limitBits} bit</strong>
-        <div className="h-2 overflow-hidden rounded bg-surface-0" role="meter" aria-labelledby={meterLabelId}
+        <div className="h-2 overflow-hidden rounded bg-surface-2" role="meter" aria-labelledby={meterLabelId}
           aria-valuemin={0} aria-valuemax={report.limitBits} aria-valuenow={Math.min(report.syncedBits, report.limitBits)}>
           <div className={`h-full ${report.status === 'over' ? 'bg-destructive' : report.syncedBits >= 224 ? 'bg-warning' : 'bg-success'}`}
             style={{ width: Math.min(100, 100 * report.syncedBits / report.limitBits) + '%' }} />
@@ -132,8 +132,8 @@ export function VrchatFxExpressionsEditor({ input, change, tools }: FxExpression
       {report.warnings.map(msg => <p className="text-warning" key={msg}>注意　{msg}</p>)}
       {report.notes.map(msg => <p className="text-muted-foreground" key={msg}>{msg}</p>)}
       <p className="text-muted-foreground">
-        GestureLeft / GestureRight は VRChat 仕様で読み取り専用です。OSC テストではネットワーク非同期の
-        ローカル Int パラメータ <code>{FX_EXPRESSION_TEST_PARAM}</code>（0 bit）を使います。
+        GestureLeft / GestureRight は VRChat 仕様で読み取り専用です。
+        OSC テストではネットワーク非同期のローカル Int パラメータ <code>{FX_EXPRESSION_TEST_PARAM}</code>（0 bit）を使います。
         0 でジェスチャー追従に戻り、1 から順に表情スロットを表示します。
       </p>
     </div>

@@ -1,4 +1,4 @@
-# VR Forge v0.8.0
+# VR Forge v0.9.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -84,12 +84,20 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 - **Phase 43 | Tool Studio → VRChat・Unity 素材 → 衣装・マテリアル切替**　衣装やマテリアル、小物の切替を設定し、Modular Avatar または VRChat SDK3 向けに書き出せます。
 - **Phase 44 | Tool Studio → OSC テスター**　VRChat アバター JSON からパラメータを読み込んでライブ操作し、値の組み合わせをスナップショットとして保存・適用できます。
-- **Phase 51 | Tool Studio → 表情・ハンドサイン**　`GestureLeft` / `GestureRight` は VRChat 仕様で読み取り専用です。OSC テストにはネットワーク非同期のローカル Int パラメータ `VRForge_FxTest`（0 bit）を使います。`0` でジェスチャー追従に戻り、`1` から順に各表情スロットを表示します。
 - **Phase 45 | 3D Lab → GLB / VRM 監査**　最適化前後のモデルを比較し、差分をポートフォリオのベンチマークや Markdown レポートに保存できます。
 - **Phase 46 | 表示と Quest 互換性監査**　Studio の「VRChat・Unity 素材」9 モードを横スクロール式の 1 行にまとめました。PhysBone 予算は KPI バーの色と使用率で確認でき、Quest 互換性監査はより多くの Unity 組み込みシェーダーを識別します。
+
+## Phase 47〜50 の追加機能
+
 - **Phase 47 | Tool Studio → VRChat・Unity 素材 → Contact 設計**　Receiver・Sender・PhysBone Collider を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Unity 用の設定を ZIP または `.unitypackage` で保存できます。
 - **Phase 48 | Calculators → 描画・Occlusion 予算**　VRChat ワールドの SetPass・Batches・GPU 時間を PC / Quest 向けに試算し、バッチングや Occlusion を適用する前後の削減量を比較できます。
 - **Phase 49 | Calculators → VRChat 公開プリフライト**　アバターとワールドの容量、Quest 互換性、SDK 設定を公開前に確認できます。結果は合格・注意・不合格で絞り込め、Markdown または JSON で保存できます。
+
+## Phase 51〜54 の追加機能
+
+- **Phase 51 | Tool Studio → VRChat・Unity 素材 → 表情・ハンドサイン**　左右のジェスチャーに表情を割り当て、同期ビットを確認できます。`GestureLeft` / `GestureRight` は VRChat 仕様で読み取り専用です。OSC テストにはネットワーク非同期のローカル Int パラメータ `VRForge_FxTest`（0 bit）を使います。`0` でジェスチャー追従に戻り、`1` から順に各表情スロットを表示します。
+- **Phase 52 | Calculators → Udon 同期帯域**　チャンネルの同期方式、型、更新頻度を設定し、人数別の送受信帯域、ペイロード上限、最適化前後の削減量を確認できます。UdonSharp テンプレートと Markdown レポートを保存できます。
+- **Phase 53 | Calculators → AudioLink・PP 負荷**　AudioLink や Bloom などの設定から GPU 時間と VRAM を PC / Quest 向けに試算し、Quest 向けのフォールバックを適用した場合の負荷を比較できます。Unity Editor 用の監査スクリプトと Markdown レポートを保存できます。
 
 ## 主な機能（7 ワークスペース）
 
@@ -116,7 +124,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v0.8.0
+node scripts/check-release-version.mjs v0.9.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
