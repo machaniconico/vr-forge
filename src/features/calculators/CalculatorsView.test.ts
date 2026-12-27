@@ -104,7 +104,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(16)
+  expect(CALCULATOR_PANELS).toHaveLength(17)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },

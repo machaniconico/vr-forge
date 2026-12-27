@@ -33,6 +33,7 @@ export const CALCULATOR_PANELS = [
   { id: 'vrchat-upload-preflight', name: 'VRChat 公開プリフライト', keywords: 'VRChat SDK3 Upload Publish Fallback Quest PC アバター ワールド 公開 チェックリスト' },
   { id: 'udon-sync-budget', name: 'Udon 同期帯域', keywords: 'VRChat World UdonSharp UdonSynced Networking Manual Continuous 同期帯域 11KB/s 人数 スケーリング' },
   { id: 'audiolink-postprocess-budget', name: 'AudioLink・PP 負荷', keywords: 'VRChat World AudioLink PostProcess Bloom AO DoF Quest フォールバック GPU VRAM' },
+  { id: 'vrchat-audio-budget', name: 'オーディオ・ボイス', keywords: 'VRChat World Avatar Audio Voice ONSP SpatialAudio Vorbis Streaming Quest RAM CPU 距離減衰' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'
