@@ -10,6 +10,7 @@ import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
 import { UdonSyncBudgetPanel } from './UdonSyncBudgetPanel'
+import { AudioLinkPostProcessPanel } from './AudioLinkPostProcessPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 import { VrchatUploadPreflightPanel } from './VrchatUploadPreflightPanel'
 
@@ -103,7 +104,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(15)
+  expect(CALCULATOR_PANELS).toHaveLength(16)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -232,6 +233,23 @@ it('renders the Udon sync budget tab with presets, scaling table and Unity expor
     'Continuous を Manual 化', 'bool をビットマスク化', 'short 量子化', 'チャンネルを追加',
     '.unitypackage 保存', 'UdonSharp C# 保存', 'Markdown 保存',
     'VRForge_CafeChat_UdonSyncTemplate.cs', 'VRForge_CafeChat_UdonSyncBudget.md']) {
+    expect(html).toContain(text)
+  }
+  expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(2)
+})
+
+it('renders the AudioLink and post-process budget tab with presets, warnings and Unity exports', () => {
+  expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({
+    id: 'audiolink-postprocess-budget', name: 'AudioLink・PP 負荷',
+  }))
+  const html = renderToStaticMarkup(createElement(AudioLinkPostProcessPanel))
+  for (const text of ['クラブ・音楽ステージ（PC 標準）', 'AudioLink・PP 負荷', '予算内', '追加 GPU 負荷',
+    '追加 VRAM', 'Before → After 削減', 'AudioLink / ポストプロセス内訳',
+    'Quest 互換性・VR 酔い警告', 'Quest フォールバック設計チェックリスト', '改善提案',
+    'AudioLink を有効化', 'Bloom 高品質（HQ）', 'Quest 時に Post-Processing を無効化',
+    'AudioLink を Half Rate に間引き', 'Bloom を標準品質へ下げる',
+    '.unitypackage 保存', 'Unity Editor C# 保存', 'Markdown 保存',
+    'Editor/VRForge_ClubStagePC_AudioLinkAudit.cs', 'VRForge_ClubStagePC_AudioLinkBudget.md']) {
     expect(html).toContain(text)
   }
   expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(2)
