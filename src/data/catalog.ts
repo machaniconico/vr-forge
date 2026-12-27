@@ -30,6 +30,7 @@ export const CALCULATOR_PANELS = [
   { id: 'world-lighting-budget', name: 'ライティング予算', keywords: 'VRChat World Lighting ライトマップ 照明 影 AudioLink GPU Quest PC' },
   { id: 'physbone-budget', name: 'PhysBone 予算', keywords: 'VRChat アバター ボーン 揺れもの コライダー 衝突 最適化 Quest PC' },
   { id: 'world-render-budget', name: '描画・Occlusion 予算', keywords: 'VRChat World DrawCall SetPass Batching Occlusion Culling Mirror GPU Quest PC' },
+  { id: 'vrchat-upload-preflight', name: 'VRChat 公開プリフライト', keywords: 'VRChat SDK3 Upload Publish Fallback Quest PC アバター ワールド 公開 チェックリスト' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'

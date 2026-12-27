@@ -2,6 +2,7 @@ import { HmdPortingPanel } from './HmdPortingPanel'
 import { BottleneckWizardPanel } from './BottleneckWizardPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
+import { VrchatUploadPreflightPanel } from './VrchatUploadPreflightPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
 import { FoveatedRenderingPanel } from './FoveatedRenderingPanel'
 import { MrPlayspacePanel } from './MrPlayspacePanel'
@@ -314,6 +315,7 @@ export default function CalculatorsView() {
         ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
         ids[index] === 'world-lighting-budget' ? <WorldLightingBudgetPanel /> :
         ids[index] === 'world-render-budget' ? <WorldRenderBudgetPanel /> :
+        ids[index] === 'vrchat-upload-preflight' ? <VrchatUploadPreflightPanel /> :
         ids[index] === 'physbone-budget' ? <PhysBoneBudgetPanel /> :
         ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
         ids[index] === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :

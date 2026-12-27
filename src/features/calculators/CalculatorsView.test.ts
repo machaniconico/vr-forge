@@ -10,6 +10,7 @@ import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
 import { PhysBoneBudgetPanel } from './PhysBoneBudgetPanel'
+import { VrchatUploadPreflightPanel } from './VrchatUploadPreflightPanel'
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
@@ -101,7 +102,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(13)
+  expect(CALCULATOR_PANELS).toHaveLength(14)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
@@ -205,4 +206,17 @@ it('renders the render/Occlusion budget tab with the Quest home preset and Unity
     expect(html).toContain(text)
   }
   expect(html.match(/h-1\.5 w-full rounded bg-surface-2 overflow-hidden/g)).toHaveLength(3)
+})
+
+it('renders the VRChat upload preflight tab with verdict, filters and exports', () => {
+  expect(CALCULATOR_PANELS).toContainEqual(expect.objectContaining({
+    id: 'vrchat-upload-preflight', name: 'VRChat 公開プリフライト',
+  }))
+  const html = renderToStaticMarkup(createElement(VrchatUploadPreflightPanel))
+  for (const text of ['PC アバター（標準構成）', '総合判定', '公開可能', '公開準備スコア',
+    'Markdown 保存', 'JSON 保存', 'Portfolio ベンチマーク保存', 'チェック項目', '状態で絞り込み',
+    'Blueprint ID を確認済み', 'ツールを開く']) {
+    expect(html).toContain(text)
+  }
+  expect(html).toContain('aria-label="VRChat 公開プリフライト入力"')
 })
