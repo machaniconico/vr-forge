@@ -1,4 +1,4 @@
-# VR Forge v0.9.0
+# VR Forge v0.10.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -99,6 +99,13 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 52 | Calculators → Udon 同期帯域**　チャンネルの同期方式、型、更新頻度を設定し、人数別の送受信帯域、ペイロード上限、最適化前後の削減量を確認できます。UdonSharp テンプレートと Markdown レポートを保存できます。
 - **Phase 53 | Calculators → AudioLink・PP 負荷**　AudioLink や Bloom などの設定から GPU 時間と VRAM を PC / Quest 向けに試算し、Quest 向けのフォールバックを適用した場合の負荷を比較できます。Unity Editor 用の監査スクリプトと Markdown レポートを保存できます。
 
+## Phase 55〜58 の追加機能
+
+- **Phase 55 | Tool Studio → VRChat・Unity 素材 → VRC Constraint**　追従元や軸ロック、ワールド固定を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Modular Avatar または VRChat SDK3 向けの設定を ZIP または `.unitypackage` で保存できます。
+- **Phase 56 | Calculators → オーディオ・ボイス**　Near / Far 距離を設定してボイスの減衰を確認し、音源や圧縮設定から PC / Quest の RAM と CPU 負荷を試算できます。Unity Editor 用の監査スクリプト、UdonSharp テンプレート、Markdown レポートを保存できます。
+- **Phase 57 | Calculators → メモリ・DL容量**　アバターやワールドの VRAM と推定ダウンロード容量を PC / Quest 向けに試算し、圧縮や解像度を調整した前後の容量を比較できます。Unity Editor 用の監査スクリプトと Markdown / JSON レポートを保存できます。
+- **Phase 58 | Helium High 視覚監査の反映**　同期ビットの使用率、距離減衰グラフの凡例、最適化前後の容量差を確認しやすくしました。
+
 ## 主な機能（7 ワークスペース）
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
@@ -124,7 +131,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v0.9.0
+node scripts/check-release-version.mjs v0.10.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
