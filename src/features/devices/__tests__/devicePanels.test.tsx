@@ -1,6 +1,8 @@
 import * as bridge from '@/lib/tauriBridge'
+import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
+import * as inlineError from '@/components/ui/InlineError'
 import { buildCommands, filterCommands } from '@/core/commands'
 import { CRASH_SAMPLES } from '@/core/crashAnalyzer'
 import * as store from '@/store/useAppStore'
@@ -30,8 +32,62 @@ it('gates performance controls on a device and starts Logcat only on request', (
   expect(html).toContain('Quest に適用')
   expect(html).toContain('aria-label="FPS の推移。データなし"')
   expect(html).toMatch(/<button[^>]*disabled[^>]*>Profiler CSV 保存</)
+  for (const target of [renderToStaticMarkup(<DevicePerfPanel />), html]) {
+    expect(target).toContain('サンプル計測で試す')
+    expect(target).toMatch(/<button[^>]*aria-pressed="false"[^>]*>サンプル計測で試す</)
+    expect(target).not.toMatch(/<button[^>]*disabled[^>]*>サンプル計測で試す</)
+    for (const hz of ['72 Hz', '80 Hz', '90 Hz', '120 Hz']) expect(target).toContain(hz)
+    expect(target).toMatch(/<button[^>]*disabled[^>]*>Markdown コピー</)
+    expect(target).toMatch(/<button[^>]*disabled[^>]*>Portfolio に保存</)
+    expect(target).toMatch(/<button[^>]*>Profiler 比較を開く</)
+    expect(target.match(/class="primary"/g)).toHaveLength(1)
+  }
   expect(renderToStaticMarkup(<LogcatViewer serial="abc" />)).toContain('受信開始')
   expect(renderToStaticMarkup(<LogcatViewer serial="abc" autoStart />)).toContain('受信停止')
+})
+
+function mockStoppedPerfState(sample: boolean, error = '') {
+  const liveSample: bridge.DevicePerfSample = {
+    timestampMs: 1000, fps: 60, frameMs: 16.67, memoryUsedMb: null,
+    memoryTotalMb: null, batteryPercent: null, temperatureC: null,
+  }
+  const setRunning = vi.fn()
+  const setError = vi.fn()
+  const setSample = vi.fn()
+  const state = vi.spyOn(React, 'useState')
+    .mockReturnValueOnce([[liveSample], vi.fn()])
+    .mockReturnValueOnce([false, setRunning])
+    .mockReturnValueOnce([false, vi.fn()])
+    .mockReturnValueOnce([error, setError])
+    .mockReturnValueOnce([90, vi.fn()])
+    .mockReturnValueOnce([sample, setSample])
+  return { state, setRunning, setError, setSample }
+}
+
+it.each([true, false])('gates clearing retained live history when sample mode is %s', sample => {
+  const { state } = mockStoppedPerfState(sample)
+  try {
+    const html = renderToStaticMarkup(<DevicePerfPanel serial="abc" />)
+    expect(html).toContain(sample ? '<button disabled="">履歴を消去</button>' : '<button>履歴を消去</button>')
+  } finally {
+    state.mockRestore()
+  }
+})
+
+it('leaves sample mode when retrying a failed live measurement', () => {
+  const { state, setRunning, setError, setSample } = mockStoppedPerfState(true, 'ADB error')
+  const alert = vi.spyOn(inlineError, 'InlineError')
+  try {
+    const html = renderToStaticMarkup(<DevicePerfPanel serial="abc" />)
+    expect(html).toContain('再試行</button>')
+    alert.mock.calls[0][0].retry()
+    expect(setSample).toHaveBeenCalledWith(false)
+    expect(setError).toHaveBeenCalledWith('')
+    expect(setRunning).toHaveBeenCalledWith(true)
+  } finally {
+    alert.mockRestore()
+    state.mockRestore()
+  }
 })
 
 it('guides disconnected users and starts the file explorer at the shared storage root', () => {
