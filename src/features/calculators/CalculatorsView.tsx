@@ -23,7 +23,10 @@ import { Save, Download } from 'lucide-react'
 import { useAppStore } from '@/store/useAppStore'
 import { Tabs, app, headset, toast, fail, digits } from '@/components/ui/common'
 import { OpticsCharts, FrameCharts, SavedBenchmarks } from './CalculatorCharts'
-import { BENCHMARK_PANELS, CALCULATOR_PANELS, MODEL_AUDIT_CATEGORY, PROFILER_CATEGORY } from '@/data/catalog'
+import {
+  BENCHMARK_PANELS, CALCULATOR_CATEGORIES, CALCULATOR_PANELS, MODEL_AUDIT_CATEGORY, PROFILER_CATEGORY,
+  filterCalculatorPanels, type CalculatorCategory,
+} from '@/data/catalog'
 import * as optics from '@/core/optics'
 import * as spatial from '@/core/spatialMath'
 import {
@@ -309,31 +312,76 @@ function compute(index: number, v: Values, raw: Values, audit?: EngineAudit): Re
 export default function CalculatorsView() {
   const id = useAppStore((s) => s.selectedHeadsetId),
     preset = app().deepLinkPayload?.presetParams ?? {}
-  const [index, setIndex] = useState(Math.max(0, ids.indexOf(typeof preset.panel === 'string' ? preset.panel : '')))
-  useEffect(() => app().remember({ calculatorsPanel: ids[index] }), [index])
+  const linkedPanel = typeof preset.panel === 'string' && ids.includes(preset.panel) ? preset.panel : undefined
+  const [selectedId, setSelectedId] = useState(linkedPanel ?? ids[0] ?? '')
+  const [category, setCategory] = useState<CalculatorCategory>('all')
+  const [query, setQuery] = useState('')
+  const filtered = filterCalculatorPanels(category, query)
+  const filteredIds: string[] = filtered.map((panel) => panel.id)
+  const activeId = filteredIds.includes(selectedId) ? selectedId : (filteredIds[0] ?? '')
+  const tabIndex = Math.max(0, filteredIds.indexOf(activeId))
+  const index = Math.max(0, ids.indexOf(activeId))
+  const clearFilters = () => {
+    setCategory('all')
+    setQuery('')
+  }
+  useEffect(() => {
+    if (!linkedPanel) return
+    setCategory('all')
+    setQuery('')
+    setSelectedId(linkedPanel)
+  }, [linkedPanel])
+  useEffect(() => {
+    if (activeId) app().remember({ calculatorsPanel: activeId })
+  }, [activeId])
   const h = headset()
   return (
-    <Tabs names={names} index={index} change={setIndex}>
-      {ids[index] === 'store-preflight' ? <PreflightAuditPanel /> :
-        ids[index] === 'netcode-budget' ? <NetcodeBudgetPanel /> :
-        ids[index] === 'mr-playspace' ? <MrPlayspacePanel /> :
-        ids[index] === 'world-lighting-budget' ? <WorldLightingBudgetPanel /> :
-        ids[index] === 'world-render-budget' ? <WorldRenderBudgetPanel /> :
-        ids[index] === 'udon-sync-budget' ? <UdonSyncBudgetPanel /> :
-        ids[index] === 'audiolink-postprocess-budget' ? <AudioLinkPostProcessPanel /> :
-        ids[index] === 'vrchat-audio-budget' ? <VrchatAudioBudgetPanel /> :
-        ids[index] === 'vrchat-memory-budget' ? <VrchatMemoryBudgetPanel /> :
-        ids[index] === 'vrchat-upload-preflight' ? <VrchatUploadPreflightPanel /> :
-        ids[index] === 'physbone-budget' ? <PhysBoneBudgetPanel /> :
-        ids[index] === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
-        ids[index] === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
-        ids[index] === 'hmd-porting' ? <HmdPortingPanel /> :
-        ids[index] === 'spatial-ui' ?
-        <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
-        ids[index] === PROFILER_CATEGORY ? <ProfilerLogCompare /> : ids[index] === MODEL_AUDIT_CATEGORY ?
-        <section className="panel scroll pad"><SavedBenchmarks category={MODEL_AUDIT_CATEGORY} /></section> :
-        <Calculator key={id + index} index={index} preset={preset} />}
-    </Tabs>
+    <>
+      <div className="row flex-wrap min-w-0">
+        <div className="segmented max-w-full flex-wrap" role="group" aria-label="計算機カテゴリ">
+          {CALCULATOR_CATEGORIES.map((item) => (
+            <button key={item.id} type="button" aria-pressed={category === item.id}
+              onClick={() => setCategory(item.id)}>{item.label}</button>
+          ))}
+        </div>
+        <input type="search" className="min-w-0 flex-1 basis-56" aria-label="計算機を絞り込む"
+          placeholder="計算機を検索（例: VRChat / PPD / Udon）" value={query}
+          onChange={(event) => setQuery(event.target.value)} />
+        <span className="num text-muted-foreground tabular-nums">{filtered.length} / {panels.length}</span>
+        {(category !== 'all' || query.trim() !== '') && (
+          <button type="button" onClick={clearFilters}>クリア</button>
+        )}
+      </div>
+      {filtered.length ? (
+        <Tabs names={filtered.map((panel) => panel.name)} index={tabIndex}
+          change={(next) => setSelectedId(filteredIds[next])}>
+          {activeId === 'store-preflight' ? <PreflightAuditPanel /> :
+            activeId === 'netcode-budget' ? <NetcodeBudgetPanel /> :
+            activeId === 'mr-playspace' ? <MrPlayspacePanel /> :
+            activeId === 'world-lighting-budget' ? <WorldLightingBudgetPanel /> :
+            activeId === 'world-render-budget' ? <WorldRenderBudgetPanel /> :
+            activeId === 'udon-sync-budget' ? <UdonSyncBudgetPanel /> :
+            activeId === 'audiolink-postprocess-budget' ? <AudioLinkPostProcessPanel /> :
+            activeId === 'vrchat-audio-budget' ? <VrchatAudioBudgetPanel /> :
+            activeId === 'vrchat-memory-budget' ? <VrchatMemoryBudgetPanel /> :
+            activeId === 'vrchat-upload-preflight' ? <VrchatUploadPreflightPanel /> :
+            activeId === 'physbone-budget' ? <PhysBoneBudgetPanel /> :
+            activeId === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
+            activeId === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
+            activeId === 'hmd-porting' ? <HmdPortingPanel /> :
+            activeId === 'spatial-ui' ?
+            <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
+            activeId === PROFILER_CATEGORY ? <ProfilerLogCompare /> : activeId === MODEL_AUDIT_CATEGORY ?
+            <section className="panel scroll pad"><SavedBenchmarks category={MODEL_AUDIT_CATEGORY} /></section> :
+            <Calculator key={id + index} index={index} preset={preset} />}
+        </Tabs>
+      ) : (
+        <section className="panel pad stack" role="status">
+          <p>条件に一致する計算機がありません。</p>
+          <button type="button" className="self-start" onClick={clearFilters}>フィルタを解除</button>
+        </section>
+      )}
+    </>
   )
 }
 type OpticsInput = Pick<HeadsetProfile, 'width' | 'height' | 'fovHorizontal' | 'fovVertical'> & { hz: number }

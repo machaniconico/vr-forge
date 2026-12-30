@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { CUSTOM_HEADSET, type HeadsetProfile } from '@/core/headsets'
 import { NETCODE_PRESETS, type NetcodeInput } from '@/core/netcodeBudget'
-import { CALCULATOR_PANELS } from '@/data/catalog'
+import { CALCULATOR_CATEGORIES, CALCULATOR_PANELS, filterCalculatorPanels } from '@/data/catalog'
+import { VrchatAssetStudioPanel } from '@/features/studio/VrchatAssetStudioPanel'
 import { useAppStore } from '@/store/useAppStore'
 import { calculatorFields, customHeadsetUpdate, resolveInputs } from './CalculatorsView'
 import { NetcodeBudgetPanel } from './NetcodeBudgetPanel'
@@ -28,6 +29,108 @@ it.each(CALCULATOR_PANELS.map(({ id }, index) => ({ id, index })))(
     }
   },
 )
+
+describe('calculator category filter', () => {
+  it('covers all 21 panels across categories without duplicates', () => {
+    const all = filterCalculatorPanels('all', '')
+    expect(all).toHaveLength(21)
+    const categorized = CALCULATOR_CATEGORIES.filter((item) => item.id !== 'all')
+      .flatMap((item) => filterCalculatorPanels(item.id, ''))
+    expect(categorized).toHaveLength(21)
+    expect(new Set(categorized.map((panel) => panel.id)).size).toBe(21)
+    expect(new Set(all.map((panel) => panel.id)).size).toBe(21)
+    expect(filterCalculatorPanels('audit', '').map((panel) => panel.id)).toEqual([
+      'profiler-log', 'model-audit', 'store-preflight',
+    ])
+  })
+
+  it('filters panels by query across id, name, commandLabel and keywords', () => {
+    const vrchat = filterCalculatorPanels('all', 'VRChat').map((panel) => panel.id)
+    expect(vrchat).toEqual(expect.arrayContaining([
+      'vrchat-upload-preflight', 'vrchat-memory-budget', 'vrchat-audio-budget',
+      'world-lighting-budget', 'physbone-budget', 'store-preflight',
+    ]))
+    expect(filterCalculatorPanels('all', 'PPD').map((panel) => panel.id)).toContain('optics')
+    expect(filterCalculatorPanels('all', 'Udon').map((panel) => panel.id)).toContain('udon-sync-budget')
+    expect(filterCalculatorPanels('all', '存在しない語')).toEqual([])
+  })
+
+  it('normalizes NFKC and requires every whitespace separated term', () => {
+    expect(filterCalculatorPanels('vrchat', 'ｖｒｃｈａｔ memory').map((panel) => panel.id)).toEqual([
+      'vrchat-memory-budget',
+    ])
+    expect(filterCalculatorPanels('core', 'VRChat')).toEqual([])
+  })
+})
+
+describe('vrchat asset deep links', () => {
+  it('maps a slug and a numeric mode to vrchatAssetMode', () => {
+    try {
+      useAppStore.getState().openDeepLink({
+        targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 'constraints' },
+      })
+      expect(useAppStore.getState().studio).toMatchObject({ tab: 9, vrchatAssetMode: 11 })
+      useAppStore.getState().openDeepLink({
+        targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 9 },
+      })
+      expect(useAppStore.getState().studio).toMatchObject({ tab: 9, vrchatAssetMode: 9 })
+      useAppStore.getState().openDeepLink({
+        targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 'contacts' },
+      })
+      expect(useAppStore.getState().studio.vrchatAssetMode).toBe(9)
+    } finally {
+      useAppStore.setState(useAppStore.getInitialState(), true)
+    }
+  })
+
+  it('ignores out-of-range and unknown modes', () => {
+    try {
+      useAppStore.setState({ studio: { ...useAppStore.getInitialState().studio, vrchatAssetMode: 3 } })
+      for (const mode of [12, -1, 1.5, 'unknown']) {
+        useAppStore.getState().openDeepLink({
+          targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode },
+        })
+        expect(useAppStore.getState().studio.vrchatAssetMode).toBe(3)
+      }
+    } finally {
+      useAppStore.setState(useAppStore.getInitialState(), true)
+    }
+  })
+
+  it('restores a manually selected VRChat asset mode after switching workspace tabs', () => {
+    const initial = useAppStore.getInitialState()
+    const originalStudio = initial.studio
+    let clickContact: (() => void) | undefined
+    function Panel() {
+      const panel = VrchatAssetStudioPanel()
+      clickContact = findButtonClick(panel, 'Contact 設計')
+      return panel
+    }
+    function render() {
+      // Zustand reads its initial snapshot during server rendering.
+      initial.studio = useAppStore.getState().studio
+      return renderToStaticMarkup(createElement(Panel))
+    }
+
+    try {
+      useAppStore.getState().openDeepLink({
+        targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 'constraints' },
+      })
+      expect(render()).toMatch(/<button[^>]+aria-pressed="true"[^>]*>VRC Constraint<\/button>/)
+      if (!clickContact) throw new Error('Contact mode button has no click handler')
+      clickContact()
+      expect(useAppStore.getState().studio.vrchatAssetMode).toBe(9)
+
+      useAppStore.getState().setActiveTab('calculators')
+      useAppStore.getState().setActiveTab('studio')
+      expect(useAppStore.getState().studio).toMatchObject({ tab: 9, vrchatAssetMode: 9 })
+      expect(render()).toMatch(/<button[^>]+aria-pressed="true"[^>]*>Contact 設計<\/button>/)
+    } finally {
+      initial.studio = originalStudio
+      useAppStore.setState(initial, true)
+    }
+  })
+})
 
 describe('custom headset from the optics panel', () => {
   const custom: HeadsetProfile = {
@@ -124,7 +227,17 @@ it('exposes all eight netcode controls with the social world defaults', () => {
 type ControlProps = {
   children?: ReactNode
   'aria-label'?: string
+  onClick?: () => void
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+}
+
+function findButtonClick(node: ReactNode, label: string): (() => void) | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<ControlProps>(child)) continue
+    if (child.type === 'button' && child.props.children === label) return child.props.onClick
+    const click = findButtonClick(child.props.children, label)
+    if (click) return click
+  }
 }
 
 function findRange(node: ReactNode, label: string): ControlProps | undefined {

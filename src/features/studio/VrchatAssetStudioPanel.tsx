@@ -1113,6 +1113,18 @@ const constraintTools = {
 export type ConstraintEditorProps = Editor<ConstraintDesignSpec> & { tools: typeof constraintTools }
 
 const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint']
+const assetCategories = [
+  { id: 'all', label: 'すべて' },
+  { id: 'material', label: '素材・見た目' },
+  { id: 'avatar', label: 'アバター' },
+  { id: 'world', label: 'ワールド' },
+] as const
+type AssetCategory = (typeof assetCategories)[number]['id']
+const assetCategoryModes: Record<Exclude<AssetCategory, 'all'>, readonly number[]> = {
+  material: [0, 3, 5, 6],
+  avatar: [1, 4, 8, 9, 10, 11],
+  world: [2, 7],
+}
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const contactDraft = useAppStore(s => s.studio.contactDesignDraft)
@@ -1120,6 +1132,23 @@ export function VrchatAssetStudioPanel() {
   const constraintDraft = useAppStore(s => s.studio.constraintDesignDraft)
   const restoredMode = useAppStore(s => s.studio.vrchatAssetMode)
   const [mode, select] = useState(restoredMode ?? (constraintDraft ? 11 : fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
+  const [category, setCategory] = useState<AssetCategory>('all')
+  const selectMode = (next: number) => {
+    select(next)
+    app().setStudio({ vrchatAssetMode: next })
+  }
+  useEffect(() => {
+    if (restoredMode === undefined) return
+    select(restoredMode)
+    setCategory(cur => cur === 'all' || assetCategoryModes[cur].includes(restoredMode) ? cur : 'all')
+  }, [restoredMode])
+  const chooseCategory = (next: AssetCategory) => {
+    setCategory(next)
+    if (next !== 'all' && !assetCategoryModes[next].includes(mode)) selectMode(assetCategoryModes[next][0])
+  }
+  const visibleModes = category === 'all'
+    ? modes.map((label, i) => ({ label, i }))
+    : assetCategoryModes[category].map(i => ({ label: modes[i], i }))
   const [texture, setTexture] = useState<VrchatTextureInput>(VRCHAT_TEXTURE_PRESETS[0])
   const setAvatar = (avatarGimmickDraft: AvatarGimmickSpec) => app().setStudio({ avatarGimmickDraft })
   const setContact = (contactDesignDraft: ContactDesignSpec) => app().setStudio({ contactDesignDraft })
@@ -1133,10 +1162,16 @@ export function VrchatAssetStudioPanel() {
   const [atlas, setAtlas] = useState(ATLAS_PRESETS[0])
   const [prop, setProp] = useState(PROP_GLB_PRESETS[0])
   return <UnityTarget>
-    <div className="row min-w-0 shrink-0 overflow-x-auto p-1 scroll-px-1" role="group" aria-label="素材の種類">
-      {modes.map((label, i) => <button key={label} aria-pressed={mode === i}
-        className={mode === i ? 'shrink-0 whitespace-nowrap primary' : 'shrink-0 whitespace-nowrap'}
-        onClick={() => select(i)}>{label}</button>)}
+    <div className="column min-w-0 shrink-0 gap-2">
+      <div className="segmented max-w-full flex-wrap" role="group" aria-label="素材カテゴリ">
+        {assetCategories.map(({ id: categoryId, label }) => <button key={categoryId} type="button"
+          aria-pressed={category === categoryId} onClick={() => chooseCategory(categoryId)}>{label}</button>)}
+      </div>
+      <div className="row min-w-0 shrink-0 overflow-x-auto p-1 scroll-px-1" role="group" aria-label="素材の種類">
+        {visibleModes.map(({ label, i }) => <button key={label} aria-pressed={mode === i}
+          className={mode === i ? 'shrink-0 whitespace-nowrap primary' : 'shrink-0 whitespace-nowrap'}
+          onClick={() => selectMode(i)}>{label}</button>)}
+      </div>
     </div>
     {mode === 0 && <Textures input={texture} change={setTexture} />}
     {mode === 1 && <AvatarEditor input={draft ?? AVATAR_GIMMICK_PRESETS[0]} change={setAvatar} />}

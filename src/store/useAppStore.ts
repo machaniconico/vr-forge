@@ -18,6 +18,10 @@ import { errorMessage } from '../core/display'
 import { GENERATOR_IDS, type GeneratorId, type GeneratorOptions } from '../core/generators'
 import { AI_PROVIDERS, loadWorkspaceData, saveWorkspaceData, type AiProviderKind, type OscMessage } from '../lib/tauriBridge'
 
+export const VRCHAT_ASSET_MODE_SLUGS = {
+  textures: 0, gimmick: 1, 'world-pack': 2, 'prop-glb': 3, 'avatar-rank': 4, atlas: 5,
+  shader: 6, udon: 7, outfit: 8, contacts: 9, fx: 10, constraints: 11,
+} as const
 export interface AiConfig { provider: AiProviderKind; baseUrl: string; model: string }
 export interface OscLog extends OscMessage { id: string; direction: 'send' | 'receive'; error?: string }
 export interface Toast { id: string; message: string; level: 'info' | 'success' | 'error'; deepLink?: DeepLink; copy?: string; action?: () => void; persistence?: boolean }
@@ -42,7 +46,7 @@ export interface StudioSession {
   contactDesignDraft?: ContactDesignSpec
   fxExpressionDraft?: FxExpressionDesignSpec
   constraintDesignDraft?: ConstraintDesignSpec
-  vrchatAssetMode?: 1 | 9 | 10 | 11
+  vrchatAssetMode?: number
   oscGimmickPad?: OscGimmickPad
   tab: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   handTracking?: {
@@ -205,11 +209,20 @@ function guideModuleFromLink(link: DeepLink): string | null {
     : null
 }
 
+function vrchatAssetModeFromParams(params: DeepLink['presetParams']): number | undefined {
+  const mode: unknown = Object.hasOwn(params, 'mode') ? params.mode : undefined
+  if (typeof mode === 'number' && Number.isInteger(mode) && mode >= 0 && mode <= 11) return mode
+  if (typeof mode === 'string' && Object.hasOwn(VRCHAT_ASSET_MODE_SLUGS, mode))
+    return VRCHAT_ASSET_MODE_SLUGS[mode as keyof typeof VRCHAT_ASSET_MODE_SLUGS]
+  return undefined
+}
+
 /** Tool Studio 宛ての deepLink を編集中の状態へ反映する。下書きは残す */
 function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
   if (link.targetTab !== 'studio') return studio
   const { panel, generatorId, xriVariant, unrealTarget } = link.presetParams
   const generator = GENERATOR_IDS.find((id) => id === generatorId)
+  const vrchatAssetMode = panel === 'vrchat-assets' ? vrchatAssetModeFromParams(link.presetParams) : undefined
   return {
     ...studio,
     ...((unrealTarget === 'quest' || unrealTarget === 'pcvr') ? { unrealTarget } : {}),
@@ -223,6 +236,7 @@ function studioFromLink(studio: StudioSession, link: DeepLink): StudioSession {
       : panel === 'scaffold' ? 2
       : panel === 'virtual-input' ? 3 : 0,
     ...(generator ? { generatorId: generator, fileIndex: xriVariant === 'physics-hand' ? 1 : xriVariant === 'comfort-vignette' ? 2 : 0 } : {}),
+    ...(vrchatAssetMode !== undefined ? { vrchatAssetMode } : {}),
   }
 }
 
