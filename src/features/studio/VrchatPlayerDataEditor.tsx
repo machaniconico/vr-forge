@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
 import { useId } from 'react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { unityEntry } from '@/core/unityDirectDeploy'
@@ -109,7 +109,10 @@ export function VrchatPlayerDataEditor({ input, change, tools }: PlayerDataEdito
           </div>
         </div>
         {report.errors.map(message => <p className="text-destructive break-all" key={message}>エラー　{message}</p>)}
-        {report.warnings.map(message => <p className="text-warning" key={message}>注意　{message}</p>)}
+        {report.warnings.map(message => <p className="flex items-start gap-2 text-warning" key={message}>
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span>注意　{message}</span>
+        </p>)}
       </div>
       <details className="mt-2 border-t border-border">
         <summary className="cursor-pointer text-muted-foreground">容量・型・Quest 互換性を確認</summary>

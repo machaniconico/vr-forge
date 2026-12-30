@@ -209,8 +209,8 @@ export function VrchatAnimatorAuditPanel({ initialPresetId, initialInput }: {
         </div>
 
         <h3 className="border-t pt-3">Modular Avatar 構成</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {numberField('MA Merge Animator 統合数', 'maMergedControllers', 1024)}
+        <div className="grid grid-cols-2 items-end gap-2">
+          {numberField('MA 統合数', 'maMergedControllers', 1024)}
           {numberField('追加レイヤー / 統合', 'maExtraLayersPerController', 256)}
           {numberField('MA 追加同期ビット', 'maExtraSyncedBits', 1000000)}
         </div>

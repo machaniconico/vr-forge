@@ -244,11 +244,11 @@ export function VrchatLodShaderBudgetPanel({ initialPresetId, initialInput }: {
         <label className="field">アセット名
           <input value={input.assetName} placeholder="VRChatAsset" onChange={event => update({ assetName: event.target.value })} />
         </label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 items-end gap-2">
           <ChoiceField label="対象種別" value={normalized.kind} options={[
             ['avatar', VRCHAT_LOD_SHADER_KIND_LABELS.avatar], ['world', VRCHAT_LOD_SHADER_KIND_LABELS.world],
           ]} onChange={kind => update({ kind })} />
-          <ChoiceField label="主対象プラットフォーム" value={normalized.platform} options={[
+          <ChoiceField label="主対象" value={normalized.platform} options={[
             ['pc', 'PC'], ['quest', 'Quest'],
           ]} onChange={platform => update({ platform })} />
           <ChoiceField label="シェーダー種別" value={normalized.shaderFamily}
@@ -260,15 +260,15 @@ export function VrchatLodShaderBudgetPanel({ initialPresetId, initialInput }: {
         </div>
 
         <h3 className="border-t pt-3">描画構成</h3>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 items-end gap-2">
           {numberField('LOD0 基本三角形数', 'baseTriangles', 0, 100000000)}
-          {numberField('同時描画インスタンス数', 'instanceCount', 0, 10000)}
-          {numberField('マテリアルスロット / 個体', 'materialSlots', 0, 4096)}
+          {numberField('同時描画数', 'instanceCount', 0, 10000)}
+          {numberField('マテリアル数', 'materialSlots', 0, 4096)}
           {numberField('透過マテリアル / 個体', 'transparentMaterials', 0, 4096)}
         </div>
 
         <h3 className="border-t pt-3">LOD 比率・距離</h3>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 items-end gap-2">
           {numberField('LOD1 三角形比率', 'lod1Ratio', 0.1, 1, 0.05)}
           {numberField('LOD2 三角形比率', 'lod2Ratio', 0.05, 1, 0.05)}
           {numberField('LOD1 開始距離 (m)', 'lod1DistanceM', 0.1, 999, 0.5)}
