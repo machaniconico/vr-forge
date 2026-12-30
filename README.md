@@ -1,4 +1,4 @@
-# VR Forge v0.10.0
+# VR Forge v1.0.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -106,6 +106,12 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 57 | Calculators → メモリ・DL容量**　アバターやワールドの VRAM と推定ダウンロード容量を PC / Quest 向けに試算し、圧縮や解像度を調整した前後の容量を比較できます。Unity Editor 用の監査スクリプトと Markdown / JSON レポートを保存できます。
 - **Phase 58 | Helium High 視覚監査の反映**　同期ビットの使用率、距離減衰グラフの凡例、最適化前後の容量差を確認しやすくしました。
 
+## Phase 59〜61 の追加機能
+
+- **Phase 59 | Academy ＆ Portfolio Studio 拡充**　専門用語を 12 語追加して計 136 語とし、`Ctrl+K` から用語を検索できるようにしました。Portfolio Studio に STAR テンプレート 4 種を追加し、計 8 種に拡充しました。
+- **Phase 60 | Calculators と Studio の操作改善**　Calculators の 21 タブにカテゴリフィルタとクイック検索を追加しました。VRChat・Unity 素材の 12 モードはカテゴリで切り替えられ、mode ディープリンクに対応します。
+- **Phase 61 | Helium High 視覚監査の反映**　Studio のモード選択を折り返し表示し、主要ボタンを `.primary` に統一しました。Portfolio のテンプレートを初期状態で折りたたみ、2 行の全文表示とプレビューの暗色読み込みに対応しました。
+
 ## 主な機能（7 ワークスペース）
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
@@ -113,8 +119,8 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 3. **3D Lab**: Three.js の基本4シーン（Stereo Frustum / 4 座標系 & Quaternion / Locomotion & Vignette / GPU Profiler & Overdraw）、計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）と作品添付。
 4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）、8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）、XR 回帰 CI、XR シナリオ（入力リプレイ・回帰シナリオ出力）。
 5. **Devices**（`Ctrl+5`）で Meta Quest / Android XR の接続確認、APK 管理、Logcat の絞り込みと保存、スクリーンショットの作品添付、MP4 録画ができます。PCVR の OpenXR 診断ではランタイム候補と API レイヤーを確認できます。
-6. **Academy**: 6 トラック 24 レッスン、基礎クイズ 24 問、技術面接・実務トラブル演習 12 問、専門用語集 124 語（超入門 / 基礎 / 現場の難易度とやさしいひとこと解説付き）。「入門・機材ガイド」は初学者向けの Level 0〜4（コピーして動く A-Frame サンプル付き）と VR 機材開発を扱う H-1〜H-3（6 大サブシステム、BOM 構成比の公開推定、EVT / DVT / PVT の試作ゲート）の 8 モジュールです。単語辞書はどの画面からでも `Ctrl+Shift+D` で開け、対応用語から関連ツールへ直接移動できます。
-7. **Portfolio Studio**: STAR テンプレート 4 種と未記入検出、STAR・Before/After 数値・自作範囲編集、外部 PNG/WebP 添付、3D Lab 条件復元、ライブプレビュー＆ 3 形式提出出力（スタンドアロン HTML + PDF 印刷 / GitHub リポジトリ一式 / STAR Markdown）。
+6. **Academy**: 6 トラック 24 レッスン、基礎クイズ 24 問、技術面接・実務トラブル演習 12 問、専門用語集 136 語（超入門 / 基礎 / 現場の難易度とやさしいひとこと解説付き）。「入門・機材ガイド」は初学者向けの Level 0〜4（コピーして動く A-Frame サンプル付き）と VR 機材開発を扱う H-1〜H-3（6 大サブシステム、BOM 構成比の公開推定、EVT / DVT / PVT の試作ゲート）の 8 モジュールです。単語辞書はどの画面からでも `Ctrl+Shift+D` で開け、対応用語から関連ツールへ直接移動できます。
+7. **Portfolio Studio**: STAR テンプレート 8 種と未記入検出、STAR・Before/After 数値・自作範囲編集、外部 PNG/WebP 添付、3D Lab 条件復元、ライブプレビュー＆ 3 形式提出出力（スタンドアロン HTML + PDF 印刷 / GitHub リポジトリ一式 / STAR Markdown）。
 - **AI Engine Hub**: Local LLM（Ollama / LM Studio / llama.cpp）および Cloud CLI（Codex / Claude Code / Gemini / Grok）への統一接続（面接添削・コードレビュー・STAR 推敲）。
 
 ## 開発・ビルドコマンド
@@ -131,7 +137,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v0.10.0
+node scripts/check-release-version.mjs v1.0.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 

@@ -1,5 +1,11 @@
 # 変更履歴
 
+## [1.0.0]
+
+- **Phase 59 | Academy ＆ Portfolio Studio 拡充**　専門用語を 12 語追加して計 136 語とし、`Ctrl+K` から用語を検索できるようにしました。Portfolio Studio に STAR テンプレート 4 種を追加し、計 8 種に拡充しました。
+- **Phase 60 | Calculators と Studio の操作改善**　Calculators の 21 タブにカテゴリフィルタとクイック検索を追加しました。VRChat・Unity 素材の 12 モードはカテゴリで切り替えられ、mode ディープリンクに対応します。
+- **Phase 61 | Helium High 視覚監査の反映**　Studio のモード選択を折り返し表示し、主要ボタンを `.primary` に統一しました。Portfolio のテンプレートを初期状態で折りたたみ、2 行の全文表示とプレビューの暗色読み込みに対応しました。
+
 ## [0.10.0]
 
 - **Phase 55 | VRC Constraint・追従ギミック設計**　追従元や軸ロック、ワールド固定を設定し、PC / Quest の推定ランクと同期ビットを確認できます。Unity 用の設定を ZIP または `.unitypackage` で保存できます。
