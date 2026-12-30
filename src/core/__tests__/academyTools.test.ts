@@ -18,13 +18,20 @@ const panels = [
   ['calculators', 'foveated-rendering', ['etfr-dfr', 'saccade-latency']],
   ['lab', 'vr-color-lab', ['oled-black-smear', 'agx-aces-tonemap']],
   ['studio', 'xr-ci', ['xr-regression-ci']],
+  ['studio', 'vrchat-assets', ['vrchat-avatar-rank', 'vrchat-contact', 'vrchat-fx-animator', 'vrchat-constraint', 'vrchat-modular-avatar', 'vrchat-texture-atlas']],
+  ['calculators', 'physbone-budget', ['vrchat-physbone']],
+  ['calculators', 'udon-sync-budget', ['vrchat-udon-sync']],
+  ['calculators', 'audiolink-postprocess-budget', ['vrchat-audiolink']],
+  ['calculators', 'world-render-budget', ['vrchat-world-render']],
+  ['calculators', 'vrchat-audio-budget', ['vrchat-spatial-audio']],
+  ['calculators', 'vrchat-memory-budget', ['vrchat-memory-budget']],
 ] as const
 
-it('resolves all twelve Phase 14–20 terms to registered tool commands and distinct related entries', () => {
-  expect(TOOL_GLOSSARY).toHaveLength(12)
+it('resolves all twenty-four Phase 14–57 terms to registered tool commands and distinct related entries', () => {
+  expect(TOOL_GLOSSARY).toHaveLength(24)
   const ids = new Set(ACADEMY_GLOSSARY.map(entry => entry.id))
-  expect(ids.size).toBe(124)
-  expect(new Set(ACADEMY_GLOSSARY.map(entry => entry.term)).size).toBe(124)
+  expect(ids.size).toBe(136)
+  expect(new Set(ACADEMY_GLOSSARY.map(entry => entry.term)).size).toBe(136)
   for (const [targetTab, panel, terms] of panels) {
     const link = { targetTab, presetParams: { panel } }
     expect(commands.map(command => command.run)).toContainEqual({ type: 'link', link })
@@ -53,7 +60,20 @@ it('warns about unfilled template placeholders in the summary and each STAR fiel
 })
 
 it('creates independent editable STAR drafts with unmeasured metrics and persists their tool references', () => {
-  expect(PORTFOLIO_TEMPLATES.map(template => template.id)).toEqual(['mr-playspace', 'hand-tracking', 'texture-budget', 'xr-ci'])
+  expect(PORTFOLIO_TEMPLATES.map(template => template.id)).toEqual([
+    'mr-playspace', 'hand-tracking', 'texture-budget', 'xr-ci',
+    'vrchat-avatar-opt', 'vrchat-world-render', 'vrchat-udon-audio', 'vrchat-memory-preflight',
+  ])
+  const expectedTools: Record<string, string[]> = {
+    'mr-playspace': ['mr-playspace'],
+    'hand-tracking': ['hand-tracking'],
+    'texture-budget': ['texture-budget'],
+    'xr-ci': ['xr-ci', 'crash'],
+    'vrchat-avatar-opt': ['physbone-budget', 'vrchat-upload-preflight'],
+    'vrchat-world-render': ['world-render-budget', 'world-lighting-budget'],
+    'vrchat-udon-audio': ['udon-sync-budget', 'vrchat-audio-budget'],
+    'vrchat-memory-preflight': ['vrchat-memory-budget', 'vrchat-upload-preflight'],
+  }
   for (const template of PORTFOLIO_TEMPLATES) {
     const work = artifactFromTemplate(template)
     expect(work.id).not.toBe(artifactFromTemplate(template).id)
@@ -66,7 +86,7 @@ it('creates independent editable STAR drafts with unmeasured metrics and persist
     expect(template.reproduction.length).toBeGreaterThanOrEqual(3)
     for (const text of [work.starProblem, work.starApproach, work.starResult, work.starLearning]) expect(text.trim().length).toBeGreaterThan(15)
     for (const text of [work.summary, work.starProblem, work.starApproach, work.starResult, work.starLearning]) expect(text).toMatch(/［[^］]+］/)
-    expect(template.tools.map(link => link.presetParams.panel)).toEqual(template.id === 'xr-ci' ? ['xr-ci', 'crash'] : [template.id])
+    expect(template.tools.map(link => link.presetParams.panel)).toEqual(expectedTools[template.id])
     for (const link of template.tools) expect(commands.map(command => command.run)).toContainEqual({ type: 'link', link })
     expect(normalizePortfolio({ artifacts: [work] }).artifacts).toEqual([work])
   }

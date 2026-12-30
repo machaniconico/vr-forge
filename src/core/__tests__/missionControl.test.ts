@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { GUIDE_MODULES } from '../../data/beginnerHardwareGuide'
 import { LESSONS, type DeepLink } from '../../data/curriculum'
 import { INTERVIEW_DRILLS, QUIZZES } from '../../data/drills'
-import { GLOSSARY } from '../../data/glossary'
+import { ACADEMY_GLOSSARY, TOOL_GLOSSARY } from '../../data/glossary'
 import { SAMPLE_ARTIFACT } from '../../data/samplePortfolio'
 import { CUSTOM_HEADSET } from '../headsets'
 import CalculatorsView from '../../features/calculators/CalculatorsView'
@@ -61,8 +61,9 @@ describe('command palette index', () => {
     expect(count(COMMAND_GROUPS.calculator)).toBe(21)
     expect(count(COMMAND_GROUPS.scene)).toBe(6)
     expect(count(COMMAND_GROUPS.lesson)).toBe(24)
-    expect(count(COMMAND_GROUPS.term)).toBe(GLOSSARY.length)
-    expect(GLOSSARY.length).toBeGreaterThanOrEqual(75)
+    expect(count(COMMAND_GROUPS.term)).toBe(ACADEMY_GLOSSARY.length)
+    expect(ACADEMY_GLOSSARY).toHaveLength(136)
+    expect(TOOL_GLOSSARY).toHaveLength(24)
     expect(count(COMMAND_GROUPS.generator)).toBe(8)
     expect(GUIDE_MODULES).toHaveLength(8)
     expect(count(COMMAND_GROUPS.guide)).toBe(GUIDE_MODULES.length)
@@ -73,6 +74,7 @@ describe('command palette index', () => {
     ['audio HRTF 立体音響', 'studio', 'sensory'],
     ['haptics ハプティクス 振動 触覚', 'studio', 'sensory'],
     ['studio:vrchat-assets', 'studio', 'vrchat-assets'],
+    ['constraint modular avatar outfit shader atlas', 'studio', 'vrchat-assets'],
     ['studio:xr-scenario', 'studio', 'xr-scenario'],
     ['studio:xr-ci', 'studio', 'xr-ci'],
     ['studio:hand-tracking', 'studio', 'hand-tracking'],
@@ -122,6 +124,8 @@ describe('command palette index', () => {
     expect(ids('BOM')).toEqual(expect.arrayContaining(['guide:h-2', 'guide:h-3']))
     expect(ids('Level 1')).toContain('guide:level-1')
     expect(ids('単語辞書')).toContain('action:open-glossary')
+    expect(ids('VRChat アバターランク')).toContain('term:VRChat アバターランク')
+    expect(ids('Udon 同期帯域')).toContain('term:Udon 同期帯域')
   })
 
   it('opens the selected guide module from every guide command', () => {

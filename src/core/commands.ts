@@ -1,7 +1,7 @@
 import { GUIDE_MODULES } from '../data/beginnerHardwareGuide'
 import { BENCHMARK_PANELS, CALCULATOR_PANELS, GENERATOR_LABELS, WORKSPACES } from '../data/catalog'
 import { LESSON_INDEX as LESSONS, TRACKS, type DeepLink, type WorkspaceTab } from '../data/curriculumIndex'
-import { GLOSSARY } from '../data/glossary'
+import { ACADEMY_GLOSSARY } from '../data/glossary'
 import { GENERATOR_IDS } from './generators'
 import { sceneNames } from './snapshots'
 
@@ -89,7 +89,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
       id: 'studio:vrchat-assets',
       group: COMMAND_GROUPS.action,
       label: 'VRChat・Unity 素材を開く',
-      keywords: 'studio:vrchat-assets テクスチャ アイコン アバター ギミック ワールド プロップ GLB Prefab PBR PhysBone UdonSharp URP contact receiver sender collider expression gesture fx handsign blink lipsync',
+      keywords: 'studio:vrchat-assets テクスチャ アイコン アバター ギミック ワールド プロップ GLB Prefab PBR PhysBone UdonSharp URP contact receiver sender collider expression gesture fx handsign blink lipsync constraint modular avatar outfit shader atlas',
       run: link('studio', { panel: 'vrchat-assets' }),
     },
     {
@@ -213,7 +213,7 @@ export function buildCommands({ native, oscListening }: { native: boolean; oscLi
         run: link('academy', { panel: 'guide', module: item.id }),
       }),
     ),
-    ...GLOSSARY.map(
+    ...ACADEMY_GLOSSARY.map(
       (entry): Command => ({
         id: 'term:' + entry.term,
         group: COMMAND_GROUPS.term,
