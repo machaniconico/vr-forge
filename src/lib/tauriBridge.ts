@@ -562,6 +562,28 @@ export interface UnityQuestMaterial {
   incompatible: boolean
   unverified: boolean
 }
+export interface UnityQuestAnimator {
+  relativePath: string
+  name: string
+  layerCount: number
+  stateCount: number
+  anyStateTransitionCount: number
+  writeDefaultsOn: number
+  writeDefaultsOff: number
+  parameterCount: number
+  partial: boolean
+}
+export interface UnityQuestPrefab {
+  relativePath: string
+  name: string
+  hasAvatarDescriptor: boolean
+  physBoneCount: number
+  skinnedMeshCount: number
+  meshRendererCount: number
+  lightCount: number
+  particleSystemCount: number
+  partial: boolean
+}
 export interface UnityQuestAuditScan {
   truncated: boolean
   entriesScanned: number
@@ -569,6 +591,8 @@ export interface UnityQuestAuditScan {
   materials: UnityQuestMaterial[]
   audio: UnityQuestFile[]
   meshes: UnityQuestFile[]
+  animators?: UnityQuestAnimator[]
+  prefabs?: UnityQuestPrefab[]
 }
 export const scanUnityQuestAudit = (rootPath: string): Promise<UnityQuestAuditScan> =>
   desktopInvoke<UnityQuestAuditScan>('scan_unity_quest_audit', { rootPath })

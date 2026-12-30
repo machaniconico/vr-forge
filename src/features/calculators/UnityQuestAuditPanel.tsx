@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { AlertTriangle } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
-import { copyCode, toast } from '@/components/ui/common'
+import { app, copyCode, toast } from '@/components/ui/common'
 import { errorMessage } from '@/core/display'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import { buildUnityPackage } from '@/core/unityPackage'
@@ -15,6 +16,7 @@ const rootFolder = 'Assets/VRForge/QuestAudit'
 const categories = [
   ['materials', '非対応・未確認のシェーダー'], ['textures', '最適化対象のテクスチャ'],
   ['meshes', '大容量メッシュ'], ['audio', '大容量音声'],
+  ['animators', 'Animator 構成・WD 混在'], ['prefabs', 'Prefab・Avatar 構成'],
 ] as const
 const statusLabels = { ok: '指摘なし', warn: '要確認', critical: '要対応' }
 const planLabels = { create: '新規', overwrite: '上書き', unchanged: '変更なし' }
@@ -83,7 +85,12 @@ export function UnityQuestAuditPanel({ root, disabled, lock }: Props) {
         <strong className="num">{sample ? 'サンプル' : 'Quest'} · {report.score} / 100</strong>
         <StatusIndicator tone={report.status === 'critical' ? 'error' : report.status}>{statusLabels[report.status]}</StatusIndicator>
       </div>
-      {scan.truncated && <p className="text-warning">部分結果です。上限超過または読み取りエラーにより未確認の項目があります。</p>}
+      {(scan.truncated || report.hasPartial) && <p className="text-warning">
+        <AlertTriangle className="inline size-4 mr-1 align-text-bottom" aria-hidden />
+        部分結果です。
+        {scan.truncated && '上限超過または読み取りエラーにより未確認の項目があります。'}
+        {report.hasPartial && 'サイズ上限を超えた Animator / Prefab の YAML は先頭 512 KiB のみ解析しています。'}
+      </p>}
       <p className="num text-sm text-muted-foreground">{scan.entriesScanned.toLocaleString()} 項目を走査 ·
         推定削減量 {(report.estimatedTextureSavingsBytes / 2 ** 20).toFixed(1)} MiB（解像度と元ファイル容量から概算）</p>
       {categories.map(([key, label]) => <details key={key}>
@@ -108,7 +115,21 @@ export function UnityQuestAuditPanel({ root, disabled, lock }: Props) {
         <button disabled={busy} onClick={() => void run('C# 保存', async () => {
           if (await exportTextFile(files[0].filename, files[0].content)) toast('C# を保存しました')
         })}>C# 保存</button>
+        <button disabled={busy} onClick={() => void run('レポート保存', async () => {
+          if (await exportTextFile(files[1].filename, files[1].content)) toast('レポートを保存しました')
+        })}>レポート (.md) 保存</button>
+        <button disabled={busy} onClick={() => void run('JSON 保存', async () => {
+          if (await exportTextFile(files[2].filename, files[2].content)) toast('JSON を保存しました')
+        })}>JSON 保存</button>
         <button disabled={busy} onClick={() => void run('コピー', () => copyCode(files[0].content))}>コピー</button>
+        {report.counts.animators > 0 && <button disabled={busy} onClick={() => {
+          const link = {
+            targetTab: 'calculators' as const,
+            presetParams: { panel: 'vrchat-animator-audit' },
+            returnLabel: 'Quest 互換性監査',
+          }
+          app().openDeepLink(link)
+        }}>Animator・MA 監査で詳細を見る</button>}
       </div>
       {root && !sample && <>
         <button className="primary min-h-11 whitespace-normal" disabled={busy || !!preview || restore}

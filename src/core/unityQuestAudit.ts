@@ -18,6 +18,18 @@ export const SAMPLE_UNITY_QUEST_AUDIT: UnityQuestAuditScan = {
   ],
   audio: [{ relativePath: 'Assets/Audio/Loop.wav', bytes: 3 * MiB }],
   meshes: [{ relativePath: 'Assets/Avatar/Model.fbx', bytes: 24 * MiB }],
+  animators: [
+    { relativePath: 'Assets/Avatar/FX.controller', name: 'FX', layerCount: 6, stateCount: 48,
+      anyStateTransitionCount: 12, writeDefaultsOn: 14, writeDefaultsOff: 9, parameterCount: 32, partial: false },
+    { relativePath: 'Assets/Avatar/Gesture.controller', name: 'Gesture', layerCount: 3, stateCount: 12,
+      anyStateTransitionCount: 0, writeDefaultsOn: 0, writeDefaultsOff: 12, parameterCount: 8, partial: false },
+  ],
+  prefabs: [
+    { relativePath: 'Assets/Avatar/Avatar.prefab', name: 'Avatar', hasAvatarDescriptor: true,
+      physBoneCount: 10, skinnedMeshCount: 4, meshRendererCount: 1, lightCount: 1, particleSystemCount: 1, partial: false },
+    { relativePath: 'Assets/Props/Chair.prefab', name: 'Chair', hasAvatarDescriptor: false,
+      physBoneCount: 0, skinnedMeshCount: 0, meshRendererCount: 1, lightCount: 0, particleSystemCount: 0, partial: false },
+  ],
 }
 
 export function isQuestShaderCompatible(name: string) {
@@ -34,11 +46,12 @@ function textureIssues(t: UnityQuestTexture) {
     t.textureCompression === 0 && '非圧縮', t.mipmapEnabled === false && 'ミップマップ無効'].filter(Boolean).join(' / ')
 }
 
-type Category = 'materials' | 'textures' | 'audio' | 'meshes'
+type Category = 'materials' | 'textures' | 'audio' | 'meshes' | 'animators' | 'prefabs'
 type Finding = { category: Category; relativePath: string; detail: string }
 export interface UnityQuestAuditReport {
   score: number
   status: 'ok' | 'warn' | 'critical'
+  hasPartial: boolean
   counts: Record<Category, number>
   findings: Finding[]
   estimatedTextureSavingsBytes: number
@@ -46,7 +59,7 @@ export interface UnityQuestAuditReport {
 
 export function evaluateUnityQuestAudit(scan: UnityQuestAuditScan): UnityQuestAuditReport {
   const findings: Finding[] = []
-  const counts = { materials: 0, textures: 0, audio: 0, meshes: 0 }
+  const counts: Record<Category, number> = { materials: 0, textures: 0, audio: 0, meshes: 0, animators: 0, prefabs: 0 }
   function add(category: Category, relativePath: string, detail: string) {
     findings.push({ category, relativePath, detail })
     counts[category]++
@@ -75,9 +88,60 @@ export function evaluateUnityQuestAudit(scan: UnityQuestAuditScan): UnityQuestAu
       if (file.bytes >= threshold * MiB) add(category, file.relativePath, (file.bytes / MiB).toFixed(1) + ' MiB')
     }
   }
-  const score = Math.max(0, 100 - incompatibleCount * 15 - counts.textures * 8 - counts.meshes * 5 - counts.audio * 3)
-  return { score, counts, findings, estimatedTextureSavingsBytes: Math.round(savings),
-    status: incompatibleCount || score < 60 ? 'critical' : findings.length || scan.truncated ? 'warn' : 'ok' }
+  const animators = scan.animators ?? []
+  const prefabs = scan.prefabs ?? []
+  let animatorPenalty = 0
+  let prefabPenalty = 0
+  let hasPartial = false
+  for (const a of animators) {
+    const issues: string[] = []
+    let penalty = 0
+    if (a.writeDefaultsOn > 0 && a.writeDefaultsOff > 0) {
+      issues.push(`WD 混在 (ON ${a.writeDefaultsOn} / OFF ${a.writeDefaultsOff})`)
+      penalty += 10
+    }
+    if (a.anyStateTransitionCount > 10) {
+      issues.push(`AnyState 遷移 ${a.anyStateTransitionCount} 件`)
+      penalty += 5
+    }
+    if (a.stateCount > 100) {
+      issues.push(`ステート ${a.stateCount} 件`)
+      penalty += 5
+    }
+    if (a.partial) {
+      hasPartial = true
+      if (issues.length) issues.push('先頭 512 KiB のみ解析')
+    }
+    if (issues.length) {
+      add('animators', a.relativePath, issues.join(' / '))
+      animatorPenalty += penalty
+    }
+  }
+  for (const p of prefabs) {
+    if (p.partial) hasPartial = true
+    const issues: string[] = []
+    let penalty = 0
+    if (p.hasAvatarDescriptor) {
+      if (p.skinnedMeshCount > 2) issues.push(`SkinnedMesh ${p.skinnedMeshCount}`)
+      if (p.physBoneCount > 8) issues.push(`PhysBone ${p.physBoneCount}`)
+      if (p.lightCount > 0) issues.push(`Light ${p.lightCount}`)
+      if (p.particleSystemCount > 0) issues.push(`Particle ${p.particleSystemCount}`)
+      if (issues.length) penalty = 8
+    } else {
+      if (p.lightCount > 2) issues.push(`Light ${p.lightCount}`)
+      if (p.skinnedMeshCount > 4) issues.push(`SkinnedMesh ${p.skinnedMeshCount}`)
+      if (issues.length) penalty = 5
+    }
+    if (p.partial && issues.length) issues.push('先頭 512 KiB のみ解析')
+    if (issues.length) {
+      add('prefabs', p.relativePath, `${p.hasAvatarDescriptor ? 'Avatar' : 'Prefab'} · ${issues.join(' / ')}`)
+      prefabPenalty += penalty
+    }
+  }
+  const score = Math.max(0, 100 - incompatibleCount * 15 - counts.textures * 8 - counts.meshes * 5 - counts.audio * 3
+    - animatorPenalty - prefabPenalty)
+  return { score, counts, findings, hasPartial, estimatedTextureSavingsBytes: Math.round(savings),
+    status: incompatibleCount || score < 60 ? 'critical' : findings.length || scan.truncated || hasPartial ? 'warn' : 'ok' }
 }
 
 function literal(value: string) {
@@ -149,9 +213,11 @@ ${manual.map(m => '        Debug.LogWarning(' + literal('手動でシェーダ�
 }
 #endif
 `
-  const labels = { materials: 'シェーダー要確認', textures: 'テクスチャ', meshes: 'メッシュ', audio: '音声' }
+  const labels = { materials: 'シェーダー要確認', textures: 'テクスチャ', meshes: 'メッシュ', audio: '音声',
+    animators: 'Animator', prefabs: 'Prefab / Avatar' }
   const markdown = ['# Quest 互換性監査', '', `スコア ${report.score}/100 · ${scan.entriesScanned} 項目を走査`,
     scan.truncated ? '部分結果です。未確認のアセットがあります。' : '',
+    ...(report.hasPartial ? ['', '> サイズ上限を超えた Animator / Prefab の YAML は先頭 512 KiB のみ解析しています。', ''] : []),
     `解像度から推定した削減量 約 ${(report.estimatedTextureSavingsBytes / MiB).toFixed(1)} MiB（元ファイル容量換算）`,
     '', 'Android のテクスチャを最大 1024 px、ASTC 6×6 に設定します。共通設定では非圧縮を圧縮に変更し、ミップマップを有効にします。',
     '未確認のシェーダーは互換性を確認し、非対応の場合は手動で変更してください。音声とメッシュは容量を確認してください。', '', '## 優先順',

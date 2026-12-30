@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { UnityQuestAuditScan } from '@/lib/tauriBridge'
+import type { UnityQuestAnimator, UnityQuestAuditScan, UnityQuestPrefab } from '@/lib/tauriBridge'
 import { buildUnityDeployFiles, unityEntry } from '../unityDirectDeploy'
 import { buildUnityPackage } from '../unityPackage'
 import {
@@ -11,20 +11,30 @@ const empty: UnityQuestAuditScan = {
   entriesScanned: 0, truncated: false, textures: [], materials: [], audio: [], meshes: [],
 }
 const bundle = (scan: UnityQuestAuditScan) => generateQuestAuditFixBundle(scan, evaluate(scan))
+const animator = (patch: Partial<UnityQuestAnimator> = {}): UnityQuestAnimator => ({
+  relativePath: 'Assets/Test.controller', name: 'Test', layerCount: 2, stateCount: 10,
+  anyStateTransitionCount: 0, writeDefaultsOn: 0, writeDefaultsOff: 10, parameterCount: 4, partial: false, ...patch,
+})
+const prefab = (patch: Partial<UnityQuestPrefab> = {}): UnityQuestPrefab => ({
+  relativePath: 'Assets/Test.prefab', name: 'Test', hasAvatarDescriptor: false,
+  physBoneCount: 0, skinnedMeshCount: 0, meshRendererCount: 1, lightCount: 0, particleSystemCount: 0, partial: false, ...patch,
+})
 
 describe('Quest asset audit', () => {
   it('scores clean and empty scans at 100 and warns about incomplete scans', () => {
-    expect(evaluate(empty)).toMatchObject({ score: 100, status: 'ok', findings: [], estimatedTextureSavingsBytes: 0 })
+    expect(evaluate(empty)).toMatchObject({ score: 100, status: 'ok', hasPartial: false, findings: [], estimatedTextureSavingsBytes: 0,
+      counts: { materials: 0, textures: 0, audio: 0, meshes: 0, animators: 0, prefabs: 0 } })
     expect(evaluate({ ...empty, textures: [sample.textures[2]], materials: [sample.materials[2]] }).score).toBe(100)
-    expect(evaluate({ ...empty, truncated: true }).status).toBe('warn')
+    expect(evaluate({ ...empty, truncated: true })).toMatchObject({ status: 'warn', hasPartial: false })
     expect(bundle(empty)[0].content).not.toContain('Assets/')
   })
 
   it('prioritizes incompatible materials and uses effective Android limits for savings', () => {
     const report = evaluate(sample)
-    expect(report).toMatchObject({ status: 'critical', score: 46, estimatedTextureSavingsBytes: 15 * 2 ** 20,
-      counts: { materials: 2, textures: 2, meshes: 1, audio: 1 } })
-    expect(report.findings.map(f => f.category)).toEqual(['materials', 'materials', 'textures', 'textures', 'meshes', 'audio'])
+    expect(report).toMatchObject({ status: 'critical', score: 23, estimatedTextureSavingsBytes: 15 * 2 ** 20,
+      counts: { materials: 2, textures: 2, meshes: 1, audio: 1, animators: 1, prefabs: 1 } })
+    expect(report.findings.map(f => f.category)).toEqual(
+      ['materials', 'materials', 'textures', 'textures', 'meshes', 'audio', 'animators', 'prefabs'])
     expect(evaluate({ ...empty, textures: sample.textures }).status).toBe('warn')
     expect(evaluate({ ...empty, materials: Array(100).fill(sample.materials[0]) }).score).toBe(0)
   })
@@ -97,6 +107,92 @@ describe('Quest asset audit', () => {
     expect(cs.content).not.toMatch(/Delete|Eyes\.(png|mat)/)
     expect(md.content).toContain('Quest 互換性監査')
     expect(JSON.parse(json.content)).toEqual({ scan: sample, report: evaluate(sample) })
+  })
+
+  it('keeps omitted animator and prefab arrays backward compatible', () => {
+    const legacy: UnityQuestAuditScan = { entriesScanned: 1, truncated: false, textures: [], materials: [], audio: [], meshes: [] }
+    expect('animators' in legacy).toBe(false)
+    expect('prefabs' in legacy).toBe(false)
+    expect(evaluate(legacy)).toMatchObject({ score: 100, status: 'ok', counts: { animators: 0, prefabs: 0 } })
+  })
+
+  it('flags animator WD mix, AnyState and state thresholds with stacking penalties', () => {
+    const clean = evaluate({ ...empty, animators: [animator()] })
+    expect(clean).toMatchObject({ score: 100, status: 'ok', counts: { animators: 0 } })
+
+    const wd = evaluate({ ...empty, animators: [animator({ writeDefaultsOn: 14, writeDefaultsOff: 9 })] })
+    expect(wd).toMatchObject({ score: 90, status: 'warn', counts: { animators: 1 } })
+    expect(wd.findings[0].detail).toBe('WD 混在 (ON 14 / OFF 9)')
+
+    expect(evaluate({ ...empty, animators: [animator({ anyStateTransitionCount: 10 })] }).counts.animators).toBe(0)
+    const anyState = evaluate({ ...empty, animators: [animator({ anyStateTransitionCount: 11 })] })
+    expect(anyState).toMatchObject({ score: 95, counts: { animators: 1 } })
+    expect(anyState.findings[0].detail).toBe('AnyState 遷移 11 件')
+
+    expect(evaluate({ ...empty, animators: [animator({ stateCount: 100 })] }).counts.animators).toBe(0)
+    const states = evaluate({ ...empty, animators: [animator({ stateCount: 101 })] })
+    expect(states).toMatchObject({ score: 95, counts: { animators: 1 } })
+    expect(states.findings[0].detail).toBe('ステート 101 件')
+
+    const combined = evaluate({ ...empty,
+      animators: [animator({ writeDefaultsOn: 14, writeDefaultsOff: 9, anyStateTransitionCount: 12, stateCount: 120 })] })
+    expect(combined).toMatchObject({ score: 80, counts: { animators: 1 } })
+    expect(combined.findings[0].detail).toBe('WD 混在 (ON 14 / OFF 9) / AnyState 遷移 12 件 / ステート 120 件')
+  })
+
+  it('applies avatar and prop prefab thresholds once per flagged prefab', () => {
+    const avatar = (patch: Partial<UnityQuestPrefab>) => prefab({ hasAvatarDescriptor: true, ...patch })
+    expect(evaluate({ ...empty, prefabs: [
+      avatar({ skinnedMeshCount: 2, physBoneCount: 8, lightCount: 0, particleSystemCount: 0 }),
+    ] }).counts.prefabs).toBe(0)
+
+    for (const patch of [{ skinnedMeshCount: 3 }, { physBoneCount: 9 }, { lightCount: 1 }, { particleSystemCount: 1 }]) {
+      const report = evaluate({ ...empty, prefabs: [avatar(patch)] })
+      expect(report).toMatchObject({ score: 92, status: 'warn', counts: { prefabs: 1 } })
+    }
+
+    const flagged = evaluate({ ...empty, prefabs: [avatar({
+      skinnedMeshCount: 4, physBoneCount: 10, lightCount: 1, particleSystemCount: 1,
+    })] })
+    expect(flagged).toMatchObject({ score: 92, status: 'warn', counts: { prefabs: 1 } })
+    expect(flagged.findings[0].detail).toBe('Avatar · SkinnedMesh 4 / PhysBone 10 / Light 1 / Particle 1')
+
+    expect(evaluate({ ...empty, prefabs: [
+      prefab({ skinnedMeshCount: 4, lightCount: 2 }),
+    ] }).counts.prefabs).toBe(0)
+    for (const patch of [{ skinnedMeshCount: 5 }, { lightCount: 3 }]) {
+      const report = evaluate({ ...empty, prefabs: [prefab(patch)] })
+      expect(report).toMatchObject({ score: 95, status: 'warn', counts: { prefabs: 1 } })
+    }
+  })
+
+  it.each([
+    { asset: 'Animator', scan: { ...empty, animators: [animator({ partial: true })] } },
+    { asset: 'Prefab', scan: { ...empty, prefabs: [prefab({ partial: true })] } },
+  ])('warns in Markdown for a partial $asset in an untruncated scan with no findings', ({ scan }) => {
+    const report = evaluate(scan)
+    expect(report).toMatchObject({ score: 100, status: 'warn', hasPartial: true, findings: [] })
+    const [, markdown] = generateQuestAuditFixBundle(scan, report)
+    expect(markdown.content).toContain('先頭 512 KiB のみ解析しています。')
+  })
+
+  it('notes partial parsing in an Animator finding', () => {
+    const flagged = evaluate({ ...empty, animators: [animator({ writeDefaultsOn: 2, partial: true })] })
+    expect(flagged.findings[0].detail).toBe('WD 混在 (ON 2 / OFF 10) / 先頭 512 KiB のみ解析')
+  })
+
+  it('includes animator and prefab findings in markdown and JSON reports', () => {
+    const [, md, json] = bundle(sample)
+    expect(md.content).toContain('Animator ' + JSON.stringify(sample.animators![0].relativePath))
+    expect(md.content).toContain('Prefab / Avatar ' + JSON.stringify(sample.prefabs![0].relativePath))
+    expect(md.content).toContain('WD 混在 (ON 14 / OFF 9)')
+    expect(md.content).toContain('AnyState 遷移 12 件')
+    expect(md.content).toContain('Avatar · SkinnedMesh 4 / PhysBone 10 / Light 1 / Particle 1')
+    const parsed = JSON.parse(json.content)
+    expect(parsed.scan.animators).toEqual(sample.animators)
+    expect(parsed.scan.prefabs).toEqual(sample.prefabs)
+    expect(parsed.report.findings.map((f: { category: string }) => f.category))
+      .toEqual(expect.arrayContaining(['animators', 'prefabs']))
   })
 
   it('routes only C# under Editor for package and direct deploy', () => {
