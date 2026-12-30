@@ -43,6 +43,7 @@ export const CALCULATOR_PANELS = [
   { id: 'audiolink-postprocess-budget', name: 'AudioLink・PP 負荷', keywords: 'VRChat World AudioLink PostProcess Bloom AO DoF Quest フォールバック GPU VRAM', category: 'vrchat' },
   { id: 'vrchat-audio-budget', name: 'オーディオ・ボイス', keywords: 'VRChat World Avatar Audio Voice ONSP SpatialAudio Vorbis Streaming Quest RAM CPU 距離減衰', category: 'vrchat' },
   { id: 'vrchat-memory-budget', name: 'メモリ・DL容量', commandLabel: 'メモリ・DL容量予算', keywords: 'VRChat World Avatar VRAM AssetBundle テクスチャ BlendShape ライトマップ ダウンロード Quest PC', category: 'vrchat' },
+  { id: 'vrchat-lod-shader-budget', name: 'LOD・Shader 予算', commandLabel: 'Shader Fallback ＆ LOD 予算', category: 'vrchat', keywords: 'VRChat LOD LODGroup Shader Fallback VRCFallback lilToon Poiyomi Quest GPU SetPass 三角形' },
 ] as const
 
 export const MODEL_AUDIT_CATEGORY = 'model-audit'
