@@ -31,14 +31,14 @@ it.each(CALCULATOR_PANELS.map(({ id }, index) => ({ id, index })))(
 )
 
 describe('calculator category filter', () => {
-  it('covers all 22 panels across categories without duplicates', () => {
+  it('covers all 23 panels across categories without duplicates', () => {
     const all = filterCalculatorPanels('all', '')
-    expect(all).toHaveLength(22)
+    expect(all).toHaveLength(23)
     const categorized = CALCULATOR_CATEGORIES.filter((item) => item.id !== 'all')
       .flatMap((item) => filterCalculatorPanels(item.id, ''))
-    expect(categorized).toHaveLength(22)
-    expect(new Set(categorized.map((panel) => panel.id)).size).toBe(22)
-    expect(new Set(all.map((panel) => panel.id)).size).toBe(22)
+    expect(categorized).toHaveLength(23)
+    expect(new Set(categorized.map((panel) => panel.id)).size).toBe(23)
+    expect(new Set(all.map((panel) => panel.id)).size).toBe(23)
     expect(filterCalculatorPanels('audit', '').map((panel) => panel.id)).toEqual([
       'profiler-log', 'model-audit', 'store-preflight',
     ])
@@ -211,7 +211,7 @@ describe('custom headset from the optics panel', () => {
 })
 
 it('uses the work panel settings for the fifth calculator', () => {
-  expect(CALCULATOR_PANELS).toHaveLength(19)
+  expect(CALCULATOR_PANELS).toHaveLength(20)
   const index = CALCULATOR_PANELS.findIndex(panel => panel.id === 'spatial-ui')
   expect(resolveInputs(calculatorFields(index, {}), {})).toEqual({
     values: { distanceM: 1.5, canvasWidthM: 1, canvasWidthPx: 1920, fontSizePx: 32 },
