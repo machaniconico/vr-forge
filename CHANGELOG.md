@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [1.1.0]
+
+- **Phase 63 | Udon PlayerData 永続化**　永続化スキーマを設計し、100 KiB の容量を診断できます。データ保護に対応した UdonSharp（U#）と Unity Editor 用 C# を生成できます。
+- **Phase 64 | Shader Fallback・LOD 予算**　PC / Quest の最適化前後と距離別の負荷をシミュレーションできます。`Material.GetTag` と Quest 許可シェーダーの完全一致による監査を行う Unity Editor 用 C# を生成できます。
+- **Phase 65 | Animator・Modular Avatar 構造監査**　Write Defaults（WD）の混在と 256 bit の同期予算を確認できます。コントローラー間の WD 混在を監査する Unity Editor 用 C# を生成できます。
+- **Phase 66 | Helium High 視覚監査の反映**　2 カラムの入力ラベルを整列し、注意アイコンを併記して判定を確認しやすくしました。
+
 ## [1.0.0]
 
 - **Phase 59 | Academy ＆ Portfolio Studio 拡充**　専門用語を 12 語追加して計 136 語とし、`Ctrl+K` から用語を検索できるようにしました。Portfolio Studio に STAR テンプレート 4 種を追加し、計 8 種に拡充しました。

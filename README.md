@@ -1,4 +1,4 @@
-# VR Forge v1.0.0
+# VR Forge v1.1.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -112,6 +112,13 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 - **Phase 60 | Calculators と Studio の操作改善**　Calculators の 21 タブにカテゴリフィルタとクイック検索を追加しました。VRChat・Unity 素材の 12 モードはカテゴリで切り替えられ、mode ディープリンクに対応します。
 - **Phase 61 | Helium High 視覚監査の反映**　Studio のモード選択を折り返し表示し、主要ボタンを `.primary` に統一しました。Portfolio のテンプレートを初期状態で折りたたみ、2 行の全文表示とプレビューの暗色読み込みに対応しました。
 
+## Phase 63〜66 の追加機能
+
+- **Phase 63 | Udon PlayerData 永続化**　永続化スキーマを設計し、100 KiB の容量を診断できます。データ保護に対応した UdonSharp（U#）と Unity Editor 用 C# を生成できます。
+- **Phase 64 | Shader Fallback・LOD 予算**　PC / Quest の最適化前後と距離別の負荷をシミュレーションできます。`Material.GetTag` と Quest 許可シェーダーの完全一致による監査を行う Unity Editor 用 C# を生成できます。
+- **Phase 65 | Animator・Modular Avatar 構造監査**　Write Defaults（WD）の混在と 256 bit の同期予算を確認できます。コントローラー間の WD 混在を監査する Unity Editor 用 C# を生成できます。
+- **Phase 66 | Helium High 視覚監査の反映**　2 カラムの入力ラベルを整列し、注意アイコンを併記して判定を確認しやすくしました。
+
 ## 主な機能（7 ワークスペース）
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
@@ -137,7 +144,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v1.0.0
+node scripts/check-release-version.mjs v1.1.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
