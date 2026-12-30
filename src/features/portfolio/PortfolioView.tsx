@@ -30,6 +30,10 @@ const templateLabelLines: Partial<Record<string, readonly [string, string]>> = {
   'hand-tracking': ['OpenXR 26 関節', 'ハンドトラッキング誤検出低減'],
   'texture-budget': ['Quest 向け ASTC 圧縮', 'VRAM 最適化パイプライン'],
   'xr-ci': ['XR パフォーマンス回帰 CI', 'クラッシュ解析運用'],
+  'vrchat-avatar-opt': ['VRChat アバター', 'PhysBone 最適化'],
+  'vrchat-world-render': ['VRChat ワールド描画', 'ライティング最適化'],
+  'vrchat-udon-audio': ['VRChat Udon 同期', '空間オーディオ最適化'],
+  'vrchat-memory-preflight': ['VRChat メモリ・DL 容量', '公開プリフライト'],
 }
 
 const profileFields = {
@@ -61,8 +65,10 @@ function Preview({ input }: { input: PortfolioInput }) {
   const previewFrame = useRef<HTMLIFrameElement>(null)
   // Focus inside a sandboxed browsing context does not match :focus-visible on its host.
   useEffect(() => {
-    const frame = previewFrame.current!
-    const mark = () => frame.classList.toggle('frame-focus', document.activeElement === frame)
+    const mark = () => {
+      const frame = previewFrame.current
+      frame?.classList.toggle('frame-focus', document.activeElement === frame)
+    }
     window.addEventListener('blur', mark)
     window.addEventListener('focus', mark)
     document.addEventListener('focusin', mark)
@@ -74,9 +80,11 @@ function Preview({ input }: { input: PortfolioInput }) {
   }, [])
   const [print, toggle] = useState(false),
     [html, set] = useState(''),
-    [loading, busy] = useState(true)
+    [loading, busy] = useState(true),
+    [frameReady, setFrameReady] = useState(false)
   useEffect(() => {
     busy(true)
+    setFrameReady(false)
     const timer = setTimeout(() => {
       const doc = buildStandalonePortfolioHtml(input, { preview: true })
       set(print ? doc.replace('@media print', '@media all') : doc)
@@ -88,7 +96,6 @@ function Preview({ input }: { input: PortfolioInput }) {
     <>
       <div className="spread px-3 py-2">
         <h2>プレビュー</h2>
-        {loading && <small role="status">更新中</small>}
         <div className="segmented" role="group" aria-label="プレビュー形式">
           <button aria-pressed={!print} onClick={() => toggle(false)}>
             画面
@@ -98,7 +105,18 @@ function Preview({ input }: { input: PortfolioInput }) {
           </button>
         </div>
       </div>
-      <iframe ref={previewFrame} sandbox="" title="提出プレビュー" className="w-full flex-1" srcDoc={html} />
+      <div className="relative flex min-h-0 flex-1 bg-surface-0">
+        {!frameReady && (
+          <div className="absolute inset-0 grid place-items-center p-3 text-sm text-muted-foreground" role="status">
+            プレビューを生成しています…
+          </div>
+        )}
+        {!loading && html && (
+          <iframe ref={previewFrame} sandbox="" title="提出プレビュー"
+            className={`w-full bg-surface-0 ${frameReady ? '' : 'invisible'}`}
+            srcDoc={html} onLoad={() => setFrameReady(true)} />
+        )}
+      </div>
     </>
   )
 }
@@ -526,20 +544,22 @@ export default function PortfolioView() {
             </button>
           </div>
           <div className="scroll p-1">
-            <div role="group" aria-label="テンプレートから新規作成" className="grid gap-2 border-y px-1 py-2">
-              <h3>テンプレートから新規作成</h3>
-              {PORTFOLIO_TEMPLATES.map((template) => (
-                <button key={template.id} className="portfolio-template" title={template.title} aria-label={template.title}
-                  onClick={() => createWork(artifactFromTemplate(template))}>
-                  <Plus className="shrink-0 text-accent" aria-hidden="true" />
-                  <span className="min-w-0">
-                    {(templateLabelLines[template.id] ?? [template.title]).map(line => (
-                      <span key={line} className="block truncate">{line}</span>
-                    ))}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <details className="border-y px-1">
+              <summary className="min-h-11 text-xs leading-6">テンプレートから新規作成（{PORTFOLIO_TEMPLATES.length} 種）</summary>
+              <div role="group" aria-label="テンプレートから新規作成" className="grid gap-2 pb-2">
+                {PORTFOLIO_TEMPLATES.map((template) => (
+                  <button key={template.id} className="portfolio-template" title={template.title} aria-label={template.title}
+                    onClick={() => createWork(artifactFromTemplate(template))}>
+                    <Plus className="shrink-0 text-accent" aria-hidden="true" />
+                    <span className="min-w-0 whitespace-normal wrap-anywhere">
+                      {(templateLabelLines[template.id] ?? [template.title]).map(line => (
+                        <span key={line} className="block">{line}</span>
+                      ))}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </details>
             {s.artifacts.map((a, i) => (
               <div key={a.id} className="flex items-center gap-1">
                 <input

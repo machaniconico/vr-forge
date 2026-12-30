@@ -1167,9 +1167,9 @@ export function VrchatAssetStudioPanel() {
         {assetCategories.map(({ id: categoryId, label }) => <button key={categoryId} type="button"
           aria-pressed={category === categoryId} onClick={() => chooseCategory(categoryId)}>{label}</button>)}
       </div>
-      <div className="row min-w-0 shrink-0 overflow-x-auto p-1 scroll-px-1" role="group" aria-label="素材の種類">
-        {visibleModes.map(({ label, i }) => <button key={label} aria-pressed={mode === i}
-          className={mode === i ? 'shrink-0 whitespace-nowrap primary' : 'shrink-0 whitespace-nowrap'}
+      <div className="row min-w-0 shrink-0 flex-wrap p-1" role="group" aria-label="素材の種類">
+        {visibleModes.map(({ label, i }) => <button key={label} type="button" aria-pressed={mode === i}
+          className="max-w-full whitespace-normal aria-pressed:border-accent aria-pressed:text-accent"
           onClick={() => selectMode(i)}>{label}</button>)}
       </div>
     </div>
