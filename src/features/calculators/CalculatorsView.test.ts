@@ -78,6 +78,10 @@ describe('vrchat asset deep links', () => {
         targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 'contacts' },
       })
       expect(useAppStore.getState().studio.vrchatAssetMode).toBe(9)
+      useAppStore.getState().openDeepLink({
+        targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode: 'playerdata' },
+      })
+      expect(useAppStore.getState().studio.vrchatAssetMode).toBe(12)
     } finally {
       useAppStore.setState(useAppStore.getInitialState(), true)
     }
@@ -86,7 +90,7 @@ describe('vrchat asset deep links', () => {
   it('ignores out-of-range and unknown modes', () => {
     try {
       useAppStore.setState({ studio: { ...useAppStore.getInitialState().studio, vrchatAssetMode: 3 } })
-      for (const mode of [12, -1, 1.5, 'unknown']) {
+      for (const mode of [13, -1, 1.5, 'unknown']) {
         useAppStore.getState().openDeepLink({
           targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode },
         })

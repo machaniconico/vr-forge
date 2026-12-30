@@ -6,6 +6,8 @@ import { FX_EXPRESSION_PRESETS, buildFxExpressionOscPad, type FxExpressionDesign
 import { VrchatFxExpressionsEditor } from './VrchatFxExpressionsEditor'
 import { CONSTRAINT_DESIGN_PRESETS, buildConstraintOscPad, type ConstraintDesignSpec } from '@/core/vrchatConstraints'
 import { VrchatConstraintsEditor } from './VrchatConstraintsEditor'
+import { PLAYER_DATA_PRESETS, type PlayerDataSpec } from '@/core/vrchatPlayerData'
+import { VrchatPlayerDataEditor } from './VrchatPlayerDataEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -1112,7 +1114,10 @@ const constraintTools = {
 }
 export type ConstraintEditorProps = Editor<ConstraintDesignSpec> & { tools: typeof constraintTools }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint']
+const playerDataTools = { Split, Files, fields, preset, nextName, packageAction, textEntries }
+export type PlayerDataEditorProps = Editor<PlayerDataSpec> & { tools: typeof playerDataTools }
+
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint', 'Udon PlayerData']
 const assetCategories = [
   { id: 'all', label: 'すべて' },
   { id: 'material', label: '素材・見た目' },
@@ -1123,15 +1128,16 @@ type AssetCategory = (typeof assetCategories)[number]['id']
 const assetCategoryModes: Record<Exclude<AssetCategory, 'all'>, readonly number[]> = {
   material: [0, 3, 5, 6],
   avatar: [1, 4, 8, 9, 10, 11],
-  world: [2, 7],
+  world: [2, 7, 12],
 }
 export function VrchatAssetStudioPanel() {
   const draft = useAppStore(s => s.studio.avatarGimmickDraft)
   const contactDraft = useAppStore(s => s.studio.contactDesignDraft)
   const fxDraft = useAppStore(s => s.studio.fxExpressionDraft)
   const constraintDraft = useAppStore(s => s.studio.constraintDesignDraft)
+  const playerDataDraft = useAppStore(s => s.studio.playerDataDraft)
   const restoredMode = useAppStore(s => s.studio.vrchatAssetMode)
-  const [mode, select] = useState(restoredMode ?? (constraintDraft ? 11 : fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
+  const [mode, select] = useState(restoredMode ?? (playerDataDraft ? 12 : constraintDraft ? 11 : fxDraft ? 10 : contactDraft ? 9 : draft ? 1 : 0))
   const [category, setCategory] = useState<AssetCategory>('all')
   const selectMode = (next: number) => {
     select(next)
@@ -1154,6 +1160,7 @@ export function VrchatAssetStudioPanel() {
   const setContact = (contactDesignDraft: ContactDesignSpec) => app().setStudio({ contactDesignDraft })
   const setFxExpression = (fxExpressionDraft: FxExpressionDesignSpec) => app().setStudio({ fxExpressionDraft })
   const setConstraintDesign = (constraintDesignDraft: ConstraintDesignSpec) => app().setStudio({ constraintDesignDraft })
+  const setPlayerData = (playerDataDraft: PlayerDataSpec) => app().setStudio({ playerDataDraft })
   const [world, setWorld] = useState(WORLD_PACK_PRESETS[0])
   const [rank, setRank] = useState(AVATAR_RANK_PRESETS[0])
   const [udon, setUdon] = useState(UDON_PRESETS[0])
@@ -1185,5 +1192,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 9 && <VrchatContactsEditor input={contactDraft ?? CONTACT_DESIGN_PRESETS[0]} change={setContact} tools={contactTools} />}
     {mode === 10 && <VrchatFxExpressionsEditor input={fxDraft ?? FX_EXPRESSION_PRESETS[0]} change={setFxExpression} tools={fxExpressionTools} />}
     {mode === 11 && <VrchatConstraintsEditor input={constraintDraft ?? CONSTRAINT_DESIGN_PRESETS[0]} change={setConstraintDesign} tools={constraintTools} />}
+    {mode === 12 && <VrchatPlayerDataEditor input={playerDataDraft ?? PLAYER_DATA_PRESETS[0]} change={setPlayerData} tools={playerDataTools} />}
   </UnityTarget>
 }
