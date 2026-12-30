@@ -1216,6 +1216,36 @@ pub struct UnityQuestAuditScan {
     materials: Vec<QuestMaterial>,
     audio: Vec<QuestFile>,
     meshes: Vec<QuestFile>,
+    animators: Vec<QuestAnimator>,
+    prefabs: Vec<QuestPrefab>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct QuestAnimator {
+    relative_path: String,
+    name: String,
+    layer_count: usize,
+    state_count: usize,
+    any_state_transition_count: usize,
+    write_defaults_on: usize,
+    write_defaults_off: usize,
+    parameter_count: usize,
+    partial: bool,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct QuestPrefab {
+    relative_path: String,
+    name: String,
+    has_avatar_descriptor: bool,
+    phys_bone_count: usize,
+    skinned_mesh_count: usize,
+    mesh_renderer_count: usize,
+    light_count: usize,
+    particle_system_count: usize,
+    partial: bool,
 }
 
 #[derive(Serialize)]
@@ -1362,6 +1392,318 @@ fn quest_material(path: String, text: &str) -> (String, QuestMaterial) {
     )
 }
 
+const QUEST_YAML_LIMIT: u64 = 512 * 1024;
+
+fn unity_documents(text: &str, partial: bool) -> Vec<&str> {
+    let text = if partial {
+        &text[..text.rfind('\n').map_or(0, |i| i + 1)]
+    } else {
+        text
+    };
+    let mut docs = Vec::new();
+    let mut start = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("--- !u!") {
+            if let Some(previous) = start {
+                docs.push(&text[previous..offset]);
+            }
+            start = Some(offset);
+        }
+        offset += line.len();
+    }
+    if let Some(previous) = start {
+        docs.push(&text[previous..]);
+    }
+    docs
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+fn is_unity_doc(doc: &str, token: &str, class: &str) -> bool {
+    let mut lines = doc
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .peekable();
+    let header = lines.next_if(|line| line.starts_with("--- !u!"));
+    header.and_then(|line| line.split_whitespace().nth(1)) == Some(token)
+        || lines.next().is_some_and(|line| line.trim_end() == class)
+}
+
+fn count_yaml_list(doc: &str, key: &str, prefixes: &[&str]) -> usize {
+    let mut lines = doc.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        let Some(rest) = trimmed
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'))
+        else {
+            continue;
+        };
+        if matches!(rest.trim(), "[]" | "[ ]") {
+            return 0;
+        }
+        let key_indent = indent_of(line);
+        let mut list_indent = None;
+        let mut count = 0;
+        for sub in lines.by_ref() {
+            let item = sub.trim_start();
+            if item.is_empty() {
+                continue;
+            }
+            let indent = indent_of(sub);
+            let is_item = item.starts_with("- ") || item == "-";
+            let item_indent = match list_indent {
+                Some(existing) => existing,
+                None => {
+                    if !is_item || indent < key_indent {
+                        break;
+                    }
+                    list_indent = Some(indent);
+                    indent
+                }
+            };
+            if indent < item_indent || (indent == key_indent && !is_item) {
+                break;
+            }
+            if indent == item_indent && is_item && prefixes.iter().any(|p| item.starts_with(p)) {
+                count += 1;
+            }
+        }
+        return count;
+    }
+    0
+}
+
+fn quest_file_stem(filename: &str) -> String {
+    let stem = Path::new(filename)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(filename);
+    stem.chars().take(256).collect()
+}
+
+fn unity_direct_fields(doc: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut fields = doc
+        .lines()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .peekable();
+    fields.next_if(|line| indent_of(line) == 0);
+    let indent = fields.peek().map_or(0, |line| indent_of(line));
+    fields
+        .take_while(move |line| indent > 0 && indent_of(line) >= indent)
+        .filter(move |line| indent_of(line) == indent)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim(), value.trim()))
+}
+
+fn unquote_yaml_scalar(value: &str) -> Option<String> {
+    let value = value.trim();
+    match value.as_bytes() {
+        [b'\'', .., b'\''] => {
+            let inner = &value[1..value.len() - 1];
+            if inner.replace("''", "").contains('\'') {
+                return None;
+            }
+            Some(inner.replace("''", "'"))
+        }
+        [b'"', .., b'"'] => decode_yaml_string(&value[1..value.len() - 1]),
+        [b'\'' | b'"', ..] => None,
+        _ => Some(value.to_owned()),
+    }
+}
+
+fn decode_yaml_string(value: &str) -> Option<String> {
+    fn hex(chars: &mut std::str::Chars<'_>, digits: usize) -> Option<u32> {
+        (0..digits).try_fold(0, |n, _| Some(n * 16 + chars.next()?.to_digit(16)?))
+    }
+
+    let mut decoded = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            decoded.push(c);
+            continue;
+        }
+        decoded.push(match chars.next()? {
+            '"' => '"',
+            '\\' => '\\',
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            'x' => char::from_u32(hex(&mut chars, 2)?)?,
+            'U' => char::from_u32(hex(&mut chars, 8)?)?,
+            'u' => {
+                let first = hex(&mut chars, 4)?;
+                if (0xd800..=0xdbff).contains(&first) {
+                    if chars.next()? != '\\' || chars.next()? != 'u' {
+                        return None;
+                    }
+                    let second = hex(&mut chars, 4)?;
+                    char::decode_utf16([first as u16, second as u16])
+                        .next()?
+                        .ok()?
+                } else {
+                    char::from_u32(first)?
+                }
+            }
+            _ => return None,
+        });
+    }
+    Some(decoded)
+}
+
+fn quest_animator(
+    relative_path: String,
+    stem: String,
+    text: &str,
+    partial: bool,
+) -> QuestAnimator {
+    let mut name = None;
+    let mut layer_count = 0;
+    let mut state_count = 0;
+    let mut any_state_transition_count = 0;
+    let mut write_defaults_on = 0;
+    let mut write_defaults_off = 0;
+    let mut parameter_count = 0;
+    for doc in unity_documents(text, partial) {
+        if is_unity_doc(doc, "!u!91", "AnimatorController:") {
+            if name.is_none() {
+                name = unity_direct_fields(doc)
+                    .find(|(key, _)| *key == "m_Name")
+                    .and_then(|(_, value)| unquote_yaml_scalar(value))
+                    .filter(|value| !value.is_empty())
+                    .map(|value| value.chars().take(256).collect());
+            }
+            layer_count += count_yaml_list(
+                doc,
+                "m_AnimatorLayers",
+                &["- serializedVersion:", "- m_Name:"],
+            );
+            parameter_count += count_yaml_list(doc, "m_AnimatorParameters", &["- m_Name:"]);
+        } else if is_unity_doc(doc, "!u!1102", "AnimatorState:") {
+            state_count += 1;
+            for line in doc.lines() {
+                if let Some(value) = line.trim_start().strip_prefix("m_WriteDefaultValues:") {
+                    match value.trim() {
+                        "1" => write_defaults_on += 1,
+                        "0" => write_defaults_off += 1,
+                        _ => {}
+                    }
+                }
+            }
+        } else if is_unity_doc(doc, "!u!1107", "AnimatorStateMachine:") {
+            any_state_transition_count += count_yaml_list(
+                doc,
+                "m_AnyStateTransitions",
+                &["- {fileID:", "- fileID:"],
+            );
+        }
+    }
+    QuestAnimator {
+        relative_path,
+        name: name.unwrap_or(stem),
+        layer_count,
+        state_count,
+        any_state_transition_count,
+        write_defaults_on,
+        write_defaults_off,
+        parameter_count,
+        partial,
+    }
+}
+
+fn quest_prefab(
+    relative_path: String,
+    stem: String,
+    text: &str,
+    partial: bool,
+) -> QuestPrefab {
+    let mut has_avatar_descriptor = false;
+    let mut phys_bone_count = 0;
+    let mut skinned_mesh_count = 0;
+    let mut mesh_renderer_count = 0;
+    let mut light_count = 0;
+    let mut particle_system_count = 0;
+    for doc in unity_documents(text, partial) {
+        if is_unity_doc(doc, "!u!137", "SkinnedMeshRenderer:") {
+            skinned_mesh_count += 1;
+        }
+        if is_unity_doc(doc, "!u!23", "MeshRenderer:") {
+            mesh_renderer_count += 1;
+        }
+        if is_unity_doc(doc, "!u!108", "Light:") {
+            light_count += 1;
+        }
+        if is_unity_doc(doc, "!u!198", "ParticleSystem:") {
+            particle_system_count += 1;
+        }
+        if !is_unity_doc(doc, "!u!114", "MonoBehaviour:") {
+            continue;
+        }
+
+        let mut lip_sync = false;
+        let mut custom_expressions_or_view_position = false;
+        let mut pull = false;
+        let mut spring = false;
+        let mut stiffness = false;
+        let mut phys_bone_class = false;
+        for (key, value) in unity_direct_fields(doc) {
+            match key {
+                "baseAnimationLayers" => has_avatar_descriptor = true,
+                "lipSync" => lip_sync = true,
+                "customExpressions" | "ViewPosition" => custom_expressions_or_view_position = true,
+                "pull" => pull = true,
+                "spring" => spring = true,
+                "stiffness" => stiffness = true,
+                "m_EditorClassIdentifier" | "m_Name" => {
+                    let Some(class) = unquote_yaml_scalar(value) else {
+                        continue;
+                    };
+                    phys_bone_class |= class == "VRCPhysBone"
+                        || class.ends_with("::VRCPhysBone")
+                        || class.ends_with(".VRCPhysBone");
+                }
+                _ => {}
+            }
+        }
+        has_avatar_descriptor |= lip_sync && custom_expressions_or_view_position;
+        if phys_bone_class || (pull && spring && stiffness) {
+            phys_bone_count += 1;
+        }
+    }
+    QuestPrefab {
+        relative_path,
+        name: stem,
+        has_avatar_descriptor,
+        phys_bone_count,
+        skinned_mesh_count,
+        mesh_renderer_count,
+        light_count,
+        particle_system_count,
+        partial,
+    }
+}
+
+fn read_quest_yaml(path: &Path) -> io::Result<(String, bool)> {
+    let meta = fs::symlink_metadata(path)?;
+    if crate::storage::is_link(&meta) {
+        return Ok((String::new(), false));
+    }
+    let mut data = read_prefix(path, &meta, QUEST_YAML_LIMIT + 1)?;
+    let partial = data.len() as u64 > QUEST_YAML_LIMIT;
+    data.truncate(QUEST_YAML_LIMIT as usize);
+    Ok((
+        String::from_utf8_lossy(&data)
+            .trim_start_matches('\u{feff}')
+            .to_owned(),
+        partial,
+    ))
+}
+
 fn quest_scan(
     root: &Directory,
     limit: usize,
@@ -1506,6 +1848,34 @@ fn quest_scan(
             "wav" | "aiff" if bytes >= MIB => scan.audio.push(file),
             "mp3" | "ogg" if bytes >= 2 * MIB => scan.audio.push(file),
             "fbx" | "obj" | "blend" if bytes >= 15 * MIB => scan.meshes.push(file),
+            "controller" | "prefab" => {
+                if start.elapsed() >= duration {
+                    scan.truncated = true;
+                    continue;
+                }
+                match read_quest_yaml(&path) {
+                    Ok((text, partial)) => {
+                        let stem = quest_file_stem(filename);
+                        if extension == "controller" {
+                            scan.animators.push(quest_animator(
+                                file.relative_path,
+                                stem,
+                                &text,
+                                partial,
+                            ));
+                        } else {
+                            scan.prefabs.push(quest_prefab(
+                                file.relative_path,
+                                stem,
+                                &text,
+                                partial,
+                            ));
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => scan.truncated = true,
+                }
+            }
             _ => {}
         }
     }
@@ -1551,6 +1921,31 @@ fn quest_scan(
         scan.truncated |= files.len() > 50;
         files.truncate(50);
     }
+    scan.animators.sort_by(|a, b| {
+        let a_mix = a.write_defaults_on > 0 && a.write_defaults_off > 0;
+        let b_mix = b.write_defaults_on > 0 && b.write_defaults_off > 0;
+        b_mix
+            .cmp(&a_mix)
+            .then_with(|| {
+                b.any_state_transition_count
+                    .cmp(&a.any_state_transition_count)
+            })
+            .then_with(|| b.state_count.cmp(&a.state_count))
+            .then_with(|| a.relative_path.cmp(&b.relative_path))
+    });
+    scan.truncated |= scan.animators.len() > 50;
+    scan.animators.truncate(50);
+    scan.prefabs.sort_by(|a, b| {
+        let score = |p: &QuestPrefab| {
+            p.light_count + p.phys_bone_count + p.skinned_mesh_count
+        };
+        b.has_avatar_descriptor
+            .cmp(&a.has_avatar_descriptor)
+            .then_with(|| score(b).cmp(&score(a)))
+            .then_with(|| a.relative_path.cmp(&b.relative_path))
+    });
+    scan.truncated |= scan.prefabs.len() > 50;
+    scan.prefabs.truncate(50);
     root.check_location()?;
     Ok(scan)
 }
@@ -2907,6 +3302,394 @@ mod tests {
         assert!(scan.materials.is_empty());
         assert_eq!(scan.textures[0].max_texture_size, 0);
     }
+    #[test]
+    fn quest_decodes_animator_names() {
+        for (scalar, expected) in [
+            ("'[FX] Main'", "[FX] Main"),
+            ("'Avatar''s FX'", "Avatar's FX"),
+            (r#"""FX"""#, r#""FX""#),
+            (r#""\u30A2\u30D0""#, "アバ"),
+            (r#""\x41\uD83D\uDE00\U0001F600""#, "A😀😀"),
+            (r#""\"\\\n\t\r""#, "\"\\\n\t\r"),
+            (r#""\uD800\u0041""#, "Avatar"),
+            (r#""\uDC00""#, "Avatar"),
+            (r#""\U00110000""#, "Avatar"),
+            (r#""\xF""#, "Avatar"),
+            (r#""FX\q""#, "Avatar"),
+            ("\"\\u30A2\\u30D0\\\n    \\u30BF\"", "Avatar"),
+            ("'Main\n    FX'", "Avatar"),
+            ("'Avatar ''FX''\n    Main'", "Avatar"),
+            ("\"", "Avatar"),
+            ("'", "Avatar"),
+        ] {
+            let text = format!("--- !u!91 &1\nAnimatorController:\n  m_Name: {scalar}\n");
+            let animator =
+                quest_animator("Avatar.controller".into(), "Avatar".into(), &text, false);
+            assert_eq!(animator.name, expected, "{scalar}");
+        }
+    }
+
+    #[test]
+    fn quest_ignores_layer_names_when_controller_name_is_empty() {
+        for field in ["  m_Name:\n", "  m_Name: ''\n", ""] {
+            let text = format!(
+                "--- !u!91 &1\nAnimatorController:\n{field}  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n"
+            );
+            let animator =
+                quest_animator("Avatar.controller".into(), "Avatar".into(), &text, false);
+            assert_eq!(animator.name, "Avatar");
+            assert_eq!(animator.layer_count, 1);
+        }
+    }
+
+    #[test]
+    fn quest_parses_animator_controllers() {
+        let (tmp, dir) = unity_fixture();
+        fixture(
+            tmp.path(),
+            "Assets/Controllers/Avatar.controller",
+            r#"%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!91 &9100000
+AnimatorController:
+  m_ObjectHideFlags: 0
+  m_Name: AvatarController
+  m_AnimatorParameters:
+  - m_Name: GestureLeft
+    m_Type: 3
+  - m_Name: IsMoving
+    m_Type: 4
+  m_AnimatorLayers:
+  - serializedVersion: 5
+    m_Name: Base Layer
+  - serializedVersion: 5
+    m_Name: Gesture Layer
+--- !u!1102 &1
+AnimatorState:
+  m_Name: Idle
+  m_WriteDefaultValues: 1
+--- !u!1102 &2
+AnimatorState:
+  m_Name: Wave
+  m_WriteDefaultValues: 0
+--- !u!1107 &3
+AnimatorStateMachine:
+  m_Name: Base Layer
+  m_AnyStateTransitions:
+  - {fileID: 111}
+  - fileID: 222
+"#,
+        );
+        fixture(
+            tmp.path(),
+            "Assets/Empty.controller",
+            r#"--- !u!91 &1
+AnimatorController:
+  m_AnimatorParameters: []
+  m_AnimatorLayers: []
+"#,
+        );
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        let avatar = scan
+            .animators
+            .iter()
+            .find(|a| a.name == "AvatarController")
+            .unwrap();
+        assert_eq!(avatar.relative_path, "Assets/Controllers/Avatar.controller");
+        assert_eq!(avatar.layer_count, 2);
+        assert_eq!(avatar.state_count, 2);
+        assert_eq!(avatar.parameter_count, 2);
+        assert_eq!(avatar.write_defaults_on, 1);
+        assert_eq!(avatar.write_defaults_off, 1);
+        assert_eq!(avatar.any_state_transition_count, 2);
+        assert!(!avatar.partial);
+        let empty = scan
+            .animators
+            .iter()
+            .find(|a| a.relative_path == "Assets/Empty.controller")
+            .unwrap();
+        assert_eq!(empty.name, "Empty");
+        assert_eq!(empty.layer_count, 0);
+        assert_eq!(empty.state_count, 0);
+        assert_eq!(empty.parameter_count, 0);
+    }
+
+    #[test]
+    fn quest_parses_prefab_components() {
+        let (tmp, dir) = unity_fixture();
+        fixture(
+            tmp.path(),
+            "Assets/Avatar.prefab",
+            r#"%YAML 1.1
+--- !u!137 &100
+SkinnedMeshRenderer:
+  m_Name: Body
+--- !u!23 &101
+MeshRenderer:
+  m_Name: Renderer
+--- !u!108 &102
+Light:
+  m_Type: 1
+--- !u!198 &103
+ParticleSystem:
+  m_Name: Particles
+--- !u!114 &104
+MonoBehaviour:
+  m_Script: {fileID: 1}
+  baseAnimationLayers:
+  - m_Name: Base
+--- !u!114 &105
+MonoBehaviour:
+  m_Script: {fileID: 2}
+  lipSync: 1
+  customExpressions: 1
+--- !u!114 &106
+MonoBehaviour:
+  m_Script: {fileID: 3}
+  pull: 0.2
+  spring: 0.3
+  stiffness: 0.4
+--- !u!114 &107
+MonoBehaviour:
+  m_Script: {fileID: 4}
+  m_Name: VRCPhysBone
+"#,
+        );
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert_eq!(scan.prefabs.len(), 1);
+        let prefab = &scan.prefabs[0];
+        assert_eq!(prefab.relative_path, "Assets/Avatar.prefab");
+        assert_eq!(prefab.name, "Avatar");
+        assert!(prefab.has_avatar_descriptor);
+        assert_eq!(prefab.skinned_mesh_count, 1);
+        assert_eq!(prefab.mesh_renderer_count, 1);
+        assert_eq!(prefab.light_count, 1);
+        assert_eq!(prefab.particle_system_count, 1);
+        assert_eq!(prefab.phys_bone_count, 2);
+        assert!(!prefab.partial);
+    }
+
+    #[test]
+    fn quest_ignores_indented_component_names() {
+        let prefab = quest_prefab(
+            "Assets/Avatar.prefab".into(),
+            "Avatar".into(),
+            "--- !u!114 &1\nMonoBehaviour:\n  Light: {fileID: 0}",
+            false,
+        );
+        assert_eq!(prefab.light_count, 0);
+        assert!(is_unity_doc("--- !u!108", "!u!108", "Light:"));
+        assert!(is_unity_doc("--- !u!0 &1\nLight:", "!u!108", "Light:"));
+        assert!(!is_unity_doc("--- !u!1080 !u!108", "!u!108", "Light:"));
+    }
+
+    #[test]
+    fn quest_requires_exact_phys_bone_class_or_fields() {
+        for (fields, expected) in [
+            ("  m_EditorClassIdentifier: VRCPhysBoneCollider", 0),
+            ("  m_Name: SDK::VRCPhysBone_extra", 0),
+            ("  m_Name: \"SDK.VRCPhysBone", 0),
+            ("  m_EditorClassIdentifier: 'SDK::VRCPhysBone", 0),
+            ("  description: VRCPhysBone", 0),
+            ("  description: 'pull: 1 spring: 1 stiffness: 1'", 0),
+            (
+                "  settings:\n    pull: 1\n    spring: 1\n    stiffness: 1",
+                0,
+            ),
+            ("  m_EditorClassIdentifier: SDK::VRCPhysBone", 1),
+            ("  m_Name: \"SDK.VRCPhysBone\"", 1),
+            ("  pull: 0.2\n  spring: 0.3\n  stiffness: 0.4", 1),
+        ] {
+            let prefab = quest_prefab(
+                "Assets/Avatar.prefab".into(),
+                "Avatar".into(),
+                &format!("--- !u!114 &1\nMonoBehaviour:\n{fields}"),
+                false,
+            );
+            assert_eq!(prefab.phys_bone_count, expected, "{fields}");
+        }
+    }
+
+    #[test]
+    fn quest_requires_avatar_descriptor_fields() {
+        for (fields, expected) in [
+            ("  description: \"baseAnimationLayers: []\"", false),
+            ("  description: |\n    baseAnimationLayers: []", false),
+            ("  settings:\n    baseAnimationLayers: []", false),
+            ("  lipSync: 1\n  description: 'customExpressions: 1'", false),
+            ("  lipSync: 1\n  ViewPosition: {x: 0, y: 1, z: 0}", true),
+            ("  baseAnimationLayers: []", true),
+        ] {
+            let prefab = quest_prefab(
+                "Assets/Avatar.prefab".into(),
+                "Avatar".into(),
+                &format!("--- !u!114 &1\nMonoBehaviour:\n{fields}"),
+                false,
+            );
+            assert_eq!(prefab.has_avatar_descriptor, expected, "{fields}");
+        }
+    }
+
+    #[test]
+    fn quest_handles_malformed_empty_and_binary_yaml() {
+        let (tmp, dir) = unity_fixture();
+        fixture(tmp.path(), "Assets/Empty.controller", "");
+        fixture(tmp.path(), "Assets/Empty.prefab", "");
+        fixture(
+            tmp.path(),
+            "Assets/Malformed.controller",
+            "--- !u!91 &1\nAnimatorController:\n  m_AnimatorLayers:\n    - serializedVersion: 5\n",
+        );
+        fs::write(
+            tmp.path().join("Assets/Binary.prefab"),
+            [0xff, 0x00, 0xfe, 0x01, b'\n'],
+        )
+        .unwrap();
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(!scan.truncated);
+        assert_eq!(scan.animators.len(), 2);
+        assert_eq!(scan.prefabs.len(), 2);
+        let empty_controller = scan
+            .animators
+            .iter()
+            .find(|a| a.relative_path == "Assets/Empty.controller")
+            .unwrap();
+        assert_eq!(empty_controller.name, "Empty");
+        assert_eq!(empty_controller.state_count, 0);
+        assert_eq!(empty_controller.layer_count, 0);
+        let binary = scan
+            .prefabs
+            .iter()
+            .find(|p| p.relative_path == "Assets/Binary.prefab")
+            .unwrap();
+        assert_eq!(binary.name, "Binary");
+        assert!(!binary.has_avatar_descriptor);
+        assert_eq!(binary.skinned_mesh_count + binary.mesh_renderer_count, 0);
+    }
+
+    #[test]
+    fn quest_skips_packages_and_caps_animators_and_prefabs() {
+        let (tmp, dir) = unity_fixture();
+        for i in 0..51 {
+            fixture(
+                tmp.path(),
+                &format!("Assets/c{i}.controller"),
+                "--- !u!91 &1\nAnimatorController:\n  m_Name: C\n",
+            );
+            fixture(
+                tmp.path(),
+                &format!("Assets/p{i}.prefab"),
+                "--- !u!1 &1\nGameObject:\n  m_Name: P\n",
+            );
+        }
+        fixture(
+            tmp.path(),
+            "Assets/z_mix.controller",
+            "--- !u!91 &1\nAnimatorController:\n  m_Name: Mix\n--- !u!1102 &2\nAnimatorState:\n  m_WriteDefaultValues: 1\n--- !u!1102 &3\nAnimatorState:\n  m_WriteDefaultValues: 0\n",
+        );
+        fixture(
+            tmp.path(),
+            "Assets/z_avatar.prefab",
+            "--- !u!114 &1\nMonoBehaviour:\n  baseAnimationLayers: []\n",
+        );
+        fixture(
+            tmp.path(),
+            "Packages/com.example/Ignored.controller",
+            "--- !u!91 &1\nAnimatorController:\n  m_Name: Ignored\n",
+        );
+        fixture(
+            tmp.path(),
+            "Packages/com.example/Ignored.prefab",
+            "--- !u!114 &1\nMonoBehaviour:\n  baseAnimationLayers: []\n",
+        );
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(scan.truncated);
+        assert_eq!(scan.animators.len(), 50);
+        assert_eq!(scan.prefabs.len(), 50);
+        assert_eq!(scan.animators[0].relative_path, "Assets/z_mix.controller");
+        assert_eq!(scan.prefabs[0].relative_path, "Assets/z_avatar.prefab");
+        assert!(scan
+            .animators
+            .iter()
+            .all(|a| !a.relative_path.starts_with("Packages/")));
+        assert!(scan
+            .prefabs
+            .iter()
+            .all(|p| !p.relative_path.starts_with("Packages/")));
+    }
+
+    #[test]
+    fn quest_ignores_truncated_prefab_class() {
+        let (tmp, dir) = unity_fixture();
+        let prefix = "--- !u!114 &1\nMonoBehaviour:\n  m_EditorClassIdentifier: VRCPhysBone";
+        let padding = "\n".repeat(QUEST_YAML_LIMIT as usize - prefix.len());
+        fixture(
+            tmp.path(),
+            "Assets/Avatar.prefab",
+            &format!("{padding}{prefix}Collider\n"),
+        );
+
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(scan.prefabs[0].partial);
+        assert_eq!(scan.prefabs[0].phys_bone_count, 0);
+    }
+
+    #[test]
+    fn quest_ignores_truncated_animator_value() {
+        let animator = quest_animator(
+            "Assets/Avatar.controller".into(),
+            "Avatar".into(),
+            "--- !u!1102 &1\nAnimatorState:\n  m_WriteDefaultValues: 1",
+            true,
+        );
+        assert_eq!(animator.state_count, 1);
+        assert_eq!(animator.write_defaults_on, 0);
+    }
+
+    #[test]
+    fn quest_ignores_nested_quotes_in_phys_bone_name() {
+        let prefab = quest_prefab(
+            "Assets/Avatar.prefab".into(),
+            "Avatar".into(),
+            "--- !u!114 &1\nMonoBehaviour:\n  m_Name: \"'VRCPhysBone'\"\n",
+            false,
+        );
+        assert_eq!(prefab.phys_bone_count, 0);
+    }
+
+    #[test]
+    fn quest_yaml_checks_one_byte_past_the_limit() {
+        let (tmp, _) = unity_fixture();
+        let path = tmp.path().join("Assets/Avatar.controller");
+        let file = fs::File::create(&path).unwrap();
+        for (size, expected_partial) in [(QUEST_YAML_LIMIT, false), (QUEST_YAML_LIMIT + 1, true)] {
+            file.set_len(size).unwrap();
+            let (text, partial) = read_quest_yaml(&path).unwrap();
+            assert_eq!(text.len(), QUEST_YAML_LIMIT as usize);
+            assert_eq!(partial, expected_partial);
+        }
+    }
+
+    #[test]
+    fn quest_marks_large_yaml_files_partial() {
+        let (tmp, dir) = unity_fixture();
+        let size = QUEST_YAML_LIMIT + 1;
+        for name in ["Large.controller", "Large.prefab"] {
+            fs::File::create(tmp.path().join("Assets").join(name))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        let scan = quest_scan(&dir, SCAN_LIMIT, SCAN_TIME).unwrap();
+        assert!(!scan.truncated);
+        assert_eq!(scan.animators.len(), 1);
+        assert_eq!(scan.prefabs.len(), 1);
+        assert!(scan.animators[0].partial);
+        assert!(scan.prefabs[0].partial);
+        assert_eq!(scan.animators[0].name, "Large");
+        assert_eq!(scan.prefabs[0].name, "Large");
+    }
+
     fn fixture(root: &Path, path: &str, content: &str) {
         let target = root.join(path);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
