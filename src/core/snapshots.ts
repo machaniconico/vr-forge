@@ -7,6 +7,7 @@ export const sceneNames = new Map([
   ['coordinates', 'Coord / Quaternion'],
   ['locomotion', 'Locomotion'],
   ['gpu', 'GPU Profiler'],
+  ['avatar-scale-lighting', 'Avatar Scale & Light'],
   ['shader', 'VR シェーダー'],
   [MODEL_AUDIT_CATEGORY, 'GLB / VRM 監査'],
 ])

@@ -15,6 +15,7 @@ import { stereo } from './scenes/StereoFrustumScene'
 import { coordinates } from './scenes/CoordQuaternionScene'
 import { locomotion } from './scenes/LocomotionVignetteScene'
 import { gpu } from './scenes/GpuProfilerScene'
+import { avatarScaleLighting } from './scenes/AvatarScaleLightingScene'
 import {
   axesOf,
   read,
@@ -40,7 +41,7 @@ import { labFrameTiming } from './frameTiming'
 import { VrColorLabPanel } from './VrColorLabPanel'
 import { TextureBudgetPanel } from './TextureBudgetPanel'
 
-const scenes = [stereo, coordinates, locomotion, gpu, modelAuditScene, shaderScene]
+const scenes = [stereo, coordinates, locomotion, gpu, avatarScaleLighting, modelAuditScene, shaderScene]
 
 function installModel(controller: LabSceneController, model: AuditedModel) {
   const preview = controller.scene.getObjectByName('audit-preview')!
@@ -359,7 +360,7 @@ function Experiment({ spec }: { spec: LabScene }) {
           const current = spec.create(desired.current, h)
           if (model.current) installModel(current, model.current)
           current.scene.environment = host.environment
-          current.scene.environmentIntensity = 0.45
+          current.scene.environmentIntensity = spec === avatarScaleLighting ? 0 : 0.45
           const runtime: Runtime = {
             renderer: host.renderer, camera, controls: orbit, current, keys: new Set(), invalidate,
             refresh() {
