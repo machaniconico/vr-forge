@@ -84,15 +84,15 @@ export default function DevicesView() {
               </div>
               {!desktop ? <>
                 <p className="text-muted-foreground"><span className="measure-tag mr-2">Web プレビュー</span>実機操作はデスクトップ版で利用できます。</p>
-                <div className="border-t pt-3">
-                  <h3>接続前の確認</h3>
+                <details key={tab} open={tab === 'devices'} className="border-t">
+                  <summary>接続前の確認</summary>
                   <ol className="list-decimal pl-5 mt-2 space-y-2">
                     <li>PC に Android SDK Platform-Tools をインストールします。</li>
                     <li>ヘッドセットの開発者モードを有効にします。</li>
                     <li>データ通信対応の USB ケーブルで接続し、端末で USB デバッグを許可します。</li>
                   </ol>
                   <p className="mt-3 text-muted-foreground"><code>adb devices</code> で端末の状態が <code>device</code> になれば接続完了です。</p>
-                </div>
+                </details>
               </> : error ? <InlineError message={error} retry={refresh} /> :
                 data && !data.adb.available ? <>
                   <StatusIndicator tone="warn">ADB を実行できません</StatusIndicator>

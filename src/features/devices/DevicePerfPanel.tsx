@@ -61,23 +61,49 @@ function FpsChart({ samples, running, targetHz }: { samples: DevicePerfSample[];
   const latest = recent.at(-1)?.fps
   const reading = latest != null ? '最新 ' + value(latest) + ' FPS' : running ? '計測中' : 'データなし'
   const label = 'FPS の推移。' + reading
-  const top = Math.ceil(Math.max(120, ...recent.map(s => s.fps ?? 0)))
+  const top = Math.ceil(Math.max(120, ...recent.map(s => s.fps ?? 0)) / 30) * 30
+  const plotLeft = 12
+  const plotRight = 588
+  const yAt = (fps: number) => 92 - fps / top * 84
   const points = recent.map(({ fps }, i) => fps == null ? null :
-    [4 + i * 592 / Math.max(1, recent.length - 1), 96 - fps / top * 92])
+    [plotLeft + i * (plotRight - plotLeft) / Math.max(1, recent.length - 1), yAt(fps)])
   if (!points.some(Boolean)) return <div role="group" aria-label={label}>
     <p className="text-muted-foreground">{samples.length ? 'FPS を取得できませんでした。' :
       running ? '最初の計測結果を待っています。' : '計測を開始すると FPS の推移が表示されます。'}</p>
   </div>
-  const budgetY = 96 - targetHz / top * 92
+  const budgetY = yAt(targetHz)
+  const ticks: { fps: number; y: number }[] = []
+  for (const fps of [top, targetHz, 0, 60]) {
+    const y = yAt(fps)
+    if (ticks.every(tick => Math.abs(tick.y - y) >= 18)) ticks.push({ fps, y })
+  }
   return <figure>
     <figcaption className="text-muted-foreground">直近 {recent.length} 件の FPS（0〜{top}、破線: 目標 {targetHz} Hz）</figcaption>
-    <svg role="img" aria-label={label + '。右端が最新です'} className="w-full bg-surface-1 text-accent" viewBox="0 0 600 100">
-      <line x1={4} x2={596} y1={budgetY} y2={budgetY} className="text-muted-foreground"
-        stroke="currentColor" strokeDasharray="4 4" opacity="0.4" />
-      <path d={points.map((p, i) => p ? (points[i - 1] ? 'L' : 'M') + p.join(' ') : '').join(' ')}
-        fill="none" stroke="currentColor" strokeWidth="2" />
-      {points.map((p, i) => p && <circle key={i} cx={p[0]} cy={p[1]} r="2.5" fill="currentColor" />)}
-    </svg>
+    <div className="flex h-[104px]">
+      <div className="relative w-9 shrink-0 num text-muted-foreground">
+        {ticks.map(({ fps, y }) => <span key={fps} className="absolute right-1 -translate-y-1/2 text-xs"
+          style={{ top: y + '%' }}>{fps}</span>)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <svg role="img" aria-label={label + '。右端が最新です'} className="w-full h-full bg-surface-1 text-accent"
+          viewBox="0 0 600 100" preserveAspectRatio="none">
+          <g className="text-muted-foreground" stroke="currentColor">
+            {ticks.map(({ fps, y }) => fps !== targetHz &&
+              <line key={fps} x1={plotLeft} x2={plotRight} y1={y} y2={y} vectorEffect="non-scaling-stroke" opacity="0.25" />)}
+            <line x1={plotLeft} x2={plotRight} y1={budgetY} y2={budgetY}
+              vectorEffect="non-scaling-stroke" strokeDasharray="4 4" opacity="0.4" />
+          </g>
+          <path d={points.map((p, i) => p ? (points[i - 1] ? 'L' : 'M') + p.join(' ') : '').join(' ')}
+            fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          {points.map((p, i) => p && <circle key={i} cx={p[0]} cy={p[1]} r="2.5" fill="currentColor" />)}
+        </svg>
+      </div>
+      <div className="relative w-20 shrink-0 text-xs num text-muted-foreground" aria-hidden>
+        <span className="absolute left-1 -translate-y-1/2 whitespace-nowrap" style={{ top: budgetY + '%' }}>
+          目標 {targetHz} Hz
+        </span>
+      </div>
+    </div>
   </figure>
 }
 
@@ -161,43 +187,53 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
     ['温度 / 最高 (℃)', value(latest?.temperatureC) + ' / ' + value(stats.maxTemperatureC)],
   ]
   return <>
-    <section className="panel pad stack" aria-label="実機ライブ性能">
+    <section className="panel pad stack !gap-2 !py-3 [--text-xs:12px]" aria-label="実機ライブ性能">
       <div className="spread flex-wrap">
-        <h2>実機ライブ性能</h2>
-        <label>目標 Hz<select className="num" value={targetHz} onChange={e => setTargetHz(Number(e.target.value) as TargetRefreshRate)}>
-          {TARGET_REFRESH_RATES.map(hz => <option key={hz} value={hz}>{hz} Hz</option>)}
-        </select></label>
+        <div className="row flex-wrap">
+          <h2>実機ライブ性能</h2>
+          <StatusIndicator tone={running ? 'ok' : simulated ? 'warn' : 'off'}>
+            {running ? '計測中' : simulated ? 'サンプル表示中' : '停止中'}
+          </StatusIndicator>
+        </div>
         <div className="actions">
-          <StatusIndicator tone={running ? 'ok' : 'off'}>{running ? '計測中' : '停止中'}</StatusIndicator>
+          <label>目標 Hz<select className="num" value={targetHz} onChange={e => setTargetHz(Number(e.target.value) as TargetRefreshRate)}>
+            {TARGET_REFRESH_RATES.map(hz => <option key={hz} value={hz}>{hz} Hz</option>)}
+          </select></label>
           <button className="primary" title={serial ? undefined : '実機を接続すると計測できます'} disabled={!serial}
             onClick={running ? () => setRunning(false) : startLiveMeasurement}>{running ? '計測停止' : '計測開始'}</button>
           <button aria-pressed={sample} disabled={running || saving} onClick={() => setSample(!sample)}>
             {sample ? 'サンプル計測を終了' : 'サンプル計測で試す'}
           </button>
-          <button disabled={!activeSamples.length || saving} onClick={save}>{saving ? '保存中' : 'Profiler CSV 保存'}</button>
-          <button disabled={!samples.length || sample || running || saving} onClick={() => setSamples([])}>履歴を消去</button>
         </div>
       </div>
       {error && (serial ? <InlineError message={error} retry={startLiveMeasurement} /> :
         <p role="alert" className="text-destructive">{error}</p>)}
-      {!serial && <p>接続後は FPS、フレーム時間、温度の推移を計測し、Profiler 用の CSV に保存できます。Quest の設定も変更できます。</p>}
-      {simulated && <p className="text-muted-foreground">サンプル計測の模擬データを表示しています（Quest 3・90 Hz 想定）。</p>}
+      {!serial && !simulated && <p className="text-muted-foreground">実機を接続すると FPS などを計測できます。</p>}
       {(serial || latest) && <>
         <FpsChart samples={activeSamples} running={running} targetHz={targetHz} />
-        {latest && <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {latest && <dl className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2">
           {metrics.map(([label, reading]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="num">{reading}</dd></div>)}
           <div><dt className="text-muted-foreground">予算判定 ({targetHz} Hz)</dt>
             <dd><StatusIndicator tone={budgetTone}>{budgetLabel}</StatusIndicator></dd></div>
         </dl>}
-        <p className="text-muted-foreground">履歴 {activeSamples.length} / 1,800 件。このタブの表示中に計測します。端末を切り替える前に保存してください。FPS は VrApi または画面表示間隔から取得します。</p>
+        <p className="text-xs text-muted-foreground">
+          {simulated ? 'サンプル計測の模擬データ（Quest 3・90 Hz 想定）' :
+            `履歴 ${samples.length} / 1,800 件 · 端末切替前に保存してください（VrApi / 画面表示間隔から取得）`}
+        </p>
         {latest && stats.averageFrameMs == null && <p>フレーム時間がない CSV は Profiler で解析できません。</p>}
       </>}
-      <div className="actions flex-wrap">
-        <button disabled={!activeSamples.length || saving}
-          onClick={() => void copyCode(buildDevicePerfMarkdown(activeSamples, targetHz, { deviceName, simulated }))}>
-          Markdown コピー</button>
-        <button disabled={!activeSamples.length || saving} onClick={() => void saveToPortfolio()}>Portfolio に保存</button>
-        <button disabled={running || saving} onClick={openProfilerCompare}>Profiler 比較を開く</button>
+      <div className="spread flex-wrap border-t pt-2">
+        <div className="row flex-wrap">
+          <button disabled={!activeSamples.length || saving} onClick={save}>{saving ? '保存中' : 'Profiler CSV 保存'}</button>
+          <button disabled={!activeSamples.length || saving}
+            onClick={() => void copyCode(buildDevicePerfMarkdown(activeSamples, targetHz, { deviceName, simulated }))}>
+            Markdown コピー</button>
+          <button disabled={!activeSamples.length || saving} onClick={() => void saveToPortfolio()}>Portfolio に保存</button>
+          <button disabled={running || saving} onClick={openProfilerCompare}>Profiler 比較を開く</button>
+        </div>
+        <div className="ml-auto border-l pl-3">
+          <button disabled={!samples.length || sample || running || saving} onClick={() => setSamples([])}>履歴を消去</button>
+        </div>
       </div>
     </section>
     {serial && <QuestSettings serial={serial} />}

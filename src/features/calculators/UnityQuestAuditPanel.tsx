@@ -16,7 +16,7 @@ const rootFolder = 'Assets/VRForge/QuestAudit'
 const categories = [
   ['materials', '非対応・未確認のシェーダー'], ['textures', '最適化対象のテクスチャ'],
   ['meshes', '大容量メッシュ'], ['audio', '大容量音声'],
-  ['animators', 'Animator 構成・WD 混在'], ['prefabs', 'Prefab・Avatar 構成'],
+  ['animators', 'Animator・Write Defaults (WD)'], ['prefabs', 'Prefab・Avatar 構成'],
 ] as const
 const statusLabels = { ok: '指摘なし', warn: '要確認', critical: '要対応' }
 const planLabels = { create: '新規', overwrite: '上書き', unchanged: '変更なし' }
@@ -66,7 +66,12 @@ export function UnityQuestAuditPanel({ root, disabled, lock }: Props) {
   }
 
   return <section className="stack min-w-0 border-t pt-4" aria-label="Quest 互換性監査">
-    <h3>Quest 互換性監査</h3>
+    <div className="spread flex-wrap">
+      <h3>Quest 互換性監査</h3>
+      <button className="min-h-11" aria-pressed={sample} disabled={busy} onClick={() => { reset(); setSample(!sample) }}>
+        {sample ? 'サンプル監査を終了' : 'サンプル監査で試す'}
+      </button>
+    </div>
     {lock && <>
       <button className="min-h-11 whitespace-normal" disabled={!root || busy} onClick={() => root && void run('走査', async () => {
         reset()
@@ -76,9 +81,6 @@ export function UnityQuestAuditPanel({ root, disabled, lock }: Props) {
       })}>Quest 互換性を詳細スキャン</button>
       {!root && <p className="text-sm text-muted-foreground">スキャンボタンから Unity プロジェクトを選択してください。</p>}
     </>}
-    <button aria-pressed={sample} disabled={busy} onClick={() => { reset(); setSample(!sample) }}>
-      {sample ? 'サンプル監査を終了' : 'サンプル監査で試す'}
-    </button>
     {activity && <p role="status">{activity}中…</p>}
     {scan && report && <>
       <div className="spread flex-wrap" role="status">
@@ -92,7 +94,8 @@ export function UnityQuestAuditPanel({ root, disabled, lock }: Props) {
         {report.hasPartial && 'サイズ上限を超えた Animator / Prefab の YAML は先頭 512 KiB のみ解析しています。'}
       </p>}
       <p className="num text-sm text-muted-foreground">{scan.entriesScanned.toLocaleString()} 項目を走査 ·
-        推定削減量 {(report.estimatedTextureSavingsBytes / 2 ** 20).toFixed(1)} MiB（解像度と元ファイル容量から概算）</p>
+        推定削減量 {(report.estimatedTextureSavingsBytes / 2 ** 20).toFixed(1)} MiB
+        <span className="whitespace-nowrap">（解像度と元ファイル容量から概算）</span></p>
       {categories.map(([key, label]) => <details key={key}>
         <summary>{label} ({report.counts[key]} 件)</summary>
         {report.counts[key] === 0 ? <p>指摘なし</p> :

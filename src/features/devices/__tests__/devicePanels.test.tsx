@@ -46,9 +46,9 @@ it('gates performance controls on a device and starts Logcat only on request', (
   expect(renderToStaticMarkup(<LogcatViewer serial="abc" autoStart />)).toContain('受信停止')
 })
 
-function mockStoppedPerfState(sample: boolean, error = '') {
+function mockStoppedPerfState(sample: boolean, error = '', { fps = 60, targetHz = 90 } = {}) {
   const liveSample: bridge.DevicePerfSample = {
-    timestampMs: 1000, fps: 60, frameMs: 16.67, memoryUsedMb: null,
+    timestampMs: 1000, fps, frameMs: 1000 / fps, memoryUsedMb: null,
     memoryTotalMb: null, batteryPercent: null, temperatureC: null,
   }
   const setRunning = vi.fn()
@@ -59,10 +59,37 @@ function mockStoppedPerfState(sample: boolean, error = '') {
     .mockReturnValueOnce([false, setRunning])
     .mockReturnValueOnce([false, vi.fn()])
     .mockReturnValueOnce([error, setError])
-    .mockReturnValueOnce([90, vi.fn()])
+    .mockReturnValueOnce([targetHz, vi.fn()])
     .mockReturnValueOnce([sample, setSample])
   return { state, setRunning, setError, setSample }
 }
+
+it.each([
+  { fps: 360, targetHz: 72, ticks: ['360', '72'] },
+  { fps: 240, targetHz: 72, ticks: ['240', '72', '0'] },
+  { fps: 90, targetHz: 72, ticks: ['120', '72', '0'] },
+  { fps: 100, targetHz: 90, ticks: ['120', '90', '60', '0'] },
+  { fps: 90, targetHz: 90, ticks: ['120', '90', '60', '0'] },
+  { fps: 120, targetHz: 120, ticks: ['120', '60', '0'] },
+])('renders spaced Y-axis ticks at $fps FPS with a $targetHz Hz target', ({ fps, targetHz, ticks }) => {
+  const { state } = mockStoppedPerfState(false, '', { fps, targetHz })
+  try {
+    const html = renderToStaticMarkup(<DevicePerfPanel serial="abc" />)
+    expect(html).toContain('[--text-xs:12px]')
+    const chart = html.match(/<figure>.*?<\/figure>/)?.[0] ?? ''
+    expect(chart).toContain(`<svg role="img" aria-label="FPS の推移。最新 ${fps.toFixed(1)} FPS。右端が最新です"`)
+    expect(chart).not.toContain('<text')
+    expect(chart).toMatch(new RegExp(`</svg></div><div[^>]*shrink-0[^>]*><span[^>]*>目標 ${targetHz} Hz</span>`))
+    for (const stroke of chart.match(/<(?:path|line)\b[^>]*>/g) ?? []) {
+      expect(stroke).toContain('vector-effect="non-scaling-stroke"')
+    }
+    const labels = [...chart.matchAll(/<span[^>]*text-xs[^>]*>(\d+)<\/span>/g)].map(match => match[1])
+    expect(labels).toHaveLength(ticks.length)
+    expect(labels).toEqual(expect.arrayContaining(ticks))
+  } finally {
+    state.mockRestore()
+  }
+})
 
 it.each([true, false])('gates clearing retained live history when sample mode is %s', sample => {
   const { state } = mockStoppedPerfState(sample)
