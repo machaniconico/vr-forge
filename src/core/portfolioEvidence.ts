@@ -24,6 +24,38 @@ export function frameTimePairs(before: Benchmark['beforeMetrics'], after: Benchm
   return valid
 }
 
+export interface MetricDeltaRow {
+  label: string
+  before: number
+  after: number
+  delta: number | null
+  percentChange: number | null
+  direction: 'up' | 'down' | 'unchanged'
+}
+
+export function summarizeMetricDeltas(
+  before: Benchmark['beforeMetrics'],
+  after: Benchmark['afterMetrics'],
+): MetricDeltaRow[] {
+  const rows: MetricDeltaRow[] = []
+  for (const pair of metricDeltas(before, after)) {
+    if (pair.before === undefined || pair.after === undefined ||
+      !Number.isFinite(pair.before) || !Number.isFinite(pair.after)) continue
+    const label = pair.label
+    const start = pair.before
+    const end = pair.after
+    const rawDelta = end - start
+    const scale = Math.max(Math.abs(start), Math.abs(end))
+    const unchanged = start === end || (Number.isFinite(rawDelta) && Math.abs(rawDelta) <= 1e-12 * scale)
+    const delta = unchanged ? 0 : Number.isFinite(rawDelta) ? rawDelta : null
+    const rawPercent = start !== 0 && delta !== null ? (delta / Math.abs(start)) * 100 : null
+    const percentChange = rawPercent !== null && Number.isFinite(rawPercent) ? rawPercent : null
+    const direction = unchanged ? 'unchanged' : end > start ? 'up' : 'down'
+    rows.push({ label, before: start, after: end, delta, percentChange, direction })
+  }
+  return rows
+}
+
 export const STAR_MIN_CHARS = 20
 const substantiveLength = (value: string) => Array.from(value.matchAll(/[\p{L}\p{N}]/gu)).length
 const marksSource = (text: string) => {

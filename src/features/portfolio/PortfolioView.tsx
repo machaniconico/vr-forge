@@ -23,7 +23,7 @@ import { orderedShots, preflightArtifact } from '@/core/portfolioEvidence'
 import { benchmarkSourceLabels } from '@/core/benchmarks'
 import { copySampleArtifact, getSampleTemplate, PORTFOLIO_TEMPLATES, type PortfolioTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
 import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
-import { CompareImages, FrameTimeEvidence } from './CaseEvidence'
+import { CompareImages, FrameTimeEvidence, MetricDeltaSummary } from './CaseEvidence'
 
 const templateLabelLines: Partial<Record<string, readonly [string, string]>> = {
   'mr-playspace': ['MR パススルー', 'プレイエリア安全設計'],
@@ -304,6 +304,7 @@ function Editor({ item, problem }: { item: PortfolioArtifact; problem: React.Ref
         <summary>Before / After</summary>
         <Metrics item={item} />
         <FrameTimeEvidence before={item.beforeMetrics} after={item.afterMetrics} />
+        <MetricDeltaSummary before={item.beforeMetrics} after={item.afterMetrics} />
         {benchmarks.filter((benchmark) => item.benchmarkIds.includes(benchmark.id)).map((benchmark) =>
           <FrameTimeEvidence key={benchmark.id} before={benchmark.beforeMetrics} after={benchmark.afterMetrics} />)}
       </details>
