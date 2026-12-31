@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [1.2.0]
+
+- **Phase 67 | Rust Unity 静的解析拡張**　ローカル Unity プロジェクトの （AnimatorController）と （Avatar / Prefab）を読み取り専用で静的解析し、Write Defaults 混在やコンポーネント数を検出します。
+- **Phase 68 | Quest 互換性監査 UI 統合・レポート出力**　Animator・Prefab の静的監査結果と 512 KiB 部分解析の注意を Quest 監査に統合し、Markdown / JSON 保存と Animator・MA 監査へのディープリンクを追加しました。
+- **Phase 69 | 実機ライブ性能・Portfolio / Profiler 連携**　目標リフレッシュレート（72 / 80 / 90 / 120 Hz）に対する P95 フレーム時間と予算超過率を算出し、サンプル計測デモ、Markdown コピー、Portfolio ベンチマーク保存、Profiler 比較への連携を追加しました。
+- **Phase 70 | Helium High 視覚監査の反映**　実機性能タブの初期表示を整理し、SVG スケール非依存の 12px 目盛・プロット外目標ラベルとコンパクトな監査ヘッダーに改善しました。
+
 ## [1.1.0]
 
 - **Phase 63 | Udon PlayerData 永続化**　永続化スキーマを設計し、100 KiB の容量を診断できます。データ保護に対応した UdonSharp（U#）と Unity Editor 用 C# を生成できます。

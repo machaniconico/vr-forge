@@ -1,4 +1,4 @@
-# VR Forge v1.1.0
+# VR Forge v1.2.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -144,7 +144,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v1.1.0
+node scripts/check-release-version.mjs v1.2.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
