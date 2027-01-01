@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
-import { Check, Save, TriangleAlert } from 'lucide-react'
+import { Check, Copy, Save, TriangleAlert } from 'lucide-react'
 import { FileDrop } from '@/components/ui/FileDrop'
 import { app, fail, toast } from '@/components/ui/common'
 import { errorMessage } from '@/core/display'
 import {
-  MAX_PROFILER_BYTES, compareProfilerLogs, parseProfilerLog, profilerSamples, type ProfilerLog, type summarizeFrameTimes,
+  MAX_PROFILER_BYTES, buildProfilerComparisonMarkdown, compareProfilerLogs, diagnoseProfilerComparison,
+  parseProfilerLog, profilerSamples, type ProfilerLog, type summarizeFrameTimes,
 } from '@/core/profilerLogParser'
+import { useAppStore } from '@/store/useAppStore'
 import { SavedBenchmarks } from './CalculatorCharts'
 
 import { PROFILER_CATEGORY } from '@/data/catalog'
@@ -127,7 +129,17 @@ export default function ProfilerLogCompare() {
   const [after, setAfter] = useState<ProfilerLog>()
   const [hz, setHz] = useState(90)
   const [saving, setSaving] = useState(false)
+  const [attachTo, setAttachTo] = useState('')
+  const artifacts = useAppStore(state => state.artifacts)
   const comparison = useMemo(() => before && after ? compareProfilerLogs(before, after, hz) : undefined, [before, after, hz])
+  const diagnosis = useMemo(() => before && after ? diagnoseProfilerComparison(before, after, hz) : undefined, [before, after, hz])
+  async function copyMarkdown() {
+    if (!before || !after) return
+    try {
+      await navigator.clipboard.writeText(buildProfilerComparisonMarkdown(before, after, hz))
+      toast('比較レポートの Markdown をコピーしました')
+    } catch (error) { fail(error) }
+  }
   async function save() {
     if (!comparison?.comparable || !before || !after || saving) return
     setSaving(true)
@@ -140,8 +152,11 @@ export default function ProfilerLogCompare() {
     }
     const simulated = [before, after].some(log => log.filename.startsWith('Quest 3 模擬 OVR Metrics '))
     try {
+      const benchmarkId = crypto.randomUUID()
+      const target = attachTo ? app().artifacts.find(item => item.id === attachTo && !item.isSample) : undefined
+      if (attachTo && !target) throw new Error('添付先の作品を選び直してください。')
       app().saveBenchmark({
-        id: crypto.randomUUID(), createdAt: new Date().toISOString(),
+        id: benchmarkId, createdAt: new Date().toISOString(),
         title: 'プロファイラ比較 / ' + after.filename,
         category: PROFILER_CATEGORY, headsetId: app().selectedHeadsetId,
         source: simulated ? 'simulation' : 'profiler-log',
@@ -150,6 +165,9 @@ export default function ProfilerLogCompare() {
         notes: 'P95 が目標予算以内で合格。Before ' + (comparison.beforePass ? '合格' : '超過') +
           ' → After ' + (comparison.afterPass ? '合格' : '超過') + '。' + (simulated ? '模擬ログを含みます。' : ''),
       })
+      if (target) {
+        app().saveArtifact({ ...target, benchmarkIds: [...new Set([...target.benchmarkIds, benchmarkId])] })
+      }
       await app().savePersistence()
       if (!app().persistenceError) toast('ベンチマークを保存しました', true)
     } catch (error) { fail(error) } finally { setSaving(false) }
@@ -158,11 +176,22 @@ export default function ProfilerLogCompare() {
     <div className="stack">
       <div className="spread flex-wrap gap-2">
         <h2>プロファイラ CSV 比較</h2>
-        <label className="row">目標リフレッシュレート
-          <select value={hz} onChange={event => setHz(Number(event.target.value))}>
-            <option value="90">90 Hz</option><option value="120">120 Hz</option>
-          </select>
-        </label>
+        <div className="row flex-wrap gap-2">
+          <label className="row">目標リフレッシュレート
+            <select value={hz} onChange={event => setHz(Number(event.target.value))}>
+              {[72, 80, 90, 120].map(value =>
+                <option key={value} value={value}>{value} Hz</option>)}
+            </select>
+          </label>
+          <label className="row">添付先
+            <select aria-label="添付先の作品" className="min-w-0" value={attachTo}
+              onChange={event => setAttachTo(event.target.value)}>
+              <option value="">ベンチマークのみ保存</option>
+              {artifacts.filter(item => !item.isSample).map(item =>
+                <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+          </label>
+        </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <LogInput side="before" log={before} onLoad={setBefore} />
@@ -181,6 +210,31 @@ export default function ProfilerLogCompare() {
               </span>
             })}
           </div>
+          {diagnosis && <section className="panel border p-3 stack" aria-label="比較診断">
+            <div className="spread flex-wrap gap-2">
+              <h3 className={'row ' + (diagnosis.verdict === 'stable-pass' ? 'text-success'
+                : diagnosis.verdict === 'pass-with-spikes' ? 'text-warning' : 'text-destructive')}>
+                {diagnosis.verdict === 'stable-pass'
+                  ? <Check aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+                {diagnosis.headline}
+              </h3>
+              <span className="num text-sm text-muted-foreground">
+                {hz} Hz · 予算 {fixed(diagnosis.budgetMs)} ms
+              </span>
+            </div>
+            <p className="text-sm">{diagnosis.summary}</p>
+            <div className="row flex-wrap gap-x-6 gap-y-1 text-sm">
+              <span className="row">ジッター (P99 - P50)
+                <span className="num">{fixed(diagnosis.beforeJitterMs)} → {fixed(diagnosis.afterJitterMs)} ms</span>
+              </span>
+              <span className="row">最大連続超過
+                <span className="num">{diagnosis.beforeMaxStreak} → {diagnosis.afterMaxStreak} 件</span>
+              </span>
+            </div>
+            <ul className="list-disc pl-5 text-sm">
+              {diagnosis.recommendations.map(item => <li key={item}>{item}</li>)}
+            </ul>
+          </section>}
           <div className="overflow-x-auto">
             <table className="num">
               <thead><tr>{['指標', 'Before', 'After', '削減量'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -197,9 +251,14 @@ export default function ProfilerLogCompare() {
               </tbody>
             </table>
           </div>
-          <button type="button" className="primary self-start" disabled={saving} onClick={() => void save()}>
-            <Save />{saving ? '保存中' : 'Before/After をベンチマーク保存'}
-          </button>
+          <div className="row flex-wrap">
+            <button type="button" onClick={() => void copyMarkdown()}>
+              <Copy />Markdown をコピー
+            </button>
+            <button type="button" className="primary" disabled={saving} onClick={() => void save()}>
+              <Save />{saving ? '保存中' : 'Before/After をベンチマーク保存'}
+            </button>
+          </div>
         </> : <p role="alert" className="row text-warning"><TriangleAlert />同じ種類の計測値を持つログを選んでください。</p>}
       </> : <p className="text-muted-foreground">Before と After の両方を読み込むと比較できます。</p>}
       <div className="min-w-0 overflow-x-auto"><SavedBenchmarks category={PROFILER_CATEGORY} /></div>

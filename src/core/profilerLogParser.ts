@@ -1,3 +1,5 @@
+import { markdownText, normalizeDashes } from './content'
+
 const MAX_ROWS = 200_000
 export const MAX_PROFILER_BYTES = 32 * 1024 ** 2
 type Metric = 'frame' | 'gpu' | 'cpu' | 'fps'
@@ -163,6 +165,121 @@ export function compareProfilerLogs(before: ProfilerLog, after: ProfilerLog, tar
     missRateReductionPctPoints: b.missRatePct - a.missRatePct, beforePass: b.p95Ms <= b.budgetMs,
     afterPass: a.p95Ms <= a.budgetMs, comparable: before.metric === after.metric ||
       (['frame', 'fps'].includes(before.metric) && ['frame', 'fps'].includes(after.metric)) }
+}
+
+export function computeConsecutiveMisses(samplesMs: readonly number[], budgetMs: number): number {
+  if (!Number.isFinite(budgetMs)) return 0
+  let longest = 0
+  let current = 0
+  for (const ms of samplesMs) {
+    if (!Number.isFinite(ms) || ms < 1e-9 || ms > Number.MAX_SAFE_INTEGER) continue
+    if (ms > budgetMs) {
+      current++
+      if (current > longest) longest = current
+    } else current = 0
+  }
+  return longest
+}
+
+export interface ProfilerDiagnosis {
+  verdict: 'regression' | 'stable-pass' | 'pass-with-spikes' | 'over-budget'
+  headline: string
+  summary: string
+  recommendations: string[]
+  beforePass: boolean
+  afterPass: boolean
+  budgetMs: number
+  beforeJitterMs: number
+  afterJitterMs: number
+  beforeMaxStreak: number
+  afterMaxStreak: number
+}
+
+const fixed2 = (value: number) => value.toFixed(2)
+
+export function diagnoseProfilerComparison(before: ProfilerLog, after: ProfilerLog, targetHz: number): ProfilerDiagnosis {
+  const comparison = compareProfilerLogs(before, after, targetHz)
+  const { before: b, after: a } = comparison
+  const beforeJitterMs = b.p99Ms - b.p50Ms
+  const afterJitterMs = a.p99Ms - a.p50Ms
+  const beforeMaxStreak = computeConsecutiveMisses(before.samplesMs, b.budgetMs)
+  const afterMaxStreak = computeConsecutiveMisses(after.samplesMs, a.budgetMs)
+  const verdict: ProfilerDiagnosis['verdict'] =
+    a.p95Ms > b.p95Ms + 1e-6 || a.missRatePct > b.missRatePct + 0.5 ? 'regression'
+      : comparison.afterPass && a.spikeCount === 0 && afterMaxStreak === 0 ? 'stable-pass'
+        : comparison.afterPass ? 'pass-with-spikes'
+          : 'over-budget'
+  const headline = verdict === 'regression' ? '性能が回帰しています'
+    : verdict === 'stable-pass' ? '安定して予算内に収まっています'
+      : verdict === 'pass-with-spikes' ? '予算内だがスパイクや連続超過が残っています'
+        : '予算を超過しています'
+  const summary = [
+    `P95 は ${fixed2(b.p95Ms)} ms から ${fixed2(a.p95Ms)} ms（予算 ${fixed2(a.budgetMs)} ms、${targetHz} Hz）、`,
+    `予算超過率は ${fixed2(b.missRatePct)}% から ${fixed2(a.missRatePct)}%、`,
+    `スパイクは ${b.spikeCount} 件から ${a.spikeCount} 件、最大連続超過は ${beforeMaxStreak} 件から ${afterMaxStreak} 件です。`,
+    `ジッター (P99 - P50) は ${fixed2(beforeJitterMs)} ms から ${fixed2(afterJitterMs)} ms に変化しました。`,
+  ].join('')
+  const recommendations: string[] = []
+  if (verdict === 'regression') {
+    recommendations.push('Before より悪化した P95 または予算超過率を確認し、直前の変更を切り戻して同じ条件で再計測してください。')
+  }
+  if (a.spikeCount > 0 || afterMaxStreak > 0 || afterJitterMs > Math.max(beforeJitterMs + 1e-6, 1.5)) {
+    recommendations.push('シェーダーのウォームアップや GC スパイクを疑い、計測開始直後を除外した再計測とメモリ割り当ての削減を確認してください。')
+  }
+  if (a.p50Ms > a.budgetMs) {
+    recommendations.push('定常的な P50 が予算を超えています。解像度・FFR・ドローコール数の削減で描画負荷を下げてください。')
+  }
+  if (!recommendations.length) {
+    recommendations.push('この条件を維持し、同じ手順で再計測して P95 とスパイク 0 件が再現するか確認してください。')
+  }
+  return {
+    verdict, headline, summary, recommendations: recommendations.slice(0, 3),
+    beforePass: comparison.beforePass, afterPass: comparison.afterPass, budgetMs: a.budgetMs,
+    beforeJitterMs, afterJitterMs, beforeMaxStreak, afterMaxStreak,
+  }
+}
+
+export function buildProfilerComparisonMarkdown(before: ProfilerLog, after: ProfilerLog, targetHz: number): string {
+  const comparison = compareProfilerLogs(before, after, targetHz)
+  const diagnosis = diagnoseProfilerComparison(before, after, targetHz)
+  const { before: b, after: a } = comparison
+  const cell = (value: string) => value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+  const line = (cells: string[]) => '| ' + cells.map(cell).join(' | ') + ' |'
+  const signed = (value: number, unit: 'ms' | 'pt' | '件') =>
+    `${value > 0 ? '+' : ''}${unit === '件' ? value : fixed2(value)} ${unit}`
+  const report = [
+    '# プロファイラ比較レポート', '',
+    `- Before: ${markdownText(before.filename)}`,
+    `- After: ${markdownText(after.filename)}`,
+    `- 目標リフレッシュレート: ${targetHz} Hz`,
+    `- 予算: ${fixed2(b.budgetMs)} ms`, '',
+    '## 判定', '',
+    `**${diagnosis.headline}**`, '',
+    diagnosis.summary, '',
+    '## 比較表', '',
+    line(['指標', 'Before', 'After', '変化']),
+    line(['---', '---', '---', '---']),
+    ...([
+      ['平均 ms', b.meanMs, a.meanMs],
+      ['P50 ms', b.p50Ms, a.p50Ms],
+      ['P95 ms', b.p95Ms, a.p95Ms],
+      ['P99 ms', b.p99Ms, a.p99Ms],
+      ['最大 ms', b.maxMs, a.maxMs],
+    ] as const).map(([label, beforeValue, afterValue]) =>
+      line([label, fixed2(beforeValue) + ' ms', fixed2(afterValue) + ' ms', signed(afterValue - beforeValue, 'ms')])),
+    line(['予算超過率', fixed2(b.missRatePct) + '%', fixed2(a.missRatePct) + '%',
+      signed(a.missRatePct - b.missRatePct, 'pt')]),
+    line(['スパイク数', String(b.spikeCount), String(a.spikeCount), signed(a.spikeCount - b.spikeCount, '件')]),
+    line(['最大連続超過', String(diagnosis.beforeMaxStreak), String(diagnosis.afterMaxStreak),
+      signed(diagnosis.afterMaxStreak - diagnosis.beforeMaxStreak, '件')]), '',
+    '## ジッター (P99 - P50)', '',
+    `- Before: ${fixed2(diagnosis.beforeJitterMs)} ms`,
+    `- After: ${fixed2(diagnosis.afterJitterMs)} ms`,
+    `- 変化: ${signed(diagnosis.afterJitterMs - diagnosis.beforeJitterMs, 'ms')}`, '',
+    '## 推奨事項', '',
+    ...diagnosis.recommendations.map(item => `- ${item}`),
+  ].join('\n')
+  return normalizeDashes(report)
 }
 
 export const profilerSamples = Object.fromEntries((['before', 'after'] as const).map(side => {
