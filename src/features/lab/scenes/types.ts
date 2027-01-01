@@ -15,7 +15,7 @@ export type Params = Record<string, PresetValue>
 export type Control =
   | [string, string, number, number, number, number, string]
   | [string, string, boolean]
-  | [string, string, readonly string[]]
+  | [string, string, readonly string[], defaultOption?: string]
 export interface LabSceneController {
   scene: T.Scene
   eye: T.Vector3

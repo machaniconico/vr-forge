@@ -16,6 +16,7 @@ import { coordinates } from './scenes/CoordQuaternionScene'
 import { locomotion } from './scenes/LocomotionVignetteScene'
 import { gpu } from './scenes/GpuProfilerScene'
 import { avatarScaleLighting } from './scenes/AvatarScaleLightingScene'
+import { overdrawFfr } from './scenes/OverdrawFfrScene'
 import {
   axesOf,
   read,
@@ -41,7 +42,7 @@ import { labFrameTiming } from './frameTiming'
 import { VrColorLabPanel } from './VrColorLabPanel'
 import { TextureBudgetPanel } from './TextureBudgetPanel'
 
-const scenes = [stereo, coordinates, locomotion, gpu, avatarScaleLighting, modelAuditScene, shaderScene]
+const scenes = [stereo, coordinates, locomotion, gpu, avatarScaleLighting, overdrawFfr, modelAuditScene, shaderScene]
 
 function installModel(controller: LabSceneController, model: AuditedModel) {
   const preview = controller.scene.getObjectByName('audit-preview')!
@@ -232,7 +233,7 @@ function Experiment({ spec }: { spec: LabScene }) {
           return [
             key,
             typeof value === 'number' &&
-            min !== undefined &&
+            typeof min === 'number' &&
             max !== undefined &&
             value >= min &&
             value <= max
@@ -240,7 +241,8 @@ function Experiment({ spec }: { spec: LabScene }) {
               : initial,
           ]
         if (typeof initial === 'boolean') return [key, typeof value === 'boolean' ? value : initial]
-        return [key, typeof value === 'string' && initial.includes(value) ? value : initial[0]]
+        const defaultOption = typeof min === 'string' && initial.includes(min) ? min : initial[0]
+        return [key, typeof value === 'string' && initial.includes(value) ? value : defaultOption]
       }),
     )
   })
