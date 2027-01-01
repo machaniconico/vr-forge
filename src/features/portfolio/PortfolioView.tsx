@@ -24,6 +24,7 @@ import { benchmarkSourceLabels } from '@/core/benchmarks'
 import { copySampleArtifact, getSampleTemplate, PORTFOLIO_TEMPLATES, type PortfolioTemplate, SAMPLE_ARTIFACTS } from '@/data/samplePortfolio'
 import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
 import { CompareImages, FrameTimeEvidence, MetricDeltaSummary } from './CaseEvidence'
+import { InterviewQaPanel } from './InterviewQaPanel'
 
 const templateLabelLines: Partial<Record<string, readonly [string, string]>> = {
   'mr-playspace': ['MR パススルー', 'プレイエリア安全設計'],
@@ -185,7 +186,11 @@ function Metrics({ item }: { item: PortfolioArtifact }) {
     </div>
   )
 }
-function Editor({ item, problem }: { item: PortfolioArtifact; problem: React.Ref<HTMLTextAreaElement> }) {
+function Editor({ item, problem, theme }: {
+  item: PortfolioArtifact
+  problem: React.Ref<HTMLTextAreaElement>
+  theme: PortfolioTheme
+}) {
   const savedSnapshots = useAppStore((s) => s.snapshots),
     savedBenchmarks = useAppStore((s) => s.benchmarks),
     saveArtifact = useAppStore((s) => s.saveArtifact)
@@ -307,6 +312,10 @@ function Editor({ item, problem }: { item: PortfolioArtifact; problem: React.Ref
         <MetricDeltaSummary before={item.beforeMetrics} after={item.afterMetrics} />
         {benchmarks.filter((benchmark) => item.benchmarkIds.includes(benchmark.id)).map((benchmark) =>
           <FrameTimeEvidence key={benchmark.id} before={benchmark.beforeMetrics} after={benchmark.afterMetrics} />)}
+      </details>
+      <details>
+        <summary>面接 Q&A・技術解説</summary>
+        <InterviewQaPanel artifact={item} theme={theme} benchmarks={benchmarks} />
       </details>
       <details open>
         <summary>添付資料</summary>
@@ -673,7 +682,7 @@ export default function PortfolioView() {
               })}
             </div>
           </details>
-          {item && <Editor key={item.id + meta} item={item} problem={problem} />}
+          {item && <Editor key={item.id + meta} item={item} problem={problem} theme={theme} />}
         </section>
         <section className={'panel column flex-1 ' + (!preview ? 'wide' : '')}>
           <Preview input={input} />
