@@ -82,10 +82,11 @@ function createSessionId() {
 export function MockInterviewSimulator() {
   const storeArtifacts = useAppStore((state) => state.artifacts)
   const storeBenchmarks = useAppStore((state) => state.benchmarks)
+  const deepLinkArtifactId = useAppStore((s) => s.deepLinkPayload?.presetParams.artifactId)
   const artifacts = useMemo(() => mergeArtifacts(storeArtifacts), [storeArtifacts])
   const benchmarks = useMemo(() => mergeBenchmarks(storeBenchmarks), [storeBenchmarks])
 
-  const [artifactId, setArtifactId] = useState('')
+  const [artifactId, setArtifactId] = useState(typeof deepLinkArtifactId === 'string' ? deepLinkArtifactId : '')
   const [role, setRole] = useState<PortfolioTheme>('graphics')
   const [pitchMode, setPitchMode] = useState<PitchMode>('1min')
   const [running, setRunning] = useState(false)
@@ -101,6 +102,11 @@ export function MockInterviewSimulator() {
 
   const artifact = artifacts.find((item) => item.id === artifactId) ?? artifacts[0] ?? SAMPLE_ARTIFACTS[0]
   const walkthrough = useMemo(() => buildInterviewWalkthrough(artifact, role, benchmarks), [artifact, role, benchmarks])
+  const linkedArtifactId = artifacts.find((item) => item.id === deepLinkArtifactId)?.id
+
+  useEffect(() => {
+    if (linkedArtifactId !== undefined) setArtifactId(linkedArtifactId)
+  }, [linkedArtifactId])
 
   useEffect(() => {
     setAnswers({})

@@ -14,6 +14,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { DailyChallengeCard } from './DailyChallengeCard'
 import { DashboardHero } from './DashboardHero'
 import { DesktopEnvironmentPanel } from './DesktopEnvironmentPanel'
+import { EvidenceCoveragePanel } from './EvidenceCoveragePanel'
 import { LauncherRail } from './LauncherRail'
 import { LearningMatrix } from './LearningMatrix'
 import { RecentEvidenceStrip } from './RecentEvidenceStrip'
@@ -126,6 +127,7 @@ export default function DashboardView() {
           <Skills skills={readiness.skills} weakTracks={readiness.weakTracks} loading={loading} />
         </div>
         <RecentEvidenceStrip />
+        <EvidenceCoveragePanel />
         <div className="grid grid-cols-12 gap-3 xl:gap-4 items-start">
           <LearningMatrix />
           <DailyChallengeCard />

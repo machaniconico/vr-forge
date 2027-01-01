@@ -97,7 +97,12 @@ function Overlay({ rows }: { rows: InstrumentReadout[] }) {
 function Card({ shot, close }: { shot: Snapshot; close: () => void }) {
   const quota = useAppStore((s) => !!s.persistenceError)
   const works = useAppStore((s) => s.artifacts).filter((a) => !a.isSample)
-  const [work, set] = useState(works[0]?.id ?? ''),
+  const deepLinkArtifactId = useAppStore((s) => s.deepLinkPayload?.presetParams.artifactId)
+  const [work, set] = useState(() =>
+    typeof deepLinkArtifactId === 'string' && works.some((item) => item.id === deepLinkArtifactId)
+      ? deepLinkArtifactId
+      : works[0]?.id ?? '',
+  ),
     [hover, pause] = useState(false),
     [focus, hold] = useState(false)
   useEffect(() => {

@@ -199,7 +199,7 @@ function academyPanelFromLink(link: DeepLink): AcademyPanel {
   if (link.targetTab === 'academy') {
     const panel = ownString(link.presetParams, 'panel')
     if (panel === 'projects' || panel === 'glossary' || panel === 'guide') return panel
-    if (panel === 'drills' || panel === 'quizzes' || panel === 'profiles' || panel === 'code-challenges' || panel === 'whiteboard') return 'practice'
+    if (panel === 'drills' || panel === 'quizzes' || panel === 'profiles' || panel === 'code-challenges' || panel === 'whiteboard' || panel === 'mock-interview') return 'practice'
   }
   return 'curriculum'
 }
