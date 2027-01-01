@@ -100,7 +100,10 @@
   button:active:enabled {
     transform: scale(0.97);
   }
-  button:disabled,
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
   input:disabled,
   select:disabled {
     cursor: not-allowed;
@@ -164,6 +167,11 @@
     width: 16px;
     height: 16px;
     flex: none;
+  }
+  input[type='checkbox']:not(:checked, :indeterminate, :focus-visible) {
+    outline: 1px solid var(--color-border-strong);
+    outline-offset: -1px;
+    border-radius: 3px;
   }
   textarea {
     resize: vertical;
@@ -272,7 +280,6 @@ code {
   background: var(--color-surface-3);
   color: var(--color-muted-foreground);
   border-color: var(--color-border-strong);
-  opacity: 1;
   font-weight: 500;
 }
 .primary:hover:enabled {

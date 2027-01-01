@@ -35,7 +35,9 @@ function CasePicker<T extends { id: string; title: string }>({
 
 function ProfileFigure({ item }: { item: ProfileCase }) {
   const budget = calculateFrameBudget(item.hz).frameMs
-  const scale = Math.max(...item.timelineMs, budget)
+  const values = item.timelineMs
+  const scale = Math.max(...values, budget)
+  const gridTemplateColumns = `repeat(${values.length}, minmax(0, 1fr))`
   const metrics = [
     ['CPU 実作業 p95', `${item.cpuMs} ms`],
     ['GPU p95', `${item.gpuMs} ms`],
@@ -49,19 +51,23 @@ function ProfileFigure({ item }: { item: ProfileCase }) {
       <dl className="academy-parameters">
         {metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="num">{value}</dd></div>)}
       </dl>
-      <div className="academy-wave" aria-hidden>
-        <div className="academy-threshold" style={{ bottom: `${100 * budget / scale}%` }} />
-        {item.timelineMs.map((value, i) => (
-          <span key={i} className={value > budget ? 'academy-wave-over' : ''} style={{ height: `${100 * value / scale}%` }} />
-        ))}
+      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={item.timelineLabel}>
+        <div className="min-w-[22rem]">
+          <div className="academy-wave" style={{ display: 'grid', gridTemplateColumns }} aria-hidden>
+            <div className="academy-threshold" style={{ bottom: `${100 * budget / scale}%` }} />
+            {values.map((value, i) => (
+              <span key={i} className={value > budget ? 'academy-wave-over' : ''} style={{ height: `${100 * value / scale}%` }} />
+            ))}
+          </div>
+          <ol aria-label="各サンプルの時間（ミリ秒）" className="grid list-none gap-1 pt-1" style={{ gridTemplateColumns }}>
+            {values.map((value, i) => <li key={i} className="text-center num tabular-nums text-xs">{value.toFixed(1)}</li>)}
+          </ol>
+        </div>
       </div>
       <p className="academy-wave-caption">{item.timelineLabel}（ms） · 破線は表示周期</p>
       {item.appSwPercent === 50 && (
         <p>合成を挟むため、実描画は {item.hz / 2} FPS。アプリ周期は <span className="num">{(budget * 2).toFixed(2)} ms</span>。</p>
       )}
-      <ol aria-label="各サンプルの時間（ミリ秒）" className="academy-wave-values num">
-        {item.timelineMs.map((value, i) => <li key={i}>{value}</li>)}
-      </ol>
     </figure>
   )
 }

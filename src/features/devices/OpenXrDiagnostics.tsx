@@ -25,6 +25,7 @@ function OpenXrHealthPanel({ diagnostics, isDesktop, loading }: Pick<OpenXrHealt
   const [exporting, setExporting] = useState(false)
   const input: OpenXrHealthInput = { diagnostics, isDesktop, targetRuntime, connectionType, checklist }
   const report = evaluateOpenXrHealth(input)
+  const checkedCount = OPENXR_CHECKLIST_ITEMS.filter(({ id }) => checklist[id]).length
   const automaticChecks = report.checks.filter(check => !OPENXR_CHECKLIST_ITEMS.some(({ id }) => id === check.id))
 
   async function shareReport(format: 'copy' | 'md' | 'json') {
@@ -71,29 +72,35 @@ function OpenXrHealthPanel({ diagnostics, isDesktop, loading }: Pick<OpenXrHealt
           </select>
         </div>
       </div>
-      <fieldset className="min-w-0">
-        <legend className="font-semibold">手動チェックリスト</legend>
-        {OPENXR_CHECKLIST_ITEMS.map(({ id: item, label }) => (
-          <label key={item} className="min-h-11 cursor-pointer">
-            <input type="checkbox" checked={checklist[item]} onChange={event => {
-              const { checked } = event.currentTarget
-              setChecklist(current => ({ ...current, [item]: checked }))
-            }} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      <div className="stack">
-        <h3>自動診断の所見</h3>
-        {loading ? <p className="text-muted-foreground">ランタイムと API Layer を確認中です。</p> :
-          <ul className="space-y-2">
-            {automaticChecks.map(check => (
-              <li key={check.id} className="border-t pt-2">
-                <strong>{check.label}</strong>
-                <p className="text-muted-foreground">{OPENXR_CHECK_STATUS_LABELS[check.status]} / {check.detail}</p>
-              </li>
-            ))}
-          </ul>}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <fieldset className="min-w-0">
+          <legend className="font-semibold">手動チェックリスト ({checkedCount} / {OPENXR_CHECKLIST_ITEMS.length})</legend>
+          {OPENXR_CHECKLIST_ITEMS.map(({ id: item, label }) => (
+            <label key={item} className="min-h-11 cursor-pointer">
+              <input type="checkbox" checked={checklist[item]} onChange={event => {
+                const { checked } = event.currentTarget
+                setChecklist(current => ({ ...current, [item]: checked }))
+              }} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        <div className="column gap-2">
+          <h3>自動診断の所見</h3>
+          {!isDesktop && <p className="text-muted-foreground">Web プレビューでは自動取得できないため、下記を手動で確認してください。</p>}
+          {loading ? <p className="text-muted-foreground">ランタイムと API Layer を確認中です。</p> :
+            <ul className="space-y-2">
+              {automaticChecks.map(check => (
+                <li key={check.id} className="border-t pt-2">
+                  <div className="spread flex-wrap">
+                    <strong>{check.label}</strong>
+                    <span className="text-muted-foreground">{OPENXR_CHECK_STATUS_LABELS[check.status]}</span>
+                  </div>
+                  {isDesktop && <p className="text-muted-foreground">{check.detail}</p>}
+                </li>
+              ))}
+            </ul>}
+        </div>
       </div>
       {!loading && <div className="stack">
         <h3>切り分け手順</h3>
@@ -118,7 +125,7 @@ export function OpenXrDiagnostics() {
   const unavailable = !desktop && <span className="measure-tag text-muted-foreground">デスクトップ版専用 / 未取得</span>
   return (
     <div className="stack [overflow-wrap:anywhere]">
-      <section className="panel pad stack" aria-label="OpenXR 診断">
+      <section className="panel column gap-2 p-3" aria-label="OpenXR 診断">
         <div className="spread flex-wrap">
           <h2>アクティブランタイム</h2>
           <button disabled={!desktop || loading} title={desktop ? undefined : '診断はデスクトップ版専用です'} onClick={refresh}>再診断</button>

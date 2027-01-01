@@ -619,9 +619,13 @@ export default function PortfolioView() {
               <div className="border-t p-2">
                 <p className="mb-1.5 px-1 text-[12px] text-muted-foreground">根拠を取り込む</p>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (
-                    <button className="px-1" key={tab} onClick={() => s.setActiveTab(tab)}>
-                      {['3D Lab', '計算', 'Studio'][i]}
+                  {([
+                    ['lab', '3D Lab', '3D Lab で撮影する'],
+                    ['calculators', '計算', 'Calculators で計測する'],
+                    ['studio', 'Studio', 'Tool Studio でコードを作成する'],
+                  ] as const).map(([tab, label, action]) => (
+                    <button className="px-1" key={tab} aria-label={action} title={action} onClick={() => s.setActiveTab(tab)}>
+                      {label}
                     </button>
                   ))}
                 </div>
