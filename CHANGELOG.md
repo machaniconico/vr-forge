@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [1.6.0]
+
+- **Phase 83 | Studio マテリアル・Shader 一括監査と Unity Editor 自動修正生成**　Tool Studio の VRChat・Unity 素材に 14 番目のモード「マテリアル・Shader 一括監査」を追加し、Quest / PCVR 別の VRAM・SetPass・キーワード膨張リスク診断、Android PlatformSettings を保護した Unity Editor C# 自動修正スクリプト生成、および Markdown レポート出力に対応しました。
+- **Phase 84 | Devices 実機・OpenXR 接続ヘルスチェックと診断レポート**　OpenXR 診断に目標ランタイム・接続方式・5 項目の手動チェックリスト・Implicit API Layer 過多警告・優先度付き切り分け手順を統合し、Markdown / JSON 形式での診断レポート書き出しに対応しました。
+- **Phase 85 | Academy 実務トラブルシュート実践課題の拡充**　プロファイル読解・バグ修正・ホワイトボード設計を各 6 問から 9 問（計 +9 問）へ拡充し、GC スパイク、Udon 同期帯域・所有権、Quest シェーダーフォールバック、OpenXR 競合切り分け、長時間熱設計の実務シナリオを追加しました。
+- **Phase 86 | Helium High 視覚監査とアクセシビリティ改善**　Studio マテリアル監査の 2 カラム化と下部ステータスバー重複解消、OpenXR 診断の 2 列整理、Academy バーチャート数値の 12 列整列、およびチェックボックス枠線・無効ボタン・Portfolio 取り込みボタンのアクセシビリティを改善しました。
+
 ## [1.5.0]
 
 - **Phase 79 | プロファイラ比較の自動診断・連続超過分析・作品添付**　プロファイラ CSV 比較に 72 / 80 / 90 / 120 Hz 対応、連続予算超過・ジッター（P99 - P50）に基づく自動診断、Markdown 比較レポートコピー、および Portfolio 作品への直接ベンチマーク添付を追加しました。
