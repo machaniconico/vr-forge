@@ -21,7 +21,7 @@ import { AI_PROVIDERS, loadWorkspaceData, saveWorkspaceData, type AiProviderKind
 
 export const VRCHAT_ASSET_MODE_SLUGS = {
   textures: 0, gimmick: 1, 'world-pack': 2, 'prop-glb': 3, 'avatar-rank': 4, atlas: 5,
-  shader: 6, udon: 7, outfit: 8, contacts: 9, fx: 10, constraints: 11, playerdata: 12,
+  shader: 6, udon: 7, outfit: 8, contacts: 9, fx: 10, constraints: 11, playerdata: 12, 'material-audit': 13,
 } as const
 export interface AiConfig { provider: AiProviderKind; baseUrl: string; model: string }
 export interface OscLog extends OscMessage { id: string; direction: 'send' | 'receive'; error?: string }
@@ -213,7 +213,7 @@ function guideModuleFromLink(link: DeepLink): string | null {
 
 function vrchatAssetModeFromParams(params: DeepLink['presetParams']): number | undefined {
   const mode: unknown = Object.hasOwn(params, 'mode') ? params.mode : undefined
-  if (typeof mode === 'number' && Number.isInteger(mode) && mode >= 0 && mode <= 12) return mode
+  if (typeof mode === 'number' && Number.isInteger(mode) && mode >= 0 && mode <= 13) return mode
   if (typeof mode === 'string' && Object.hasOwn(VRCHAT_ASSET_MODE_SLUGS, mode))
     return VRCHAT_ASSET_MODE_SLUGS[mode as keyof typeof VRCHAT_ASSET_MODE_SLUGS]
   return undefined

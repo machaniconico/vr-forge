@@ -8,6 +8,7 @@ import { CONSTRAINT_DESIGN_PRESETS, buildConstraintOscPad, type ConstraintDesign
 import { VrchatConstraintsEditor } from './VrchatConstraintsEditor'
 import { PLAYER_DATA_PRESETS, type PlayerDataSpec } from '@/core/vrchatPlayerData'
 import { VrchatPlayerDataEditor } from './VrchatPlayerDataEditor'
+import { VrchatMaterialAuditEditor } from './VrchatMaterialAuditEditor'
 import { generateUdonSharpBundle, UDON_PRESETS, type UdonSharpInput } from '@/core/vrchatUdonSharp'
 import { buildUnityDeployFiles, unityEntry, type DeployAssetFile, type UnityDeployPlanItem } from '@/core/unityDirectDeploy'
 import {
@@ -1117,7 +1118,7 @@ export type ConstraintEditorProps = Editor<ConstraintDesignSpec> & { tools: type
 const playerDataTools = { Split, Files, fields, preset, nextName, packageAction, textEntries }
 export type PlayerDataEditorProps = Editor<PlayerDataSpec> & { tools: typeof playerDataTools }
 
-const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint', 'Udon PlayerData']
+const modes = ['テクスチャ・アイコン', 'アバターギミック', 'ワールド・Unity 素材', '3D プロップ GLB', 'アバターランク診断・最適化', 'テクスチャアトラス', 'シェーダープリセット', 'UdonSharp (U#)', '衣装・マテリアル切替', 'Contact 設計', '表情・ハンドサイン', 'VRC Constraint', 'Udon PlayerData', 'マテリアル・Shader 一括監査']
 const assetCategories = [
   { id: 'all', label: 'すべて' },
   { id: 'material', label: '素材・見た目' },
@@ -1126,7 +1127,7 @@ const assetCategories = [
 ] as const
 type AssetCategory = (typeof assetCategories)[number]['id']
 const assetCategoryModes: Record<Exclude<AssetCategory, 'all'>, readonly number[]> = {
-  material: [0, 3, 5, 6],
+  material: [0, 3, 5, 6, 13],
   avatar: [1, 4, 8, 9, 10, 11],
   world: [2, 7, 12],
 }
@@ -1193,5 +1194,6 @@ export function VrchatAssetStudioPanel() {
     {mode === 10 && <VrchatFxExpressionsEditor input={fxDraft ?? FX_EXPRESSION_PRESETS[0]} change={setFxExpression} tools={fxExpressionTools} />}
     {mode === 11 && <VrchatConstraintsEditor input={constraintDraft ?? CONSTRAINT_DESIGN_PRESETS[0]} change={setConstraintDesign} tools={constraintTools} />}
     {mode === 12 && <VrchatPlayerDataEditor input={playerDataDraft ?? PLAYER_DATA_PRESETS[0]} change={setPlayerData} tools={playerDataTools} />}
+    {mode === 13 && <VrchatMaterialAuditEditor />}
   </UnityTarget>
 }

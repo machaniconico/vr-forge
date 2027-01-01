@@ -90,7 +90,7 @@ describe('vrchat asset deep links', () => {
   it('ignores out-of-range and unknown modes', () => {
     try {
       useAppStore.setState({ studio: { ...useAppStore.getInitialState().studio, vrchatAssetMode: 3 } })
-      for (const mode of [13, -1, 1.5, 'unknown']) {
+      for (const mode of [14, -1, 1.5, 'unknown']) {
         useAppStore.getState().openDeepLink({
           targetTab: 'studio', presetParams: { panel: 'vrchat-assets', mode },
         })
