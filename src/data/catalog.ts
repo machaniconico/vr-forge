@@ -35,6 +35,7 @@ export const CALCULATOR_PANELS = [
   { id: 'foveated-rendering', name: 'フォービエーション', commandLabel: 'アイトラッキング・フォービエーション設計', keywords: 'FFR DFR ETFR VRS フォービエイテッド アイトラッキング 視線追跡', category: 'xr' },
   { id: 'bottleneck-wizard', name: 'ボトルネック診断', commandLabel: 'VR 性能ボトルネック診断ウィザード', keywords: 'CPU GPU VRAM サーマル レイテンシ ASW ボトルネック 診断 最適化', category: 'xr' },
   { id: 'hmd-porting', name: 'HMD 比較・移植', commandLabel: 'マルチ HMD 比較マトリクス ＆ 移植プランナー', keywords: 'HMD 比較 移植 Quest Vision Pro PSVR2 Index PICO クロスプラットフォーム OpenXR', category: 'xr' },
+  { id: 'thermal-battery', name: 'バッテリー・熱設計', commandLabel: 'バッテリー・熱設計', keywords: 'バッテリー 電費 熱 TDP スロットリング 駆動時間 消費電力 パススルー ワイヤレス ストリーミング Quest PICO Vision Pro', category: 'xr' },
   { id: 'world-lighting-budget', name: 'ライティング予算', keywords: 'VRChat World Lighting ライトマップ 照明 影 AudioLink GPU Quest PC', category: 'vrchat' },
   { id: 'physbone-budget', name: 'PhysBone 予算', keywords: 'VRChat アバター ボーン 揺れもの コライダー 衝突 最適化 Quest PC', category: 'vrchat' },
   { id: 'world-render-budget', name: '描画・Occlusion 予算', keywords: 'VRChat World DrawCall SetPass Batching Occlusion Culling Mirror GPU Quest PC', category: 'vrchat' },

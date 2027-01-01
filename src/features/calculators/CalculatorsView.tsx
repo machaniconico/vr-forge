@@ -1,4 +1,5 @@
 import { HmdPortingPanel } from './HmdPortingPanel'
+import { ThermalBatteryPanel } from './ThermalBatteryPanel'
 import { BottleneckWizardPanel } from './BottleneckWizardPanel'
 import { WorldLightingBudgetPanel } from './WorldLightingBudgetPanel'
 import { WorldRenderBudgetPanel } from './WorldRenderBudgetPanel'
@@ -373,6 +374,7 @@ export default function CalculatorsView() {
             activeId === 'foveated-rendering' ? <FoveatedRenderingPanel /> :
             activeId === 'bottleneck-wizard' ? <BottleneckWizardPanel /> :
             activeId === 'hmd-porting' ? <HmdPortingPanel /> :
+            activeId === 'thermal-battery' ? <ThermalBatteryPanel /> :
             activeId === 'spatial-ui' ?
             <SpatialUiChecker name={h.name} ppd={optics.headsetPpd(h)} /> :
             activeId === PROFILER_CATEGORY ? <ProfilerLogCompare /> : activeId === MODEL_AUDIT_CATEGORY ?
