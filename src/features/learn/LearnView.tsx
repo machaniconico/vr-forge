@@ -12,6 +12,7 @@ import { BeginnerHardwareGuide } from './BeginnerHardwareGuide'
 import { LessonArticle } from './LessonArticle'
 import { PracticalExercise, WhiteboardExercise } from './PracticalDrills'
 import { ProjectView } from './ProjectView'
+import { MockInterviewSimulator } from './MockInterviewSimulator'
 import './academy.css'
 
 function Curriculum() {
@@ -183,20 +184,21 @@ function Exercise({ interview }: { interview: boolean }) {
   )
 }
 function Practice() {
-  const panels = ['quizzes', 'drills', 'profiles', 'code-challenges', 'whiteboard']
+  const panels = ['quizzes', 'drills', 'profiles', 'code-challenges', 'whiteboard', 'mock-interview']
   const [mode, change] = useState(() => {
     const panel = app().deepLinkPayload?.presetParams.panel
     return Math.max(0, panels.indexOf(typeof panel === 'string' ? panel : ''))
   })
   return (
     <div className="academy-practice column flex-1">
-      <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (6)', 'バグ修正 (6)', 'ホワイトボード (6)']}
+      <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (6)', 'バグ修正 (6)', 'ホワイトボード (6)', '模擬面接']}
         index={mode} change={change}>
         <section className="panel scroll" key={mode}>
           {mode < 2 && <div className="reading academy-article"><Exercise interview={mode === 1} /></div>}
           {mode === 2 && <PracticalExercise items={PROFILE_CASES} />}
           {mode === 3 && <PracticalExercise items={CODE_CHALLENGES} />}
           {mode === 4 && <WhiteboardExercise />}
+          {mode === 5 && <div className="reading academy-article"><MockInterviewSimulator /></div>}
         </section>
       </Tabs>
     </div>
