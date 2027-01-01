@@ -349,7 +349,7 @@ function Editor({ item, problem, theme }: {
               <label>
                 {attach('snapshotIds', a.id)}
                 {a.pngBase64 && <img className="w-24" alt={a.alt} src={a.pngBase64} />}
-                <span className="num break-all">{snapshotTitle(a)}</span>
+                <span className="num break-words">{snapshotTitle(a)}</span>
               </label>
               {a.sceneId === 'external' && !sampleSnapshots.includes(a) && (
                 <button className="destructive" onClick={() => setRemoveImage(a.id)}>

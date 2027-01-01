@@ -93,8 +93,8 @@ describe('avatarScaleLighting', () => {
   it('creates a synchronized scene in Node and releases its geometry and material', () => {
     const initial = { avatarHeightM: 1.96, lighting: 'Dark 暗所', keyIntensity: 0, ambientIntensity: 0, showGuides: false }
     const { scene, eye, target, readings } = create(initial)
-    expect(eye.toArray()).toEqual([0.3, 1.65, 3.8])
-    expect(target.toArray()).toEqual([0.1, 1, 0])
+    expect(eye.toArray()).toEqual([-0.35, 1.65, 5.1])
+    expect(target.toArray()).toEqual([-0.35, 1, 0])
     expect(scene.getObjectByName('height-guides')!.visible).toBe(false)
     const avatar = scene.getObjectByName('avatar-mannequin')!
     expect(avatar.scale.y).toBe(1.96)
@@ -141,7 +141,7 @@ describe('avatarScaleLighting', () => {
     expect(target.y).toBeCloseTo(1.7 * 0.85)
     expect(updateParams!({ ...portrait, lighting: 'Sunset 夕景' }, portrait)).toBeUndefined()
     expect(updateParams!({}, portrait)).toBe(true)
-    expect(eye.toArray()).toEqual([0.3, 1.65, 3.8])
+    expect(eye.toArray()).toEqual([-0.35, 1.65, 5.1])
   })
 
   it('updates existing lights, background, guides, and mannequin in place', () => {

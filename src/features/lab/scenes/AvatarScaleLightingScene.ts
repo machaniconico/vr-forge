@@ -109,13 +109,13 @@ export const avatarScaleLighting: LabScene = {
     avatar.add(eyeRing)
     const reference = mannequin(new T.MeshBasicMaterial({ color: c.steel, transparent: true, opacity: 0.35, depthWrite: false }))
     reference.name = 'reference-mannequin'
-    reference.position.x = -1.1
+    reference.position.x = -1.25
     reference.scale.setScalar(referenceHeightM)
     scene.add(avatar, reference)
 
     const door = new T.Group()
     door.name = 'doorway'
-    door.position.x = 1.25
+    door.position.x = 1.15
     const frameThickness = 0.07
     for (const side of [-1, 1]) {
       box(door, frameThickness, doorHeightM, 0.12, c.steel, side * (doorWidthM + frameThickness) / 2, doorHeightM / 2, 0)
@@ -125,7 +125,7 @@ export const avatarScaleLighting: LabScene = {
 
     const desk = new T.Group()
     desk.name = 'desk'
-    desk.position.set(1.25, 0, -1.1)
+    desk.position.set(-2.45, 0, 0)
     const topThickness = 0.045
     const legHeight = deskHeightM - topThickness
     box(desk, 1.2, topThickness, 0.6, c.glass, 0, deskHeightM - topThickness / 2, 0)
@@ -137,12 +137,12 @@ export const avatarScaleLighting: LabScene = {
     const guides = new T.Group()
     guides.name = 'height-guides'
     scene.add(guides)
-    const rulerX = -0.67
+    const rulerX = -0.62
     line(guides, [new V(rulerX, 0, 0), new V(rulerX, doorHeightM, 0)], c.major)
     for (const height of [0.5, 1, 1.5, doorHeightM]) {
       line(guides, [new V(rulerX, height, 0), new V(rulerX + 0.09, height, 0)], c.steel)
       if (typeof document !== 'undefined') {
-        label(guides, height.toFixed(1) + ' m', new V(rulerX - 0.11, height, 0), c.white, 0.049)
+        label(guides, height.toFixed(1) + ' m', new V(rulerX, height + 0.06, 0.05), c.white, 0.088)
       }
     }
     line(guides, [
@@ -182,8 +182,8 @@ export const avatarScaleLighting: LabScene = {
           controller.eye.set(0, eyeHeightM * 0.95, 1.6)
           controller.target.set(0, eyeHeightM * 0.85, 0)
         } else {
-          controller.eye.set(0.3, 1.65, 3.8)
-          controller.target.set(0.1, 1, 0)
+          controller.eye.set(-0.35, 1.65, 5.1)
+          controller.target.set(-0.35, 1, 0)
         }
         // LabView reapplies the camera when the view key changes, including eye-height edits in close views.
         const view = firstPerson ? views[1] : portrait ? views[2] : views[0]
