@@ -218,7 +218,7 @@ describe('ThermalBatteryPanel', () => {
     const html = renderToStaticMarkup(createElement(ThermalBatteryPanel))
     for (const text of [
       ...THERMAL_BATTERY_PRESETS.map((preset) => preset.name),
-      '推定駆動時間', '総消費電力 W', '熱余力 W', 'スロットリングリスク',
+      '推定駆動時間', '>総消費電力</dt>', '>熱余力</dt>', 'スロットリングリスク',
       '消費電力の内訳', 'Before → After エコプロファイル',
       'Markdown をコピー', 'ベンチマーク保存', '132 分', '8.82 W',
     ]) expect(html).toContain(text)

@@ -759,7 +759,7 @@ function Experiment({ spec }: { spec: LabScene }) {
                 onLoading={setModelLoading} recording={progress !== undefined}
                 initialSample={app().deepLinkPayload?.presetParams.sampleAvatar === true} /> : <h2>パラメータ</h2>}
               {schema.filter(([k]) => !(params.mode === 'WebGL Profiler' && ['scale', 'asw'].includes(k))).map(([k, label, d, min, max, step, unit]) => (
-                <label key={k} className={typeof d === 'number' ? 'field' : 'spread'}>
+                <label key={k} className={typeof d === 'boolean' ? 'spread' : 'field'}>
                   {typeof d === 'number' ? (
                     <>
                       <span className="spread">
@@ -778,25 +778,27 @@ function Experiment({ spec }: { spec: LabScene }) {
                         onChange={(e) => update({ ...params, [k]: +e.target.value })}
                       />
                     </>
-                  ) : (
+                  ) : typeof d === 'boolean' ? (
                     <>
                       {label}
-                      {typeof d === 'boolean' ? (
-                        <input
-                          type="checkbox"
-                          checked={!!params[k]}
-                          onChange={(e) => update({ ...params, [k]: e.target.checked })}
-                        />
-                      ) : (
-                        <select
-                          value={String(params[k])}
-                          onChange={(e) => update({ ...params, [k]: e.target.value })}
-                        >
-                          {d.map((x) => (
-                            <option key={x}>{x}</option>
-                          ))}
-                        </select>
-                      )}
+                      <input
+                        type="checkbox"
+                        checked={!!params[k]}
+                        onChange={(e) => update({ ...params, [k]: e.target.checked })}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <span className="whitespace-nowrap">{label}</span>
+                      <select
+                        className="w-full"
+                        value={String(params[k])}
+                        onChange={(e) => update({ ...params, [k]: e.target.value })}
+                      >
+                        {d.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
                     </>
                   )}
                 </label>

@@ -40,13 +40,13 @@ export function ThermalBatteryPanel() {
     key: 'batteryWh' | 'tdpLimitW', label: string, min: number, max: number, step: number, unit: string,
   ) {
     const value = input[key]
-    return <label className="field min-w-0">{label}
+    return <label className="field min-w-0 !gap-1">
+      <span className="spread">{label}<span className="text-xs">{unit}</span></span>
       <input className="num tabular-nums" type="number" min={min} max={max} step={step}
         aria-label={label}
         value={Number.isFinite(value) ? value : ''}
         onChange={(event) => update({ [key]: event.target.valueAsNumber })}
         onBlur={() => { if (value !== settings[key]) update({ [key]: settings[key] }) }} />
-      <span className="text-[12px] text-muted-foreground">{unit}</span>
     </label>
   }
 
@@ -55,7 +55,7 @@ export function ThermalBatteryPanel() {
     label: string, min: number, max: number, step: number, display: (value: number) => string,
   ) {
     const value = settings[key]
-    return <label className="field">
+    return <label className="field !gap-0">
       <span className="spread">{label}<span className="num tabular-nums">{display(value)}</span></span>
       <input type="range" className="w-full" min={min} max={max} step={step} value={value}
         aria-label={label} aria-valuetext={display(value)}
@@ -123,13 +123,13 @@ export function ThermalBatteryPanel() {
       className: 'text-foreground',
     },
     {
-      label: '総消費電力 W',
+      label: '総消費電力',
       value: result.totalPowerW.toFixed(2) + ' W',
       note: '内訳合計',
       className: 'text-foreground',
     },
     {
-      label: '熱余力 W',
+      label: '熱余力',
       value: signed(result.thermalHeadroomW) + ' W',
       note: '実効 TDP ' + result.effectiveTdpW.toFixed(2) + ' W',
       className: riskText[result.throttleRisk],
@@ -146,12 +146,12 @@ export function ThermalBatteryPanel() {
 
   return <div className="split">
     <section className="panel scroll pad min-w-0" aria-label="バッテリー・熱設計の入力">
-      <div className="stack">
+      <div className="stack !gap-2">
         <h2>バッテリー・熱設計</h2>
-        <div className="stack">
+        <div className="stack !gap-1.5">
           <span className="text-sm text-muted-foreground">HMD プリセット</span>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="HMD プリセット">
-            {THERMAL_BATTERY_PRESETS.map((item) => <button key={item.id} type="button" className="min-h-11"
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="HMD プリセット">
+            {THERMAL_BATTERY_PRESETS.map((item) => <button key={item.id} type="button" className="min-h-11 whitespace-normal"
               aria-pressed={preset?.id === item.id} onClick={() => applyPreset(item.id)}>{item.name}</button>)}
           </div>
         </div>
@@ -161,7 +161,7 @@ export function ThermalBatteryPanel() {
           {numberField('tdpLimitW', 'TDP 上限', 4, 30, 0.1, 'W')}
         </div>
 
-        <label className="field min-w-0">リフレッシュレート
+        <label className="field min-w-0 !gap-1">リフレッシュレート
           <select value={settings.refreshHz}
             onChange={(event) => update({ refreshHz: Number(event.target.value) })}>
             {[72, 80, 90, 120].map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
@@ -185,8 +185,8 @@ export function ThermalBatteryPanel() {
     </section>
 
     <section className="panel scroll pad min-w-0" aria-label="バッテリー・熱設計の評価" tabIndex={0}>
-      <div className="stack">
-        <div className="stack" role="status">
+      <div className="stack !gap-2">
+        <div className="stack !gap-1.5" role="status">
           <div className="spread flex-wrap gap-2">
             <h2>{presetLabel} · {settings.refreshHz} Hz</h2>
             <StatusIndicator tone={riskTones[result.throttleRisk]}>
@@ -200,7 +200,7 @@ export function ThermalBatteryPanel() {
         </div>
 
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
-          {kpis.map((item) => <div key={item.label} className="rounded-[8px] border bg-surface-0 p-3">
+          {kpis.map((item) => <div key={item.label} className="rounded-[8px] border bg-surface-0 px-3 py-2">
             <dt className="text-sm text-muted-foreground">{item.label}</dt>
             <dd className={'num tabular-nums ' + item.className}>
               <span className="value">{item.value}</span>
@@ -211,7 +211,7 @@ export function ThermalBatteryPanel() {
 
         <h3>消費電力の内訳</h3>
         <div className="overflow-x-auto rounded-[8px] border" role="region" aria-label="消費電力の内訳" tabIndex={0}>
-          <table>
+          <table className="[&_th]:py-1.5 [&_td]:py-1.5">
             <thead><tr>
               <th scope="col">項目</th>
               <th scope="col" className="text-right">電力 W</th>
@@ -234,7 +234,7 @@ export function ThermalBatteryPanel() {
           </table>
         </div>
 
-        <section className="stack rounded-[8px] border bg-surface-0 p-3" aria-label="Before → After エコプロファイル">
+        <section className="stack !gap-2 rounded-[8px] border bg-surface-0 px-3 py-2" aria-label="Before → After エコプロファイル">
           <div className="spread flex-wrap gap-2">
             <h3>Before → After エコプロファイル</h3>
             <span className="text-sm text-muted-foreground">
@@ -262,7 +262,7 @@ export function ThermalBatteryPanel() {
           {result.recommendations.map((item, index) => <li key={index}>{item}</li>)}
         </ol>
 
-        <div className="actions flex-wrap border-t pt-4">
+        <div className="actions flex-wrap border-t pt-2">
           <button type="button" className="min-h-11" disabled={!!busy} onClick={() => void copyMarkdown()}>
             <Copy size={16} aria-hidden />{busy === 'copy' ? 'コピー中' : 'Markdown をコピー'}
           </button>

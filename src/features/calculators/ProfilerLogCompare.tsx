@@ -15,6 +15,7 @@ type Side = 'before' | 'after'
 type Summary = ReturnType<typeof summarizeFrameTimes>
 const metricNames = { frame: 'フレーム時間', gpu: 'GPU 時間', cpu: 'CPU 時間', fps: 'FPS から換算' }
 const sides = { before: 'Before', after: 'After' }
+const logExtensions = '.csv,.tsv,.txt,.json'
 const fixed = (value: number) => value.toFixed(2)
 const signed = (value: number) => (value > 0 ? '+' : '') + fixed(value)
 
@@ -22,6 +23,7 @@ function LogInput({ side, log, onLoad }: { side: Side; log?: ProfilerLog; onLoad
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   async function load(file?: File) {
     if (pending.current) return
     pending.current = true
@@ -39,17 +41,44 @@ function LogInput({ side, log, onLoad }: { side: Side; log?: ProfilerLog; onLoad
       setBusy(false)
     }
   }
-  return <section className="stack min-w-0">
-    <FileDrop label={sides[side]} hint="CSV / TSV / JSON をドロップ" accept=".csv,.tsv,.txt,.json" onFile={load} disabled={busy}>
-      <button type="button" className="min-h-11" aria-label={sides[side] + ' のサンプル読込'}
-        disabled={busy} onClick={() => void load()}>サンプル読込</button>
-    </FileDrop>
+  const sampleButton = <button type="button" className={log ? 'text-xs px-2 py-1' : 'min-h-11'}
+    aria-label={sides[side] + ' のサンプル読込'} disabled={busy} onClick={() => void load()}>サンプル読込</button>
+
+  return <section className="stack min-w-0 !gap-2">
+    {log ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border bg-surface-1 px-3 py-2"
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = busy ? 'none' : 'copy'
+      }}
+      onDrop={event => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        const file = event.dataTransfer.files[0]
+        if (file && !busy) void load(file)
+      }}>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="wrap-anywhere text-sm"><strong>{sides[side]}</strong> · {log.filename}</p>
+        <p className="text-xs text-muted-foreground">
+          {metricNames[log.metric]} · {log.samplesMs.length.toLocaleString()} 件
+          {log.skippedRows > 0 && ' · 無効行 ' + log.skippedRows.toLocaleString() + ' 件'}
+        </p>
+      </div>
+      <input ref={fileInput} hidden type="file" accept={logExtensions} disabled={busy} onChange={event => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (file) void load(file)
+      }} />
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className="text-xs px-2 py-1" aria-label={sides[side] + ' のファイルを再読込'}
+          disabled={busy} onClick={() => fileInput.current?.click()}>再読込</button>
+        {sampleButton}
+      </div>
+    </div> : <FileDrop label={sides[side]} hint="CSV / TSV / JSON をドロップ" accept={logExtensions} onFile={load} disabled={busy}>
+      {sampleButton}
+    </FileDrop>}
     {busy && <p role="status">読み込み中</p>}
     {error && <p role="alert" className="text-destructive row"><TriangleAlert />{error}</p>}
-    {log && <p className="wrap-anywhere text-sm text-muted-foreground">
-      {log.filename} · {metricNames[log.metric]} · {log.samplesMs.length.toLocaleString()} 件
-      {log.skippedRows > 0 && ' · 無効行 ' + log.skippedRows.toLocaleString() + ' 件'}
-    </p>}
   </section>
 }
 
@@ -78,8 +107,12 @@ function Timeline({ before, after, budget, max, hz }: {
   const series = useMemo(() => [samplePoints(before.samplesMs), samplePoints(after.samplesMs)], [before, after])
   const length = Math.max(before.samplesMs.length, after.samplesMs.length)
   const index = Math.min(cursor, length - 1)
-  const x = (index: number) => 48 + index / Math.max(1, length - 1) * 572
-  const y = (ms: number) => 204 - ms / (max * 1.14) * 188
+  const midpoint = Math.round(length / 2)
+  const plotLeft = 56, plotRight = 620, plotTop = 16, plotBottom = 176
+  const plotWidth = plotRight - plotLeft
+  const maxTick = Math.ceil(max * 1.14)
+  const x = (index: number) => plotLeft + index / Math.max(1, length - 1) * plotWidth
+  const y = (ms: number) => plotBottom - ms / maxTick * (plotBottom - plotTop)
   const readings = [before.samplesMs[index], after.samplesMs[index]]
   return <figure className="stack min-w-0">
     <figcaption className="spread flex-wrap gap-2">
@@ -87,20 +120,26 @@ function Timeline({ before, after, budget, max, hz }: {
       <span className="num text-sm text-muted-foreground">{hz} Hz · 予算 {fixed(budget)} ms</span>
     </figcaption>
     <p className="text-sm"><span>Before（破線）</span> / <span className="text-accent">After（実線）</span> / <span className="text-warning">● スパイク（予算の 1.25 倍超）</span></p>
-    <svg viewBox="0 0 640 236" className="w-full bg-surface-0 rounded-control" role="img"
+    <svg viewBox="0 0 640 200" className="h-auto w-full max-w-3xl self-center bg-surface-0 rounded-control" role="img"
       aria-label="Before と After の計測値を記録順で重ねたグラフ"
       onPointerMove={event => {
         const bounds = event.currentTarget.getBoundingClientRect()
         const localX = (event.clientX - bounds.left) / bounds.width * 640
-        setCursor(Math.max(0, Math.min(length - 1, Math.round((localX - 48) / 572 * (length - 1)))))
+        setCursor(Math.max(0, Math.min(length - 1, Math.round((localX - plotLeft) / plotWidth * (length - 1)))))
       }}>
-      <path d="M48 16V204H620" stroke="var(--color-border-strong)" fill="none" />
-      <line x1="48" x2="620" y1={y(budget)} y2={y(budget)} stroke="var(--color-warning)" strokeDasharray="3 4" />
-      <g fill="var(--color-muted-foreground)" fontSize="13">
-        <text x="8" y="20">ms</text>
-        <text x="8" y={y(budget) + 4}>{fixed(budget)}</text>
-        <text x="44" y="225">1</text>
-        <text x="620" y="225" textAnchor="end">{length} サンプル</text>
+      {[0, budget, maxTick].map(tick =>
+        <line key={tick} x1={plotLeft} x2={plotRight} y1={y(tick)} y2={y(tick)}
+          stroke="var(--color-border)" strokeOpacity="0.4" />)}
+      <line x1={plotLeft} x2={plotLeft} y1={plotTop} y2={plotBottom} stroke="var(--color-border-strong)" />
+      <line x1={plotLeft} x2={plotRight} y1={y(budget)} y2={y(budget)} stroke="var(--color-warning)" strokeDasharray="3 4" />
+      <g fill="var(--color-muted-foreground)" fontSize="12" textAnchor="end">
+        <text x={plotLeft - 6} y={plotTop + 4}>{maxTick >= 100000 ? maxTick.toExponential(1) : maxTick}</text>
+        <text x={plotLeft - 6} y={Math.min(y(budget) + 4, plotBottom - 10)}>{fixed(budget)}</text>
+        <text x={plotLeft - 6} y={plotBottom + 4}>0</text>
+        <text x={plotLeft - 6} y="192">ms</text>
+        <text x={plotLeft} y="192" textAnchor="start">1</text>
+        {midpoint > 1 && <text x={x(midpoint - 1)} y="192" textAnchor="middle">{midpoint}</text>}
+        {length > 1 && <text x={plotRight} y="192">{length} サンプル</text>}
       </g>
       {series.map((points, side) => <g key={side}>
         <polyline points={points.map(point => x(point.index) + ',' + y(point.ms)).join(' ')} fill="none"
@@ -108,7 +147,7 @@ function Timeline({ before, after, budget, max, hz }: {
         {points.filter(point => point.ms > budget * 1.25).map(point =>
           <circle key={point.index} cx={x(point.index)} cy={y(point.ms)} r="2.3" fill="var(--color-warning)" />)}
       </g>)}
-      <line x1={x(index)} x2={x(index)} y1="16" y2="204" stroke="var(--color-border-strong)" />
+      <line x1={x(index)} x2={x(index)} y1={plotTop} y2={plotBottom} stroke="var(--color-border-strong)" />
     </svg>
     <label className="field text-sm">
       <span className="num">サンプル {index + 1} · Before {readings[0] === undefined ? 'データなし' : fixed(readings[0]) + ' ms'} · After {readings[1] === undefined ? 'データなし' : fixed(readings[1]) + ' ms'}</span>
