@@ -198,7 +198,7 @@ function Practice() {
           {mode === 2 && <PracticalExercise items={PROFILE_CASES} />}
           {mode === 3 && <PracticalExercise items={CODE_CHALLENGES} />}
           {mode === 4 && <WhiteboardExercise />}
-          {mode === 5 && <div className="reading academy-article"><MockInterviewSimulator /></div>}
+          {mode === 5 && <div className="max-w-[1080px] mx-auto px-4"><MockInterviewSimulator /></div>}
         </section>
       </Tabs>
     </div>

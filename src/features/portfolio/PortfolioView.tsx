@@ -616,12 +616,15 @@ export default function PortfolioView() {
               </details>
             )}
             {!s.artifacts.some((a) => !a.isSample) && (
-              <div className="flex flex-wrap gap-2 p-2 border-t">
-                {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (
-                  <button key={tab} onClick={() => s.setActiveTab(tab)}>
-                    {['3D Lab', 'Calculators', 'Tool Studio'][i]}
-                  </button>
-                ))}
+              <div className="border-t p-2">
+                <p className="mb-1.5 px-1 text-[12px] text-muted-foreground">根拠を取り込む</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['lab', 'calculators', 'studio'] as const).map((tab, i) => (
+                    <button className="px-1" key={tab} onClick={() => s.setActiveTab(tab)}>
+                      {['3D Lab', '計算', 'Studio'][i]}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

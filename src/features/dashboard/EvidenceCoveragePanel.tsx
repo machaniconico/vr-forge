@@ -27,7 +27,10 @@ export function EvidenceCoveragePanel() {
             {digits(`準備完了 ${summary.readyArtifacts} / ${summary.totalArtifacts} 作品`)}
           </span>
         </div>
-        <ArcGauge value={summary.averageCoverage} max={100} label="平均カバレッジ" size={36} />
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[12px] text-muted-foreground" aria-hidden="true">平均</span>
+          <ArcGauge value={summary.averageCoverage} max={100} label="平均カバレッジ" size={48} />
+        </div>
       </div>
       {summary.totalArtifacts === 0 ? (
         <div className="stack px-5 py-4">

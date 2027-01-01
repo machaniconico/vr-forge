@@ -261,11 +261,12 @@ export function MockInterviewSimulator() {
 
   return (
     <div className="stack py-3">
-      <div className="spread flex-wrap gap-2">
-        <label className="field min-w-0 flex-1">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <label className="field min-w-0 flex-[1_1_280px]">
           <span className="text-xs text-muted-foreground">作品</span>
           <select
             aria-label="模擬面接の作品"
+            className="w-full min-w-[min(280px,100%)]"
             value={artifact.id}
             onChange={(event) => setArtifactId(event.target.value)}
           >
@@ -277,11 +278,12 @@ export function MockInterviewSimulator() {
             ))}
           </select>
         </label>
-        <div className="segmented" role="group" aria-label="職種">
+        <div className="segmented self-end!" role="group" aria-label="職種">
           {roleOrder.map((key) => (
             <button
               type="button"
               key={key}
+              className="whitespace-normal"
               aria-pressed={role === key}
               onClick={() => setRole(key)}
             >
@@ -312,7 +314,7 @@ export function MockInterviewSimulator() {
           </div>
         </div>
         <div className="spread flex-wrap gap-2">
-          <span className="num tabular-nums text-2xl" role="timer" aria-label="経過時間">
+          <span className="num tabular-nums text-3xl font-semibold" role="timer" aria-label="経過時間">
             {formatClock(seconds)}
           </span>
           <span className={`text-xs ${PACING_CLASSES[pitchEval.status]}`}>
@@ -320,7 +322,7 @@ export function MockInterviewSimulator() {
           </span>
         </div>
         <p className="text-xs text-muted-foreground" role="status">
-          {pitchEval.feedback} 目安 {pitchEval.targetMinSec} から {pitchEval.targetMaxSec} 秒。
+          {pitchEval.feedback}
         </p>
         <div className="row flex-wrap">
           <button type="button" className="primary" disabled={running} onClick={startTimer}>
