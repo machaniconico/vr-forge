@@ -111,13 +111,13 @@ it('expands XR terminology with distinct field notes and resolvable related link
   }
 })
 
-it('has six valid profiles, repairs and whiteboard interviews with distinct IDs and structured prompts', () => {
+it('has nine valid profiles, repairs and whiteboard interviews with distinct IDs and structured prompts', () => {
   const { PROFILE_CASES, CODE_CHALLENGES, WHITEBOARD_PROMPTS } = drills
   const lessons = new Set<string>(curriculum.LESSONS.map(({ id }) => id))
   const questions = [...PROFILE_CASES, ...CODE_CHALLENGES, ...WHITEBOARD_PROMPTS]
   const legacyQuestions = [...drills.QUIZZES, ...drills.INTERVIEW_DRILLS]
-  expect(new Set([...questions, ...legacyQuestions].map(({ id }) => id)).size).toBe(54)
-  for (const mode of [PROFILE_CASES, CODE_CHALLENGES, WHITEBOARD_PROMPTS]) expect(mode).toHaveLength(6)
+  expect(new Set([...questions, ...legacyQuestions].map(({ id }) => id)).size).toBe(63)
+  for (const mode of [PROFILE_CASES, CODE_CHALLENGES, WHITEBOARD_PROMPTS]) expect(mode).toHaveLength(9)
   for (const item of questions) expect(lessons.has(item.lessonId)).toBe(true)
   for (const item of [...PROFILE_CASES, ...CODE_CHALLENGES]) {
     expect(item.options).toHaveLength(4)

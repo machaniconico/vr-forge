@@ -191,7 +191,7 @@ function Practice() {
   })
   return (
     <div className="academy-practice column flex-1">
-      <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (6)', 'バグ修正 (6)', 'ホワイトボード (6)', '模擬面接']}
+      <Tabs names={['基礎クイズ (24)', '面接シナリオ (12)', 'プロファイル読解 (9)', 'バグ修正 (9)', 'ホワイトボード (9)', '模擬面接']}
         index={mode} change={change}>
         <section className="panel scroll" key={mode}>
           {mode < 2 && <div className="reading academy-article"><Exercise interview={mode === 1} /></div>}

@@ -170,6 +170,33 @@ export const PROFILE_CASES: readonly ProfileCase[] = [
     options: ['初回計測の値だけを採用する', 'CPU パーティクルを倍増する', 'フレーム周期をログから削る', '熱が安定した区間でクロック・電力・GPU 負荷を比較する'],
     correctIndex: 3, explanation: '同じ内容でクロックと負荷悪化が結び付く。機器の保護機構を尊重し、画質段階や目標 Hz の変更を温度安定後の複数ランで評価する。',
   },
+  {
+    id: 'profile-gc-spike', title: '約 20 秒おきに HUD が一瞬止まる', lessonId: 'graphics-1',
+    scenario: 'PCVR 90 Hz。HUD の更新中に Unity Profiler の GC.Alloc が毎フレーム積み上がり、約 20 秒おきにメインスレッドに GC.Collect が出る。停止したフレームでも GPU は 8 ms 未満。',
+    hz: 90, cpuMs: 5.8, gpuMs: 7.3, compositorMs: 1.3, appSwPercent: 0, vramGb: 3.9, vramBudgetGb: 7.5,
+    timelineLabel: '開始 5〜60 秒の 5 秒区間ごとの CPU メインスレッド最大時間',
+    timelineMs: [5.8, 6, 5.9, 24.1, 6.1, 5.8, 6.2, 23.4, 6, 5.9, 6.1, 25.2],
+    options: ['レンダー解像度を下げる', '20 秒ごとに GC.Collect を呼ぶ', 'GC.Alloc の呼び出し元を特定して割り当てを減らし、停止回数を再計測する', 'GPU p95 だけで合否を判定する'],
+    correctIndex: 2, explanation: 'CPU の停止と GC.Collect の時刻が一致する。HUD の配列を再利用し、表示値が変わった時だけ文字列を作る。同じ 60 秒間で GC.Alloc のバイト数、11.11 ms 超のフレーム数、最大停止時間を比較する。',
+  },
+  {
+    id: 'profile-sync-bandwidth', title: '24 人で同期小物が前後に跳ねる', lessonId: 'pipeline-2',
+    scenario: 'VRChat の 24 人インスタンス。各プレイヤーが所有する小物が位置と演出用の値を Udon Continuous で同時送信する。RTT は約 45 ms のまま、所有者側で IsClogged と送信失敗が増え、受信側で更新間隔が 60 ms から最大 400 ms に広がって位置が跳ねる。',
+    hz: 90, cpuMs: 6.1, gpuMs: 7.2, compositorMs: 1.5, appSwPercent: 0, vramGb: 4.1, vramBudgetGb: 7.5,
+    timelineLabel: '小物が跳ねる前後の CPU メインスレッド時間',
+    timelineMs: [5.8, 6.1, 5.9, 6, 6.3, 6.2, 6.1, 5.9, 6, 6.2, 5.9, 6],
+    options: ['連続送信を姿勢に絞り、演出の状態は変更時に同期して受信間隔を比較する', 'Continuous の同期項目を増やし、更新のたびに全状態を送る', '描画解像度を落として RTT を改善する', '受信側の補間を外し、届いた座標に即座に移す'],
+    correctIndex: 0, explanation: '描画時間と RTT が安定していても、送信が詰まると姿勢サンプルの間隔が広がる。姿勢のペイロードを縮め、永続的な演出状態は別の Manual 同期に分ける。受信側で補間し、同じ人数で送信バイト数、失敗率、受信間隔 p95、位置補正量を比較する。',
+  },
+  {
+    id: 'profile-quest-overdraw', title: 'Quest 3 のステージ正面で 72 Hz を割る', lessonId: 'graphics-4',
+    scenario: 'Quest 3 の 72 Hz ビルド。FFR は無効。ステージ正面では発光板、煙、半透明パーティクルが画面の約 75% で重なり、GPU p95 が 16.8 ms に達する。横を向くと GPU は約 9 ms に戻る。',
+    hz: 72, cpuMs: 5.5, gpuMs: 16.8, compositorMs: 1.6, appSwPercent: 0, vramGb: 2.4, vramBudgetGb: 3.5,
+    timelineLabel: 'ステージ正面を通る固定経路での GPU 時間',
+    timelineMs: [8.9, 9.2, 11.8, 14.4, 16.3, 17.2, 16.8, 16.5, 14.7, 11.4, 9.6, 9.1],
+    options: ['不透明な壁の頂点だけを減らす', '透過レイヤーを減らし、FFR の有無を別々に比較する', '更新処理を FixedUpdate に移す', 'MSAA を 8x に上げて透過物をそのまま使う'],
+    correctIndex: 1, explanation: '重なる透過面は同じ画素のシェーディングとブレンドを繰り返す。まず正面の重なりを減らし、同じ経路で FFR の段階を変えて GPU p95 と周辺画質を比較する。13.89 ms の表示周期に対する余裕と締切落ちを熱安定後に確認する。',
+  },
 ]
 
 export interface CodeChallenge extends PracticalQuestion {
@@ -228,6 +255,61 @@ export const CODE_CHALLENGES: readonly CodeChallenge[] = [
     fixedCode: '// Opaque fragment pass. Remove the full-screen copy feature.\nfloat d = distance(GetCameraPositionWS(), input.positionWS);\nhalf fog = saturate(1.0h - exp2(-density * d));\nreturn half4(lerp(litColor, fogColor, fog), 1.0h);',
     options: ['距離霧を不透明材質で評価し、中間コピーを削除する', 'MSAA を増やして同じ Blit を繰り返す', 'コマンドバッファ名だけ変える', 'コピー先だけ高精度フォーマットにする'],
     correctIndex: 0, explanation: 'MSAA カラーを読み出すパスがタイルからの store/resolve を誘発し得る。不要な読み出し自体を消し、外部帯域と見た目を比較する。',
+  },
+  {
+    id: 'fix-udon-alloc', title: 'Udon のスコア表示が毎フレーム GC 用のごみを作る', lessonId: 'graphics-1', language: 'csharp',
+    scenario: 'Worlds SDK 3.7.1 以降。2 チームのスコアは時々しか変わらないが、UdonSharp の Update で配列と表示文字列を毎フレーム作っている。GC.Alloc の直後に周期的な停止が出る。',
+    code: 'void Update() {\n    int[] scores = new int[] { redScore, blueScore };\n    label.text = "Red " + scores[0] + " / Blue " + scores[1];\n}',
+    fixedCode: `private int[] scores = new int[2];
+private System.Text.StringBuilder builder = new System.Text.StringBuilder(32);
+private bool hasRendered;
+
+void Update() {
+    if (hasRendered && scores[0] == redScore && scores[1] == blueScore) return;
+
+    scores[0] = redScore;
+    scores[1] = blueScore;
+    builder.Clear();
+    builder.Append("Red ");
+    builder.Append(scores[0]);
+    builder.Append(" / Blue ");
+    builder.Append(scores[1]);
+    label.text = builder.ToString();
+    hasRendered = true;
+}`,
+    options: ['Update のたびに StringBuilder を作る', '配列と StringBuilder を再利用し、スコアが変わった時だけ表示を作る', '配列と連結をそのまま LateUpdate に移す', 'HUD を更新する直前に GC.Collect を呼ぶ'],
+    correctIndex: 1, explanation: '配列と文字列バッファを使い回し、ToString が作る文字列も初回と変更時だけにする。初期値が両方 0 の場合と片方だけ変わる場合を試し、スコアが一定の区間で表示更新由来の GC.Alloc が消えるか確認する。',
+  },
+  {
+    id: 'fix-udon-ownership', title: 'スイッチを押した本人にしか扉が開かない', lessonId: 'pipeline-2', language: 'csharp',
+    scenario: 'Manual 同期の UdonSharpBehaviour。誰でも操作できる扉で、所有者でないプレイヤーが押すとローカル表示だけ変わる。他の参加者と途中参加者には古い状態が残る。',
+    code: '[UdonSynced] private bool isOpen;\n\npublic override void Interact() {\n    isOpen = !isOpen;\n    ApplyDoorState();\n}',
+    fixedCode: `[UdonSynced] private bool isOpen;
+
+public override void Interact() {
+    if (!Networking.IsOwner(gameObject)) {
+        Networking.SetOwner(Networking.LocalPlayer, gameObject);
+    }
+    if (!Networking.IsOwner(gameObject)) return;
+
+    isOpen = !isOpen;
+    ApplyDoorState();
+    RequestSerialization();
+}
+
+public override void OnDeserialization() {
+    ApplyDoorState();
+}`,
+    options: ['全クライアントの Update で isOpen を反転する', '操作のたびにローカル表示だけを再適用する', '所有権を取らずに RequestSerialization を呼ぶ', '所有権を取得できた端末で状態を変えて送信し、受信側で表示を反映する'],
+    correctIndex: 3, explanation: 'Manual 同期では所有者が値を変更して RequestSerialization を呼ぶ。所有権を取得できない操作では状態を変更しない。別端末からの操作、所有権の移動、途中参加後の OnDeserialization で表示が揃うことを確認する。',
+  },
+  {
+    id: 'fix-quest-shader-fallback', title: 'PC 用の材質が Quest ではピンクになる', lessonId: 'pipeline-4', language: 'hlsl',
+    scenario: 'Built-in Render Pipeline のカスタムシェーダー。PC 専用 SubShader を使うワールドの看板が Android でピンクになる。同じシェーダーを使う PC アバターでも、遮断時に意図した代替表示にならない。構成部分の抜粋を修正する。',
+    code: 'Shader "Custom/TeamSign" {\n    // Properties include _MainTex and _Color.\n    SubShader {\n        Tags { "RenderType" = "Opaque" }\n        // Existing PC-only pass.\n    }\n    Fallback Off\n}',
+    fixedCode: 'Shader "Custom/TeamSign" {\n    // Properties include _MainTex and _Color.\n    SubShader {\n        Tags { "RenderType" = "Opaque" "VRCFallback" = "Toon" }\n        // Existing PC-only pass.\n    }\n    Fallback "Mobile/Diffuse"\n}',
+    options: ['VRCFallback を SubShader に設定し、Unity 用の Mobile/Diffuse フォールバックも指定する', 'RenderType を Transparent に変更して Fallback Off を維持する', 'VRCFallback に Hidden を指定して Android のピンクを解消する', 'テクスチャの解像度だけを下げる'],
+    correctIndex: 0, explanation: 'Unity の Fallback は互換 SubShader がない時に使う。VRCFallback は VRChat がアバターのシェーダーを遮断した時の代替を指定する。Quest 用アバターは Android ビルドで SDK の許可済みシェーダーを直接割り当てる。実機の看板と PC の遮断時表示をそれぞれ確認する。',
   },
 ]
 
@@ -299,6 +381,36 @@ export const WHITEBOARD_PROMPTS: readonly WhiteboardPrompt[] = [
       { criterion: '配送経路', evidence: 'アバター OSC、外部出力、Udon ワールド内ロジックの境界を示す。' },
       { criterion: '鮮度と失敗処理', evidence: '最新値優先、TTL、逆順/欠落、停止時の出力を設計する。' },
       { criterion: '測定とプライバシー', evidence: '単調時計で遅延を測り、生体の生データを保存・共有しない。' },
+    ],
+  },
+  {
+    id: 'design-quest-fallback', title: 'PCVR と Quest の材質と LOD を作り分ける', lessonId: 'pipeline-4',
+    scenario: 'VRChat の展示ワールドと案内役アバターを両プラットフォームへ公開する。PC の反射と透過演出を活かしつつ、Quest でも案内表示が読める制作・検証工程を設計する。',
+    constraints: ['ワールドとアバターはそれぞれ PC と Android で同じ Blueprint ID を使う', 'Quest アバターは SDK が許可するモバイル材質を使う', 'Quest 3 の混雑時も 72 Hz を目標にする'],
+    rubric: [
+      { criterion: 'アセット分岐', evidence: '共通の原本から端末別の材質、テクスチャ、メッシュを作る。Quest アバターの軽量メッシュと、ワールド側の距離別 LOD・ベイク照明の適用箇所を示す。' },
+      { criterion: '代替表示', evidence: 'PC のシェーダー遮断時と Android ビルドでの材質差し替えを個別に試し、案内文字と輪郭を維持する。' },
+      { criterion: '公開前の判定', evidence: 'PC と Quest 実機で同じ経路と人数を再現し、GPU p95、材質数、メモリ、表示不良の合否基準を設定する。' },
+    ],
+  },
+  {
+    id: 'design-openxr-troubleshoot', title: 'OpenXR のランタイムと暗黙 API レイヤーを切り分ける', lessonId: 'pipeline-1',
+    scenario: 'Windows PCVR。SteamVR と Meta Quest Link が入った検証機で、ランタイム切替後にアプリがヘッドセットを検出できない。録画用の Implicit API Layer 更新後は、一部の端末で xrCreateInstance も失敗する。両症状の切り分け手順を設計する。',
+    constraints: ['同じ HMD とアプリビルドで比較する', 'ランタイムとレイヤーは一度に一つだけ変更する', '作業後に元の設定へ戻せるようにする'],
+    rubric: [
+      { criterion: '失敗箇所の特定', evidence: 'ローダーログで実際に選ばれたランタイムと読み込まれたレイヤーを記録し、xrCreateInstance と xrGetSystem の戻り値を区別する。' },
+      { criterion: '再現試験', evidence: '対象 HMD のランタイムを選び、対象レイヤーの manifest にある disable_environment を検証プロセスだけに設定する。レイヤーを戻して症状の再発を確認する。' },
+      { criterion: '復旧確認', evidence: '初期化、HMD 検出、初回描画、入力まで確認し、使用したバージョン、ログ、設定の復元手順を残す。' },
+    ],
+  },
+  {
+    id: 'design-thermal-sustained', title: 'スタンドアロン HMD で 60 分の描画品質を維持する', lessonId: 'graphics-4',
+    scenario: '72 Hz の訓練アプリ。起動直後は余裕があるが、負荷の高い区間を繰り返すと 35 分付近からクロックが下がり、締切落ちが増える。動的解像度で負荷を戻し、60 分間のセッションを完了できる設計を示す。',
+    constraints: ['訓練用の文字と照準が読める最低解像度を定める', '端末の熱保護に従う', '同じ経路と室温で 60 分の試験を繰り返す'],
+    rubric: [
+      { criterion: '観測と予算', evidence: 'CPU と GPU の時間、熱状態、クロック、締切落ちを同じ時系列に記録し、13.89 ms 周期から余裕を引いた GPU 目標を設定する。' },
+      { criterion: '品質の段階制御', evidence: 'GPU 超過が続いた時に解像度を下げ、十分な余裕が続いた時に段階的に戻す。下限に達したら影や透過演出を削る条件を定義する。' },
+      { criterion: '長時間の受入基準', evidence: '終盤の GPU p95、締切落ちの割合、解像度の切替回数、文字の視認性に合格条件を置き、冷間時と熱安定後の両方を比較する。' },
     ],
   },
 ]
