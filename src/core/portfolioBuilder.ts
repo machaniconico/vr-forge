@@ -1,8 +1,9 @@
 import tokenCss from '../styles/tokens.css?raw'
 import { benchmarkSourceLabels } from './benchmarks'
-import { frameTimePairs, orderedShots } from './portfolioEvidence'
+import { frameTimePairs, orderedShots, summarizeMetricDeltas, type MetricDeltaRow } from './portfolioEvidence'
 import { normalizePortfolio } from './workspaceData'
 import { escapeHtml, markdownCode, markdownText, normalizeDashes } from './content'
+import { buildInterviewQaMarkdown, buildInterviewWalkthrough } from './portfolioInterviewQa'
 import { TRACKS, type PresetValue, type TrackId } from '../data/curriculum'
 
 export interface PortfolioArtifact {
@@ -101,15 +102,94 @@ const md = markdownText
 const value = (number?: number) => Number.isFinite(number) ? String(number) : '-'
 const entries = (before: Record<string, number>, after: Record<string, number>) =>
   [...new Set([...Object.keys(before), ...Object.keys(after)])].map((name) => [name, value(before[name]), value(after[name])] as const)
+const formatDeltaNumber = (number: number) => {
+  if (!Number.isFinite(number)) return '-'
+  if (number === 0) return '0'
+  if (Number.isSafeInteger(number)) return String(number)
+  return Number(number.toPrecision(12)).toString()
+}
+const formatPercentChange = (number: number) => {
+  if (number === 0) return '0.0%'
+  const magnitude = Math.abs(number)
+  return `${number > 0 ? '+' : '-'}${magnitude < 0.05 ? '<0.1' : magnitude.toFixed(1)}%`
+}
+const deltaText = (row: MetricDeltaRow | undefined, start: string, end: string) => {
+  if (start === '-' || end === '-' || !row) return '-'
+  if (row.delta === null) return '計測外'
+  if (row.direction === 'unchanged') return row.percentChange === null ? '変化なし' : '変化なし (0.0%)'
+  const delta = `${row.delta > 0 ? '+' : ''}${formatDeltaNumber(row.delta)}`
+  return row.percentChange === null ? delta : `${delta} (${formatPercentChange(row.percentChange)})`
+}
+const deduplicateDashKeys = (metrics: Record<string, number>) => {
+  const entries: [string, number][] = []
+  const entriesByLabel = new Map<string, Map<number, [string, number]>>()
+  for (const entry of Object.entries(metrics)) {
+    const [key, number] = entry
+    if (!Number.isFinite(number)) {
+      entries.push(entry)
+      continue
+    }
+    const label = normalizeDashes(key)
+    let entriesByValue = entriesByLabel.get(label)
+    if (!entriesByValue) {
+      entriesByValue = new Map()
+      entriesByLabel.set(label, entriesByValue)
+    }
+    const representative = entriesByValue.get(number)
+    if (!representative) {
+      entriesByValue.set(number, entry)
+      entries.push(entry)
+    } else if (key === label || (representative[0] !== label && key < representative[0])) {
+      // Replace the key in the group's first output position.
+      representative[0] = key
+    }
+  }
+  return Object.fromEntries(entries)
+}
+const uniqueFiniteDashKeys = (metrics: Record<string, number>) => {
+  const labels = new Map<string, string | null>()
+  for (const [key, number] of Object.entries(metrics)) {
+    if (!Number.isFinite(number)) continue
+    const label = normalizeDashes(key)
+    const previousKey = labels.get(label)
+    if (previousKey === undefined) labels.set(label, key)
+    else if (previousKey !== null && metrics[previousKey] !== number) labels.set(label, null)
+  }
+  return labels
+}
+const pairDashKeys = (before: Record<string, number>, after: Record<string, number>) => {
+  const deduplicatedBefore = deduplicateDashKeys(before)
+  const deduplicatedAfter = deduplicateDashKeys(after)
+  const beforeLabels = uniqueFiniteDashKeys(deduplicatedBefore)
+  const afterLabels = uniqueFiniteDashKeys(deduplicatedAfter)
+  const pairedLabels = new Set<string>()
+  for (const [label, beforeKey] of beforeLabels) {
+    const afterKey = afterLabels.get(label)
+    if (beforeKey !== null && afterKey != null) pairedLabels.add(label)
+  }
+  const remap = (metrics: Record<string, number>, keys: Map<string, string | null>) =>
+    Object.fromEntries(Object.entries(metrics).flatMap(([key, number]): [string, number][] => {
+      const label = normalizeDashes(key)
+      if (!pairedLabels.has(label)) return [[key, number]]
+      return keys.get(label) === key ? [[label, number]] : []
+    }))
+  return { before: remap(deduplicatedBefore, beforeLabels), after: remap(deduplicatedAfter, afterLabels) }
+}
+const metricRows = (rawBefore: Record<string, number>, rawAfter: Record<string, number>) => {
+  const { before, after } = pairDashKeys(rawBefore, rawAfter)
+  const deltas = new Map(summarizeMetricDeltas(before, after).map((row) => [row.label, row]))
+  return entries(before, after).map(([name, start, end]) =>
+    [name, start, end, deltaText(deltas.get(name), start, end)] as const)
+}
 const metricsMd = (before: Record<string, number>, after: Record<string, number>) => {
-  const rows = entries(before, after)
-  return rows.length ? ['| 指標 | Before | After |', '| --- | ---: | ---: |',
-    ...rows.map(([name, start, end]) => `| ${md(name)} | ${start} | ${end} |`)].join('\n') : '計測値の登録なし。'
+  const rows = metricRows(before, after)
+  return rows.length ? ['| 指標 | Before | After | 変化 |', '| --- | ---: | ---: | ---: |',
+    ...rows.map(([name, start, end, delta]) => `| ${md(name)} | ${start} | ${end} | ${delta} |`)].join('\n') : '計測値の登録なし。'
 }
 const metricsHtml = (before: Record<string, number>, after: Record<string, number>) => {
-  const rows = entries(before, after)
-  return rows.length ? `<table><thead><tr><th scope="col">指標</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-<tbody>${rows.map(([name, start, end]) => `<tr><th scope="row">${h(name)}</th><td>${start}</td><td>${end}</td></tr>`).join('')}</tbody></table>` : ''
+  const rows = metricRows(before, after)
+  return rows.length ? `<table><thead><tr><th scope="col">指標</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">変化</th></tr></thead>
+<tbody>${rows.map(([name, start, end, delta]) => `<tr><th scope="row">${h(name)}</th><td>${start}</td><td>${end}</td><td>${delta}</td></tr>`).join('')}</tbody></table>` : ''
 }
 
 function safeUrl(input: string) {
@@ -200,14 +280,35 @@ function imageCompare(before: Snapshot, after: Snapshot, index: number) {
     </div>
     <div class="compare-labels" aria-hidden="true"><span>Before</span><span>After</span></div>
     <label class="compare-slider" for="compare-range-${index}" hidden>After の表示範囲 <output>50%</output><input id="compare-range-${index}" type="range" min="0" max="100" value="50"></label>
+    <details class="compare-side-by-side"><summary>並べて比較（Before / After）</summary><div class="compare-grid">
+      <figure><img loading="lazy" src="data:image/png;base64,${pngData(before)}" alt="Before: ${h(before.alt)}"><figcaption>Before</figcaption></figure>
+      <figure><img loading="lazy" src="data:image/png;base64,${pngData(after)}" alt="After: ${h(after.alt)}"><figcaption>After</figcaption></figure>
+    </div></details>
   </figure>`
 }
 const sourceLabel = (benchmark: Benchmark) => benchmark.source ? benchmarkSourceLabels[benchmark.source] : '計測元未記録'
 
-function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput, index: number) {
+function interviewQaHtml(artifact: PortfolioArtifact, theme: PortfolioTheme, benchmarks: readonly Benchmark[]) {
+  const walkthrough = buildInterviewWalkthrough(artifact, theme, benchmarks)
+  const items = walkthrough.items.map((item, itemIndex) => `<div class="interview-qa-item">
+<h5>Q${itemIndex + 1}. ${h(item.question)}</h5>
+<p><strong>カテゴリ:</strong> ${h(item.category)}</p>
+<p><strong>面接官の意図:</strong> ${h(item.intent)}</p>
+<p><strong>回答ドラフト:</strong> ${h(item.answerDraft)}</p>
+<p><strong>深掘り質問:</strong> ${h(item.followUp)}</p>
+</div>`).join('')
+  return `<details class="interview-qa"><summary>面接 Q&A・技術解説</summary>
+<p><strong>職種:</strong> ${h(walkthrough.roleLabel)}</p>
+<h4>1 分ピッチ</h4><p>${h(walkthrough.pitch1Min)}</p>
+<h4>職種別の補足ポイント</h4><p>${h(walkthrough.roleCoaching)}</p>
+<h4>想定 Q&A</h4>${items}</details>`
+}
+
+function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput, index: number, theme: PortfolioTheme) {
   const demo = safeUrl(artifact.demoVideoUrl)
   const shots = orderedShots(artifact, input.snapshots ?? []).filter((snapshot) => pngData(snapshot))
   const comparison = shots.length >= 2 ? imageCompare(shots[0], shots[1], index) : ''
+  const interview = interviewQaHtml(artifact, theme, input.benchmarks ?? [])
   const assets = shots.map((snapshot) =>
     `<figure><img loading="lazy" src="data:image/png;base64,${pngData(snapshot)}" alt="${h(snapshot.alt)}"><figcaption>${h(snapshot.sceneId)} / ${h(snapshot.headsetId)} / ${h(snapshot.capturedAt)}</figcaption></figure>`)
   const reports = input.benchmarks?.filter((result) => artifact.benchmarkIds.includes(result.id)).map((result) =>
@@ -219,6 +320,7 @@ function artifactHtml(artifact: PortfolioArtifact, input: PortfolioInput, index:
 </dl>${artifact.reproduction?.length ? `<h4>再現条件</h4><ol>${artifact.reproduction.map((step) => `<li>${h(step)}</li>`).join('')}</ol>` : ''}
 <dl class="case-star">${star(artifact).map(([label, text]) => `<dt>${label}</dt><dd>${h(text)}</dd>`).join('')}</dl>
 <div class="case-evidence">${frameTimeHtml(artifact.beforeMetrics, artifact.afterMetrics)}${metricsHtml(artifact.beforeMetrics, artifact.afterMetrics)}${reports.join('')}${comparison}${assets.join('')}</div>
+${interview}
 ${demo ? `<p><a href="${h(demo)}">デモ動画</a></p>` : ''}
 ${artifact.code ? `<h4>コード <small>${h(artifact.language)}</small></h4><pre><code>${h(artifact.code)}</code></pre>` : ''}</article>`
 }
@@ -227,9 +329,13 @@ export function buildStandalonePortfolioHtml(input: PortfolioInput, { preview = 
   return renderHtml({ ...input, ...normalizePortfolio(input) }, preview)
 }
 
+function resolveTheme(input: PortfolioInput): PortfolioTheme {
+  return input.theme && Object.hasOwn(portfolioThemes, input.theme) ? input.theme : 'client'
+}
+
 function renderHtml(input: PortfolioInput, preview = false) {
   const { profile } = input
-  const theme = input.theme && Object.hasOwn(portfolioThemes, input.theme) ? input.theme : 'client'
+  const theme = resolveTheme(input)
   const enhancedCompare = input.artifacts.some((artifact) => orderedShots(artifact, input.snapshots ?? []).filter(pngData).length >= 2)
   const scriptPolicy = enhancedCompare ? " script-src 'sha256-GyITWHiSmuPmmSSJ+eVeGGEWIYwmbT8oaOcX3uaycmA=';" : ''
   const palette = [...tokenCss.matchAll(/--portfolio-[\w-]+:[^;]+;/g)].map(([declaration]) => declaration).join('')
@@ -267,14 +373,19 @@ svg{max-width:400px;width:100%;font:13px system-ui,sans-serif;display:block} .gr
 .compare-slider{display:grid;grid-template-columns:1fr auto;align-items:center}
 .compare-slider input{grid-column:1/-1;width:100%;min-height:44px;accent-color:var(--role)}
 .compare-slider[hidden],.compare-control[hidden]{display:none}
+.compare-side-by-side{margin:.75rem 0 0}.compare-side-by-side summary{cursor:pointer;font-weight:600}
+.compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.compare-grid figure{margin:0}.compare-grid figcaption{font-size:.875rem}
+.interview-qa{margin:1rem 0;border-top:1px solid var(--portfolio-rule);padding-top:.5rem}
+.interview-qa summary{cursor:pointer;font-weight:600}
 ${compareRules}
 @media(min-width:680px){.graphics .frame-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem}.graphics .frame-comparison figcaption{grid-column:1/-1}.techart .case-context{display:grid;grid-template-columns:9rem 1fr;gap:.35rem}.techart article>figure{max-width:760px}}
-@media print{@page{margin:15mm}body{margin:0;padding:0;max-width:none;font-size:10pt}h1,h2,h3,h4,dt{break-after:avoid}tr,figure,svg{break-inside:avoid}img{max-height:110mm}pre{padding:.4rem;border:1px solid var(--portfolio-rule)}thead{display:table-header-group}.image-compare{display:none}}
+@media print{@page{margin:15mm}body{margin:0;padding:0;max-width:none;font-size:10pt}h1,h2,h3,h4,dt{break-after:avoid}tr,figure,svg{break-inside:avoid}img{max-height:110mm}pre{padding:.4rem;border:1px solid var(--portfolio-rule)}thead{display:table-header-group}.image-compare>.compare-images,.image-compare>.compare-control,.image-compare>.compare-labels,.image-compare>.compare-slider{display:none}.compare-side-by-side>summary{display:none}}
 </style></head><body class="${theme}">
 <header><h1>${h(profile.name || 'XR ポートフォリオ')}</h1><p>${h(profile.targetRole)}${profile.focus ? ` / ${h(profile.focus)}` : ''}</p>
 <p>${h(profile.bio)}</p>${links.length ? `<nav aria-label="プロフィールリンク">${links.join('')}</nav>` : ''}</header>
 <main><section><h2>スキルマトリクス</h2>${radar(input)}</section>
-<section><h2>作品</h2>${preview && !input.artifacts.length ? '<p><small>「マイ作品」で提出する作品にチェックを入れると、ここに表示されます。</small></p>' : ''}${input.artifacts.map((artifact, index) => artifactHtml(artifact, input, index)).join('')}</section>
+<section><h2>作品</h2>${preview && !input.artifacts.length ? '<p><small>「マイ作品」で提出する作品にチェックを入れると、ここに表示されます。</small></p>' : ''}${input.artifacts.map((artifact, index) => artifactHtml(artifact, input, index, theme)).join('')}</section>
 ${profile.setupSteps ? `<section><h2>起動手順</h2><p>${h(profile.setupSteps)}</p></section>` : ''}
 ${profile.knownLimitations ? `<section><h2>既知の制約</h2><p>${h(profile.knownLimitations)}</p></section>` : ''}
 </main>${enhancedCompare ? `<script>${compareScript}</script>` : ''}</body></html>`
@@ -360,9 +471,11 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
       `- [作品レポート](${reportPath})`, ...(artifact.code ? [`- [ソースコード](${codePath})`] : [])].join('\n')
   })
   const { profile } = input
+  const theme = resolveTheme(input)
   const readme = [
     `# ${md(profile.name || 'VR Forge')} XR ポートフォリオ`, '', md(profile.bio), '',
     `志望職種　${md(profile.targetRole)}`, '', '[HTML ポートフォリオ](index.html)', '',
+    ...(input.artifacts.length ? ['[面接 Q&A・技術解説](INTERVIEW_QA.md)', ''] : []),
     '## 対応機種', '', ...[...new Set(input.artifacts.map((item) => item.targetHeadset).filter(Boolean))].map((name) => `- ${md(name)}`), '',
     '## 起動手順', '', '1. このリポジトリを取得する。', '2. index.html をブラウザで開く。', '',
     ...(profile.setupSteps ? profile.setupSteps.split(/\r?\n/).map((step) => md(step)) : ['作品の実行環境は各作品レポートを確認する。']), '',
@@ -370,5 +483,9 @@ export function buildGithubPortfolioBundle(input: PortfolioInput): BundleFile[] 
     '## スキルマトリクス', '', '| トラック | スコア / 100 |', '| --- | ---: |',
     ...skillRows(input).map(({ label, score }) => `| ${label} | ${score} |`), '', ...artifactSections, '',
   ].join('\n')
-  return [textFile('README.md', readme), textFile('index.html', renderHtml(input)), ...artifacts, ...reports.flatMap(({ file, data }) => data ? [file, data] : [file]), ...assets.map((item) => item.file)]
+  const interviewQa = input.artifacts.length
+    ? textFile('INTERVIEW_QA.md', input.artifacts.map((artifact) =>
+        buildInterviewQaMarkdown(artifact, buildInterviewWalkthrough(artifact, theme, input.benchmarks ?? []))).join('\n---\n\n'))
+    : undefined
+  return [textFile('README.md', readme), textFile('index.html', renderHtml(input)), ...(interviewQa ? [interviewQa] : []), ...artifacts, ...reports.flatMap(({ file, data }) => data ? [file, data] : [file]), ...assets.map((item) => item.file)]
 }
