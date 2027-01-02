@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Copy, Download, Save } from 'lucide-react'
 import { StatusIndicator } from '@/components/instruments/StatusIndicator'
 import { copyCode, digits, fail, toast } from '@/components/ui/common'
 import { engines, type Engine } from '@/core/actionMap'
 import {
-  generateXrCiBundle, normalizeXrCi, XR_CI_PRESETS, xrLimits, xrRates, xrTargets, type XrCiInput,
+  generateXrCiBundle, normalizeXrCi, XR_CI_PRESETS, xrLimits, xrRates,
+  xrRegressionDefaults, xrRegressionLimits, xrTargets, type XrCiInput,
 } from '@/core/xrCiGenerator'
 import { exportProjectZip, exportTextFile } from '@/lib/tauriBridge'
 import { CodeHighlight } from './CodeHighlight'
@@ -13,13 +14,15 @@ export function XrCiBuilderPanel() {
   const [input, setInput] = useState(XR_CI_PRESETS[0].input)
   const [index, select] = useState(0)
   const [busy, setBusy] = useState(false)
+  const regressionId = useId()
   const config = normalizeXrCi(input)
   const files = generateXrCiBundle(input)
-  const file = files[index]
+  const activeIndex = Math.min(index, files.length - 1)
+  const file = files[activeIndex]
   const usesApk = input.target === 'quest' && input.engine !== 'webxr'
   const frame = 1000 / config.targetHz
   const margin = frame - config.maxGpuMs
-  const update = (patch: Partial<XrCiInput>) => setInput({ ...input, ...patch })
+  const update = (patch: Partial<XrCiInput>) => setInput(current => ({ ...current, ...patch }))
 
   async function save(zip: boolean) {
     if (busy) return
@@ -28,7 +31,7 @@ export function XrCiBuilderPanel() {
       const result = zip
         ? await exportProjectZip(config.projectName + '_xr_ci', files.map(({ filename, content }) => ({ relativePath: filename, content })))
         : await exportTextFile(file.filename.split('/').pop()!, file.content)
-      if (result) toast(zip ? '3 ファイルを ZIP に保存しました' : file.filename + ' を保存しました')
+      if (result) toast(zip ? files.length + ' ファイルを ZIP に保存しました' : file.filename + ' を保存しました')
     } catch (error) {
       fail(error)
     } finally {
@@ -47,6 +50,23 @@ export function XrCiBuilderPanel() {
         onBlur={() => { if (invalid) update({ [key]: config[key] }) }} />
       {invalid && <span className="text-warning">{digits(`${min}〜${max} の範囲で ${config[key]} を適用`)}</span>}
     </label>
+  }
+
+  function regression(key: keyof typeof xrRegressionLimits, label: string) {
+    const [min, max] = xrRegressionLimits[key]
+    const value = input[key] ?? xrRegressionDefaults[key]
+    const applied = config[key] ?? xrRegressionDefaults[key]
+    const invalid = value !== applied
+    const id = `${regressionId}-${key}`
+    return <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} className="num" type="number" min={min} max={max} step="any"
+        value={Number.isFinite(value) ? value : ''} aria-invalid={invalid}
+        aria-describedby={invalid ? id + '-hint' : undefined}
+        onChange={e => update({ [key]: e.target.valueAsNumber })}
+        onBlur={() => { if (invalid) update({ [key]: applied }) }} />
+      {invalid && <span id={id + '-hint'} className="text-warning">{digits(`${min}〜${max} の範囲で ${applied} を適用`)}</span>}
+    </div>
   }
 
   return <div className="split studio-code">
@@ -92,6 +112,18 @@ export function XrCiBuilderPanel() {
           <label className="row"><input type="checkbox" checked={input.disallowArmv7}
             onChange={e => update({ disallowArmv7: e.target.checked })} />ARMv7 禁止</label>
         </fieldset>
+        <fieldset className="stack border-t pt-3">
+          <legend>ベンチマーク回帰ゲート</legend>
+          <label className="row"><input type="checkbox" checked={input.enableRegressionGate === true}
+            onChange={e => update({ enableRegressionGate: e.target.checked })} />ベースライン回帰比較を有効にする</label>
+          {input.enableRegressionGate === true && <>
+            {regression('maxGpuRegressionPct', 'GPU 悪化上限 (%)')}
+            {regression('maxVramRegressionMb', 'VRAM 増加上限 (MB)')}
+            {regression('maxFpsDropPct', 'FPS 低下上限 (%)')}
+            <label className="row"><input type="checkbox" checked={input.writeStepSummary !== false}
+              onChange={e => update({ writeStepSummary: e.target.checked })} />GitHub Actions Step Summary に出力</label>
+          </>}
+        </fieldset>
         <label className="row border-t pt-3"><input type="checkbox" checked={input.runHeadlessTests}
           onChange={e => update({ runHeadlessTests: e.target.checked })} />ヘッドレステストを実行</label>
       </div>
@@ -106,12 +138,13 @@ export function XrCiBuilderPanel() {
       <p>{digits(`${config.targetHz} fps 以上 · 1 フレーム ${frame.toFixed(2)} ms · GPU ≤ ${config.maxGpuMs} ms · VRAM ≤ ${config.maxVramMb} MB`
         + (usesApk ? ` · APK ≤ ${config.maxApkMb} MB` : ''))}</p>
       <p className="text-muted-foreground break-words">
-        判定前に artifacts/metrics.json（gpuMs, vramMb, fps）{usesApk && ' と artifacts/app.apk'} を用意してください。
+        判定前に artifacts/metrics.json（gpuMs, vramMb, fps）{usesApk && '、artifacts/app.apk'}
+        {config.enableRegressionGate && '、基準計測値を記録した artifacts/baseline.json'} を用意してください。
         {input.runHeadlessTests && input.engine !== 'webxr' && 'テストにはエンジンを導入した隔離済みの使い捨て Linux ランナーを使用してください。'}
       </p>
       <div className="row flex-wrap border-t pt-3" role="group" aria-label="生成ファイル">
         {files.map(({ filename }, i) => <button className="num" key={filename} title={filename}
-          aria-pressed={index === i} onClick={() => select(i)}>{filename.split('/').pop()}</button>)}
+          aria-pressed={activeIndex === i} onClick={() => select(i)}>{filename.split('/').pop()}</button>)}
       </div>
       <h3 className="num break-all">{file.filename}</h3>
       <CodeHighlight key={file.filename} code={file.content} language={file.language} label={file.filename} />
