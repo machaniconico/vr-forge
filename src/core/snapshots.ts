@@ -9,6 +9,7 @@ export const sceneNames = new Map([
   ['gpu', 'GPU Profiler'],
   ['avatar-scale-lighting', 'Avatar Scale & Light'],
   ['overdraw-ffr', 'Overdraw & FFR'],
+  ['passthrough-depth-anchor', 'Passthrough Depth & Anchor'],
   ['shader', 'VR シェーダー'],
   [MODEL_AUDIT_CATEGORY, 'GLB / VRM 監査'],
 ])

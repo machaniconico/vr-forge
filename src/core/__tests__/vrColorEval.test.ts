@@ -103,7 +103,7 @@ describe('VR color lab navigation', () => {
       id: 'lab:vr-color-lab', group: COMMAND_GROUPS.action,
       run: { type: 'link', link: { targetTab: 'lab', presetParams: { panel: 'vr-color-lab' } } },
     })
-    expect(commands.filter(command => command.group === COMMAND_GROUPS.scene)).toHaveLength(8)
+    expect(commands.filter(command => command.group === COMMAND_GROUPS.scene)).toHaveLength(9)
   })
 
   it('keeps the panel black floor independent of output gamma', () => {

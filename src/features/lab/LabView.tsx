@@ -17,6 +17,7 @@ import { locomotion } from './scenes/LocomotionVignetteScene'
 import { gpu } from './scenes/GpuProfilerScene'
 import { avatarScaleLighting } from './scenes/AvatarScaleLightingScene'
 import { overdrawFfr } from './scenes/OverdrawFfrScene'
+import { passthroughDepthAnchor } from './scenes/PassthroughDepthAnchorScene'
 import {
   axesOf,
   read,
@@ -42,7 +43,7 @@ import { labFrameTiming } from './frameTiming'
 import { VrColorLabPanel } from './VrColorLabPanel'
 import { TextureBudgetPanel } from './TextureBudgetPanel'
 
-const scenes = [stereo, coordinates, locomotion, gpu, avatarScaleLighting, overdrawFfr, modelAuditScene, shaderScene]
+const scenes = [stereo, coordinates, locomotion, gpu, avatarScaleLighting, overdrawFfr, passthroughDepthAnchor, modelAuditScene, shaderScene]
 
 function installModel(controller: LabSceneController, model: AuditedModel) {
   const preview = controller.scene.getObjectByName('audit-preview')!

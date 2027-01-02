@@ -116,7 +116,7 @@ it('opens the panel from command search without adding a 3D scene', () => {
     id: 'lab:texture-budget', group: COMMAND_GROUPS.action,
     run: { type: 'link', link: { targetTab: 'lab', presetParams: { panel: 'texture-budget' } } },
   })
-  expect(commands.filter(command => command.group === COMMAND_GROUPS.scene)).toHaveLength(8)
+  expect(commands.filter(command => command.group === COMMAND_GROUPS.scene)).toHaveLength(9)
 })
 it('preserves non-ASTC formats in pipeline exports', () => {
   const bc7 = [slot({ format: 'bc7' })]
