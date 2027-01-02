@@ -1,4 +1,4 @@
-# VR Forge v1.8.0
+# VR Forge v1.9.0
 
 VR 開発会社への就職レベル到達と、学んだ知識・制作した VR ツールのポートフォリオ提出を一貫支援するデスクトップアプリ（Tauri v2 + React 19 + TypeScript + Three.js + Rust）。
 
@@ -123,7 +123,7 @@ Dashboard のランチャーから 6 つのワークスペースへ移動でき�
 
 1. **Dashboard**: 6 軸スキルレーダー、就職準備度スコア、ポートフォリオ提出チェックリスト。
 2. **Calculators**: 光学 PPD/FOV 計算機、フレームバジェット & GPU/VRChat 最適化監査（Blender/Unity/Unreal 監査 JSON 読込・Markdown レポート出力）、IPD/VR 酔い診断、4 座標系（OpenXR / Unity / Unreal / Blender）変換、空間 UI 可読性・VAC チェッカー、ネットコード帯域、プロファイラ CSV 比較、GLB / VRM 監査記録、ストア審査プリフライト、ボトルネック診断、HMD 比較・移植。
-3. **3D Lab**: Three.js の基本4シーン（Stereo Frustum / 4 座標系 & Quaternion / Locomotion & Vignette / GPU Profiler & Overdraw）、計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）と作品添付。
+3. **3D Lab**: Three.js の 9 シーンで、ステレオ視野、座標系変換、移動時の視野制限、GPU 描画負荷、パススルーの深度遮蔽とアンカー安定性などを確認できます。計器オーバーレイ（`H`）、高解像度 PNG 撮影（`Ctrl+Shift+S`）、作品添付に対応します。
 4. **Tool Studio**: Rust 実 UDP OSC 送受信テスター（Pause・アドレス絞込対応）、8 種の実務コード/連携ブリッジ生成器（Unity XRI / Unity Editor Bridge / UdonSharp / URP VR Shader / OpenXR C++ / Blender Python Add-on / Unreal Engine VR Audit & `DefaultEngine.ini` / VRChat OSC）、XR 回帰 CI、XR シナリオ（入力リプレイ・回帰シナリオ出力）。
 5. **Devices**（`Ctrl+5`）で Meta Quest / Android XR の接続確認、APK 管理、Logcat の絞り込みと保存、スクリーンショットの作品添付、MP4 録画ができます。PCVR の OpenXR 診断ではランタイム候補と API レイヤーを確認できます。
 6. **Academy**: 6 トラック 24 レッスン、基礎クイズ 24 問、技術面接・実務トラブル演習 12 問、専門用語集 136 語（超入門 / 基礎 / 現場の難易度とやさしいひとこと解説付き）。「入門・機材ガイド」は初学者向けの Level 0〜4（コピーして動く A-Frame サンプル付き）と VR 機材開発を扱う H-1〜H-3（6 大サブシステム、BOM 構成比の公開推定、EVT / DVT / PVT の試作ゲート）の 8 モジュールです。単語辞書はどの画面からでも `Ctrl+Shift+D` で開け、対応用語から関連ツールへ直接移動できます。
@@ -144,7 +144,7 @@ pnpm verify:bundle    # ビルド後のバンドル検証
 pnpm build:win        # Windows ポータブル EXE
 pnpm build:win:nsis   # Windows ポータブル EXE と NSIS インストーラー
 cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
-node scripts/check-release-version.mjs v1.8.0
+node scripts/check-release-version.mjs v1.9.0
 node --test tests/ci/workflows.test.mjs tests/ci/release-version.test.mjs
 ```
 
