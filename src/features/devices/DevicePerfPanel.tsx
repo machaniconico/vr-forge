@@ -210,7 +210,7 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
     ['平均フレーム時間', value(stats.averageFrameMs, ' ms', 2)],
     ['P95 フレーム時間', value(budget.p95FrameMs, ' ms', 2)],
     ['予算超過率 (%)', value(budget.overBudgetRate, '%')],
-    ['メモリ使用 / 合計 (MB)', value(latest?.memoryUsedMb, '', 0) + ' / ' + value(latest?.memoryTotalMb, '', 0)],
+    ['メモリ / 合計 (MB)', value(latest?.memoryUsedMb, '', 0) + ' / ' + value(latest?.memoryTotalMb, '', 0)],
     ['最大メモリ使用量', value(stats.maxMemoryUsedMb, ' MB', 0)],
     ['バッテリー', value(latest?.batteryPercent, '%', 0)],
     ['温度 / 最高 (℃)', value(latest?.temperatureC) + ' / ' + value(stats.maxTemperatureC)],
@@ -254,11 +254,15 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
               <dd className="num tabular-nums">{value(timing.p99FrameMs, ' ms', 2)} / {value(timing.jitterMs, ' ms', 2)}</dd></div>
             <div><dt className="text-muted-foreground">最大連続超過バースト</dt>
               <dd className="num tabular-nums">{timing.maxConsecutiveOverBudget} 件</dd></div>
-            <div><dt className="text-muted-foreground">温度変化</dt>
-              <dd className="num tabular-nums">{timing.thermalDeltaC == null ? '不明'
-                : (timing.thermalDeltaC >= 0 ? '+' : '') + timing.thermalDeltaC.toFixed(1) + ' ℃'}</dd></div>
+            <div><dt className="text-muted-foreground">温度変化 (開始比)</dt>
+              <dd className="num tabular-nums">
+                {timing.thermalDeltaC == null ? '不明'
+                  : (timing.thermalDeltaC >= 0 ? '+' : '') + timing.thermalDeltaC.toFixed(1) + ' ℃'}
+                {timing.peakThermalRiseC != null && timing.thermalDeltaC != null && timing.peakThermalRiseC > timing.thermalDeltaC
+                  && `（最大 +${timing.peakThermalRiseC.toFixed(1)} ℃）`}
+              </dd></div>
           </dl>
-          {timing.findings.length > 0 && <ul className="list-disc pl-4 text-xs text-muted-foreground">
+          {timing.findings.length > 0 && <ul className="mt-1 list-disc border-t pl-4 pt-1.5 text-xs text-muted-foreground">
             {timing.findings.map(finding => <li key={finding}>{finding}</li>)}
           </ul>}
         </div>}

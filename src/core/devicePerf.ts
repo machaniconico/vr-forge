@@ -14,6 +14,7 @@ export interface DevicePerfTimingDiagnosis {
   jitterMs: number | null
   maxConsecutiveOverBudget: number
   thermalDeltaC: number | null
+  peakThermalRiseC: number | null
   findings: string[]
 }
 
@@ -124,6 +125,7 @@ export function analyzeDevicePerfTiming(samples: readonly DevicePerfSample[], ta
   const temperatures = samples.map(s => s.temperatureC)
     .filter((t): t is number => t != null && Number.isFinite(t))
   let thermalDeltaC: number | null = null
+  let peakThermalRiseC: number | null = null
   let thermalRiseFinding: string | null = null
   if (temperatures.length >= 2) {
     const baseline = temperatures[0]
@@ -131,9 +133,15 @@ export function analyzeDevicePerfTiming(samples: readonly DevicePerfSample[], ta
     const roundedDelta = Number(delta.toFixed(1))
     thermalDeltaC = Object.is(roundedDelta, -0) ? 0 : roundedDelta
     const peakRise = temperatures.reduce((max, t) => Math.max(max, t), baseline) - baseline
-    if (peakRise >= 3.0) {
-      const peakLabel = peakRise > delta ? '最大' : ''
-      thermalRiseFinding = `計測中に温度が${peakLabel} +${peakRise.toFixed(1)} ℃ 上昇しました。長時間運用時のサーマルスロットリングに注意してください。`
+    const roundedPeakRise = Number(peakRise.toFixed(1))
+    peakThermalRiseC = Object.is(roundedPeakRise, -0) ? 0 : roundedPeakRise
+    if (peakThermalRiseC >= 3.0) {
+      const peak = `+${peakThermalRiseC.toFixed(1)} ℃`
+      const signedDelta = `${thermalDeltaC >= 0 ? '+' : ''}${thermalDeltaC.toFixed(1)} ℃`
+      const rise = peakThermalRiseC > thermalDeltaC
+        ? `最大 ${peak} 上昇しました（現在 ${signedDelta}）`
+        : ` ${peak} 上昇しました`
+      thermalRiseFinding = `計測開始比で温度が${rise}。長時間運用時のサーマルスロットリングに注意してください。`
     }
   }
   const overBudgetCount = intervals.filter(ms => ms > budgetMs).length
@@ -155,7 +163,7 @@ export function analyzeDevicePerfTiming(samples: readonly DevicePerfSample[], ta
       findings.push(`フレームタイミングは目標 ${targetHz} Hz に対して安定しています（${temperatureNote}）。`)
     }
   }
-  return { p50FrameMs, p95FrameMs, p99FrameMs, jitterMs, maxConsecutiveOverBudget, thermalDeltaC, findings }
+  return { p50FrameMs, p95FrameMs, p99FrameMs, jitterMs, maxConsecutiveOverBudget, thermalDeltaC, peakThermalRiseC, findings }
 }
 
 const budgetStatusLabels = { none: 'データなし', ok: '予算内', warn: '要注意', critical: '超過' } as const

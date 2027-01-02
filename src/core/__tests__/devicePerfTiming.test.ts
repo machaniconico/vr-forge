@@ -30,6 +30,7 @@ describe('analyzeDevicePerfTiming', () => {
       jitterMs: null,
       maxConsecutiveOverBudget: 0,
       thermalDeltaC: null,
+      peakThermalRiseC: null,
       findings: [],
     })
   })
@@ -41,7 +42,9 @@ describe('analyzeDevicePerfTiming', () => {
     expect(timing.p95FrameMs).toBeCloseTo(14.21, 2)
     expect(timing.p99FrameMs).toBeGreaterThan(timing.p50FrameMs!)
     expect(timing.jitterMs).toBeCloseTo(timing.p99FrameMs! - timing.p50FrameMs!, 6)
-    expect(timing.thermalDeltaC).toBeGreaterThan(0)
+    expect(timing.thermalDeltaC).toBe(2.8)
+    expect(timing.peakThermalRiseC).toBe(6.1)
+    expect(timing.findings).toContain('計測開始比で温度が最大 +6.1 ℃ 上昇しました（現在 +2.8 ℃）。長時間運用時のサーマルスロットリングに注意してください。')
     expect(timing.findings.some(finding => finding.includes('予算超過バースト'))).toBe(true)
     expect(timing.findings.some(finding => finding.includes('フレームジッター'))).toBe(true)
     expect(timing.findings.every(finding => /[ぁ-んァ-ヶ一-龠]/.test(finding))).toBe(true)
@@ -54,6 +57,7 @@ describe('analyzeDevicePerfTiming', () => {
     expect(timing.maxConsecutiveOverBudget).toBe(0)
     expect(timing.jitterMs).toBe(0)
     expect(timing.thermalDeltaC).toBe(0)
+    expect(timing.peakThermalRiseC).toBe(0)
     expect(timing.findings).toEqual(['フレームタイミングと温度は目標 90 Hz に対して安定しています。'])
   })
 
@@ -70,6 +74,7 @@ describe('analyzeDevicePerfTiming', () => {
       sample({ timestampMs: i * 1000, frameMs: 11, temperatureC: null }))
     const timing = analyzeDevicePerfTiming(samples, 90)
     expect(timing.thermalDeltaC).toBeNull()
+    expect(timing.peakThermalRiseC).toBeNull()
     expect(timing.findings).toEqual(['フレームタイミングは目標 90 Hz に対して安定しています（温度データ未取得）。'])
   })
 
@@ -77,16 +82,36 @@ describe('analyzeDevicePerfTiming', () => {
     const samples = [36, null].map(temperatureC => sample({ frameMs: 11, temperatureC }))
     const timing = analyzeDevicePerfTiming(samples, 90)
     expect(timing.thermalDeltaC).toBeNull()
+    expect(timing.peakThermalRiseC).toBeNull()
     expect(timing.findings).toEqual(['フレームタイミングは目標 90 Hz に対して安定しています（温度変化は計測点 1 件のため未判定）。'])
   })
 
   it('warns about a mid-session temperature spike even after cooling to baseline', () => {
-    const samples = [30, 40, 30].map(temperatureC => sample({ frameMs: 11, temperatureC }))
+    const samples = [30.3, 33.3, 30.3].map(temperatureC => sample({ frameMs: 11, temperatureC }))
     const timing = analyzeDevicePerfTiming(samples, 90)
     expect(timing.thermalDeltaC).toBe(0)
+    expect(timing.peakThermalRiseC).toBe(3)
     expect(timing.findings).toEqual([
-      '計測中に温度が最大 +10.0 ℃ 上昇しました。長時間運用時のサーマルスロットリングに注意してください。',
+      '計測開始比で温度が最大 +3.0 ℃ 上昇しました（現在 +0.0 ℃）。長時間運用時のサーマルスロットリングに注意してください。',
     ])
+  })
+
+  it('reports a single rise when the rounded peak and current delta match', () => {
+    const samples = [30.3, 33.33, 33.3].map(temperatureC => sample({ frameMs: 11, temperatureC }))
+    const timing = analyzeDevicePerfTiming(samples, 90)
+    expect(timing.thermalDeltaC).toBe(3)
+    expect(timing.peakThermalRiseC).toBe(3)
+    expect(timing.findings).toEqual([
+      '計測開始比で温度が +3.0 ℃ 上昇しました。長時間運用時のサーマルスロットリングに注意してください。',
+    ])
+  })
+
+  it('normalizes a rounded negative zero and keeps a 2.9 °C peak below the warning threshold', () => {
+    const samples = [30.3, 33.2, 30.27].map(temperatureC => sample({ frameMs: 11, temperatureC }))
+    const timing = analyzeDevicePerfTiming(samples, 90)
+    expect(timing.thermalDeltaC).toBe(0)
+    expect(timing.peakThermalRiseC).toBe(2.9)
+    expect(timing.findings).toEqual(['フレームタイミングと温度は目標 90 Hz に対して安定しています。'])
   })
 
   it('ignores invalid, non-finite, and negative intervals and temperatures safely', () => {
@@ -170,6 +195,14 @@ describe('DevicePerfPanel timing UI', () => {
     for (const label of ['手動', '15秒', '30秒', '60秒']) expect(html).toContain(label)
     expect(html).toContain('CI 用 metrics.json 保存')
     expect(html).toContain('目標 Hz')
+  })
+
+  it('shows the current and peak rises together in the timing strip', () => {
+    vi.mocked(useState).mockReturnValueOnce([[...SAMPLE_DEVICE_PERF_SAMPLES], vi.fn()])
+    const html = renderToStaticMarkup(createElement(DevicePerfPanel, { serial: 'abc' }))
+    expect(html).toContain('温度変化 (開始比)')
+    expect(html).toContain('+2.8 ℃（最大 +6.1 ℃）')
+    expect(html).toContain('メモリ / 合計 (MB)')
   })
 
   it('updates the countdown and stops on delayed interval ticks using wall-clock time', () => {
