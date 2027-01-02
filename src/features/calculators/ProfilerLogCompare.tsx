@@ -108,7 +108,7 @@ function Timeline({ before, after, budget, max, hz }: {
   const length = Math.max(before.samplesMs.length, after.samplesMs.length)
   const index = Math.min(cursor, length - 1)
   const midpoint = Math.round(length / 2)
-  const plotLeft = 56, plotRight = 620, plotTop = 16, plotBottom = 176
+  const plotLeft = 56, plotRight = 620, plotTop = 24, plotBottom = 180
   const plotWidth = plotRight - plotLeft
   const maxTick = Math.ceil(max * 1.14)
   const x = (index: number) => plotLeft + index / Math.max(1, length - 1) * plotWidth
@@ -120,7 +120,7 @@ function Timeline({ before, after, budget, max, hz }: {
       <span className="num text-sm text-muted-foreground">{hz} Hz · 予算 {fixed(budget)} ms</span>
     </figcaption>
     <p className="text-sm"><span>Before（破線）</span> / <span className="text-accent">After（実線）</span> / <span className="text-warning">● スパイク（予算の 1.25 倍超）</span></p>
-    <svg viewBox="0 0 640 200" className="h-auto w-full max-w-3xl self-center bg-surface-0 rounded-control" role="img"
+    <svg viewBox="0 0 640 204" className="h-auto w-full max-w-3xl self-center bg-surface-0 rounded-control" role="img"
       aria-label="Before と After の計測値を記録順で重ねたグラフ"
       onPointerMove={event => {
         const bounds = event.currentTarget.getBoundingClientRect()
@@ -133,10 +133,10 @@ function Timeline({ before, after, budget, max, hz }: {
       <line x1={plotLeft} x2={plotLeft} y1={plotTop} y2={plotBottom} stroke="var(--color-border-strong)" />
       <line x1={plotLeft} x2={plotRight} y1={y(budget)} y2={y(budget)} stroke="var(--color-warning)" strokeDasharray="3 4" />
       <g fill="var(--color-muted-foreground)" fontSize="12" textAnchor="end">
+        <text x={plotLeft - 6} y="13" fontSize="11">ms</text>
         <text x={plotLeft - 6} y={plotTop + 4}>{maxTick >= 100000 ? maxTick.toExponential(1) : maxTick}</text>
         <text x={plotLeft - 6} y={Math.min(y(budget) + 4, plotBottom - 10)}>{fixed(budget)}</text>
         <text x={plotLeft - 6} y={plotBottom + 4}>0</text>
-        <text x={plotLeft - 6} y="192">ms</text>
         <text x={plotLeft} y="192" textAnchor="start">1</text>
         {midpoint > 1 && <text x={x(midpoint - 1)} y="192" textAnchor="middle">{midpoint}</text>}
         {length > 1 && <text x={plotRight} y="192">{length} サンプル</text>}

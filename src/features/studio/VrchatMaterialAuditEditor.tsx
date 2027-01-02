@@ -135,14 +135,23 @@ export function VrchatMaterialAuditEditor() {
             <div><dt className="text-muted-foreground">バリアントリスク</dt>
               <dd className={riskClass}>{MATERIAL_AUDIT_RISK_LABELS[result.keywordVariantRisk]}</dd></div>
           </dl>
-          <div className="rounded-[8px] border border-border p-2">
+          <div className="stack !gap-2 rounded-[8px] border border-border bg-surface-0 p-3">
             <h4>修正後予測</h4>
-            <dl className="row flex-wrap gap-x-4 gap-y-2 tabular-nums">
-              <div className="row"><dt>スコア</dt><dd className="num">{result.afterScore} / 100</dd></div>
-              <div className="row"><dt>VRAM</dt><dd className="num">{result.afterVramMb} MB（{result.savedVramMb} MB 削減）</dd></div>
-              <div className="row"><dt>SetPass</dt><dd className="num">{result.afterSetPassCalls}（{result.savedSetPassCalls} 削減）</dd></div>
+            <dl className="grid grid-cols-1 gap-2.5 tabular-nums sm:grid-cols-3">
+              <div className="stack !gap-0.5">
+                <dt className="text-xs text-muted-foreground">スコア</dt>
+                <dd className="num text-sm font-medium">{result.afterScore} / 100</dd>
+              </div>
+              <div className="stack !gap-0.5">
+                <dt className="text-xs text-muted-foreground">VRAM</dt>
+                <dd className="num text-sm font-medium">{result.afterVramMb} MB（{result.savedVramMb} MB 削減）</dd>
+              </div>
+              <div className="stack !gap-0.5">
+                <dt className="text-xs text-muted-foreground">SetPass</dt>
+                <dd className="num text-sm font-medium">{result.afterSetPassCalls}（{result.savedSetPassCalls} 削減）</dd>
+              </div>
             </dl>
-            <p className="text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               予算超過分のキーワードを整理でき、GPU Instancing が目標値に達すると仮定した推定値です。
             </p>
           </div>

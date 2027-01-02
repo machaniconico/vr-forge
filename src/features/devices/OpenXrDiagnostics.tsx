@@ -76,8 +76,8 @@ function OpenXrHealthPanel({ diagnostics, isDesktop, loading }: Pick<OpenXrHealt
         <fieldset className="min-w-0">
           <legend className="font-semibold">手動チェックリスト ({checkedCount} / {OPENXR_CHECKLIST_ITEMS.length})</legend>
           {OPENXR_CHECKLIST_ITEMS.map(({ id: item, label }) => (
-            <label key={item} className="min-h-11 cursor-pointer">
-              <input type="checkbox" checked={checklist[item]} onChange={event => {
+            <label key={item} className="flex min-h-11 cursor-pointer items-center gap-2.5">
+              <input type="checkbox" className="h-4 w-4 shrink-0 cursor-pointer rounded-[4px] border border-border-strong bg-surface-0 accent-accent" checked={checklist[item]} onChange={event => {
                 const { checked } = event.currentTarget
                 setChecklist(current => ({ ...current, [item]: checked }))
               }} />
@@ -128,7 +128,8 @@ export function OpenXrDiagnostics() {
       <section className="panel column gap-2 p-3" aria-label="OpenXR 診断">
         <div className="spread flex-wrap">
           <h2>アクティブランタイム</h2>
-          <button disabled={!desktop || loading} title={desktop ? undefined : '診断はデスクトップ版専用です'} onClick={refresh}>再診断</button>
+          <button disabled={!desktop || loading} title={desktop ? undefined : '診断はデスクトップ版専用です'}
+            className={!desktop ? 'border-dashed text-muted-foreground' : undefined} onClick={refresh}>再診断</button>
         </div>
         {error ? <InlineError message={error} retry={refresh} /> :
           <div role="status">

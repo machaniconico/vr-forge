@@ -41,7 +41,7 @@ export function ThermalBatteryPanel() {
   ) {
     const value = input[key]
     return <label className="field min-w-0 !gap-1">
-      <span className="spread">{label}<span className="text-xs">{unit}</span></span>
+      <span className="spread gap-2">{label}<span className="text-xs text-muted-foreground">{unit}</span></span>
       <input className="num tabular-nums" type="number" min={min} max={max} step={step}
         aria-label={label}
         value={Number.isFinite(value) ? value : ''}
@@ -156,7 +156,7 @@ export function ThermalBatteryPanel() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-3">
           {numberField('batteryWh', 'バッテリー容量', 5, 100, 0.01, 'Wh')}
           {numberField('tdpLimitW', 'TDP 上限', 4, 30, 0.1, 'W')}
         </div>
@@ -180,7 +180,7 @@ export function ThermalBatteryPanel() {
 
         {rangeField('wirelessStreamingMbps', 'ワイヤレスストリーミング', 0, 500, 10,
           (value) => Math.round(value) + ' Mbps')}
-        {rangeField('ambientTempC', '環境温度', 10, 40, 1, (value) => Math.round(value) + ' °C')}
+        {rangeField('ambientTempC', '環境温度', 10, 40, 1, (value) => Math.round(value) + '°C')}
       </div>
     </section>
 
@@ -195,7 +195,7 @@ export function ThermalBatteryPanel() {
           </div>
           <p className="text-sm text-muted-foreground">
             バッテリー {settings.batteryWh.toFixed(2)} Wh / TDP 上限 {settings.tdpLimitW.toFixed(2)} W /
-            環境 {Math.round(settings.ambientTempC)} °C
+            環境 {Math.round(settings.ambientTempC)}°C
           </p>
         </div>
 

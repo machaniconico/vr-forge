@@ -31,7 +31,7 @@ export function ArcGauge({
       aria-label={`${label} ${value} / ${max}`}
       className="shrink-0"
     >
-      <circle {...arc} stroke="var(--color-border)" />
+      <circle {...arc} stroke="var(--color-border-strong)" strokeOpacity="0.75" />
       {ratio > 0 && (
         <circle
           {...arc}
