@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [1.8.0]
+
+- **Phase 91 | 共有レビュー用スナップショット差分比較**　Dashboard にワークスペースの準備度・チェックリスト・スキル・作品カバレッジを JSON で書き出し・読み込みし、ベースラインと現在値（または 2 つの共有スナップショット）を項目別に差分比較・Markdown 出力できるパネルを追加しました。
+- **Phase 92 | Unity / Unreal 向け CI ベンチマーク回帰ゲート生成強化**　XR 回帰 CI ジェネレータにベースライン比較回帰ゲート（GPU 悪化上限 %・VRAM 増加上限 MB・FPS 低下上限 %、`Decimal` 厳密比較）、`$GITHUB_STEP_SUMMARY` への Markdown 判定表出力、および `artifacts/baseline.sample.json` 同梱生成を追加しました。
+- **Phase 93 | Portfolio 複数アーティファクト横断比較マトリクス**　Portfolio Studio に複数作品の区分・対象機種・6 軸根拠カバレッジ・STAR 進捗・代表指標 Before→After 差分・警告数・提出状態を横並び比較し、Markdown 表としてコピー・保存できるマトリクスを追加しました。
+- **Phase 94 | Helium High 視覚監査ポリッシュと v1.8.0 リリース準備**　スナップショット比較の日本語ファイル選択ボタン化、XR 回帰 CI の 2 列しきい値入力とサマリー同期、Portfolio 比較マトリクスの列幅・`nowrap`・矢印改行防止を反映し、Helium High 視覚監査（`VISUAL_VERDICT: PASS`）と全検証・NSIS ビルドを確認しました。
+
 ## [1.7.0]
 
 - **Phase 87 | 全 7 ワークスペース自動ブラウザ Smoke E2E**　ローカル一時 HTTP サーバーと `agent-browser` CLI で全 7 ワークスペースを自動巡回し、空画面・ErrorBoundary・ページエラー・コンソールエラーを検知する `pnpm verify:e2e` と 22 件の CI ユニットテストを追加しました。
