@@ -35,6 +35,10 @@ export default defineConfig({
     },
   }],
   build: {
+    // The two >500 kB chunks are the intentionally lazy-loaded three-core (~609 kB)
+    // and the offline USB _virtual_preview-client (~645 kB). App UI chunks are
+    // strictly enforced below 350 KiB by scripts/verify-bundle.mjs.
+    chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -44,6 +48,26 @@ export default defineConfig({
             {
               name: 'learning-data',
               test: /[/\\]src[/\\]data[/\\]/,
+              entriesAware: true,
+              includeDependenciesRecursively: false,
+            },
+            { name: 'three-core', test: /[/\\]node_modules[/\\]three[/\\]build[/\\]/ },
+            { name: 'three-addons', test: /[/\\]node_modules[/\\]three[/\\]examples[/\\]/ },
+            {
+              name: 'vrchat-core',
+              test: /[/\\]src[/\\]core[/\\]vrchat/i,
+              entriesAware: true,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'vrchat-studio',
+              test: /[/\\]src[/\\]features[/\\]studio[/\\]Vrchat/,
+              entriesAware: true,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'vrchat-calculators',
+              test: /[/\\]src[/\\]features[/\\]calculators[/\\](?:Vrchat|PhysBone|Udon|AudioLink|World)/,
               entriesAware: true,
               includeDependenciesRecursively: false,
             },

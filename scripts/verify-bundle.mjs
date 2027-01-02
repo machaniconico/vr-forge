@@ -26,3 +26,17 @@ const leaked = [...initial].filter(containsThree)
 assert.deepEqual(leaked, [], '初期チャンクに three が混入しています')
 console.log('initial chunks:', [...initial].join(', '))
 console.log('three chunks:', all.filter(containsThree).join(', '))
+
+// 350 KiB: Three.js とオフライン USB プレビュー以外の全チャンクに適用する上限
+const MAX_CHUNK_BYTES = 350 * 1024
+const nonThree = all
+  .filter((name) => !containsThree(name))
+  .map((name) => ({ name, bytes: Buffer.byteLength(read(name), 'utf8') }))
+const largest = nonThree.reduce((max, chunk) => (chunk.bytes > max.bytes ? chunk : max), { name: '-', bytes: 0 })
+console.log(`largest non-three chunk: ${largest.name} (${(largest.bytes / 1024).toFixed(1)} KiB)`)
+const oversized = nonThree.filter((chunk) => chunk.bytes > MAX_CHUNK_BYTES)
+assert.deepEqual(
+  oversized.map((chunk) => `${chunk.name} (${(chunk.bytes / 1024).toFixed(1)} KiB)`),
+  [],
+  `350 KiB を超える非 three チャンクがあります: ${oversized.map((chunk) => `${chunk.name} (${(chunk.bytes / 1024).toFixed(1)} KiB)`).join(', ')}`,
+)
