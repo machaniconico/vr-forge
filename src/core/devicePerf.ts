@@ -4,6 +4,19 @@ import type { Benchmark } from './portfolioBuilder'
 export const TARGET_REFRESH_RATES = [72, 80, 90, 120] as const
 export type TargetRefreshRate = (typeof TARGET_REFRESH_RATES)[number]
 
+export const AUTO_CAPTURE_DURATIONS_SEC = [0, 15, 30, 60] as const
+export type AutoCaptureDurationSec = (typeof AUTO_CAPTURE_DURATIONS_SEC)[number]
+
+export interface DevicePerfTimingDiagnosis {
+  p50FrameMs: number | null
+  p95FrameMs: number | null
+  p99FrameMs: number | null
+  jitterMs: number | null
+  maxConsecutiveOverBudget: number
+  thermalDeltaC: number | null
+  findings: string[]
+}
+
 export const questPresets = [
   { label: '標準 90 Hz', request: { refreshRate: 90, foveationLevel: 2, cpuLevel: 2, gpuLevel: 2, textureWidth: 1536, textureHeight: 1536 } },
   { label: '高精細 72 Hz', request: { refreshRate: 72, foveationLevel: 1, cpuLevel: 3, gpuLevel: 4, textureWidth: 2048, textureHeight: 2048 } },
@@ -31,7 +44,7 @@ function stats(values: (number | null)[]) {
 
 function interval(s: DevicePerfSample) {
   if (s.frameMs != null && s.frameMs > 0 && Number.isFinite(s.frameMs)) return s.frameMs
-  return s.fps != null && s.fps > 0 ? 1000 / s.fps : null
+  return s.fps != null && Number.isFinite(s.fps) && s.fps > 0 ? 1000 / s.fps : null
 }
 
 export function summarizeDevicePerf(samples: readonly DevicePerfSample[]) {
@@ -86,16 +99,100 @@ export function analyzeDevicePerfBudget(samples: readonly DevicePerfSample[], ta
   return { targetHz, budgetMs, validSamples, overBudgetCount, overBudgetRate, p95FrameMs, status }
 }
 
+export function analyzeDevicePerfTiming(samples: readonly DevicePerfSample[], targetHz: TargetRefreshRate): DevicePerfTimingDiagnosis {
+  const budgetMs = 1000 / targetHz
+  const intervals = samples.map(interval).filter((ms): ms is number => ms != null && Number.isFinite(ms) && ms > 0)
+  const sorted = [...intervals].sort((a, b) => a - b)
+  const percentile = (p: number) => sorted.length
+    ? sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]
+    : null
+  const p50FrameMs = percentile(0.5)
+  const p95FrameMs = percentile(0.95)
+  const p99FrameMs = percentile(0.99)
+  const jitterMs = p99FrameMs != null && p50FrameMs != null ? p99FrameMs - p50FrameMs : null
+  let maxConsecutiveOverBudget = 0
+  let run = 0
+  for (const sample of samples) {
+    const ms = interval(sample)
+    if (ms != null && Number.isFinite(ms) && ms > 0 && ms > budgetMs) {
+      run++
+      maxConsecutiveOverBudget = Math.max(maxConsecutiveOverBudget, run)
+    } else {
+      run = 0
+    }
+  }
+  const temperatures = samples.map(s => s.temperatureC)
+    .filter((t): t is number => t != null && Number.isFinite(t))
+  let thermalDeltaC: number | null = null
+  let thermalRiseFinding: string | null = null
+  if (temperatures.length >= 2) {
+    const baseline = temperatures[0]
+    const delta = temperatures[temperatures.length - 1] - baseline
+    const roundedDelta = Number(delta.toFixed(1))
+    thermalDeltaC = Object.is(roundedDelta, -0) ? 0 : roundedDelta
+    const peakRise = temperatures.reduce((max, t) => Math.max(max, t), baseline) - baseline
+    if (peakRise >= 3.0) {
+      const peakLabel = peakRise > delta ? '最大' : ''
+      thermalRiseFinding = `計測中に温度が${peakLabel} +${peakRise.toFixed(1)} ℃ 上昇しました。長時間運用時のサーマルスロットリングに注意してください。`
+    }
+  }
+  const overBudgetCount = intervals.filter(ms => ms > budgetMs).length
+  const findings: string[] = []
+  if (maxConsecutiveOverBudget >= 3) {
+    findings.push(`連続 ${maxConsecutiveOverBudget} 件の予算超過バーストを検出。GPU/サーマル負荷や描画スパイクを確認してください。`)
+  } else if (overBudgetCount > 0) {
+    findings.push(`目標 ${targetHz} Hz の予算超過を ${overBudgetCount} / ${intervals.length} 件検出しました。フレーム負荷を確認してください。`)
+  }
+  if (jitterMs != null && jitterMs >= 2.5) {
+    findings.push(`フレームジッター（P99 - P50）が ${jitterMs.toFixed(2)} ms と大きめです。GC スパイクやシェーダーコンパイルを確認してください。`)
+  }
+  if (thermalRiseFinding != null) findings.push(thermalRiseFinding)
+  if (intervals.length > 0 && findings.length === 0) {
+    if (temperatures.length >= 2) {
+      findings.push(`フレームタイミングと温度は目標 ${targetHz} Hz に対して安定しています。`)
+    } else {
+      const temperatureNote = temperatures.length === 0 ? '温度データ未取得' : '温度変化は計測点 1 件のため未判定'
+      findings.push(`フレームタイミングは目標 ${targetHz} Hz に対して安定しています（${temperatureNote}）。`)
+    }
+  }
+  return { p50FrameMs, p95FrameMs, p99FrameMs, jitterMs, maxConsecutiveOverBudget, thermalDeltaC, findings }
+}
+
 const budgetStatusLabels = { none: 'データなし', ok: '予算内', warn: '要注意', critical: '超過' } as const
 
 function formatMetric(n: number | null, digits: number, unit = '') {
   return n == null || !Number.isFinite(n) ? '不明' : n.toFixed(digits) + unit
 }
 
+function roundFinite(n: number | null, digits: number) {
+  if (n == null || !Number.isFinite(n)) return 0
+  const rounded = Number(n.toFixed(digits))
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+export function buildDevicePerfCiMetricsJson(samples: readonly DevicePerfSample[], targetHz: TargetRefreshRate): string {
+  const summary = summarizeDevicePerf(samples)
+  const timing = analyzeDevicePerfTiming(samples, targetHz)
+  const payload = {
+    gpuMs: roundFinite(summary.averageFrameMs, 2),
+    vramMb: Math.round(roundFinite(summary.maxMemoryUsedMb, 0)),
+    fps: roundFinite(summary.averageFps, 1),
+    p50FrameMs: roundFinite(timing.p50FrameMs, 2),
+    p95FrameMs: roundFinite(timing.p95FrameMs, 2),
+    p99FrameMs: roundFinite(timing.p99FrameMs, 2),
+    jitterMs: roundFinite(timing.jitterMs, 2),
+    maxConsecutiveOverBudget: timing.maxConsecutiveOverBudget,
+    targetHz,
+    sampleCount: samples.length,
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
 export function buildDevicePerfMarkdown(samples: readonly DevicePerfSample[], targetHz: TargetRefreshRate,
   options?: { deviceName?: string; simulated?: boolean }): string {
   const summary = summarizeDevicePerf(samples)
   const budget = analyzeDevicePerfBudget(samples, targetHz)
+  const timing = analyzeDevicePerfTiming(samples, targetHz)
   return [
     '# 実機ライブ性能サマリー',
     '',
@@ -109,6 +206,9 @@ export function buildDevicePerfMarkdown(samples: readonly DevicePerfSample[], ta
     `- 最高温度: ${formatMetric(summary.maxTemperatureC, 1, ' ℃')}`,
     `- 最大メモリ使用量: ${formatMetric(summary.maxMemoryUsedMb, 0, ' MB')}`,
     `- サンプル数: ${samples.length} 件`,
+    `- P50 / P99 / ジッター: ${formatMetric(timing.p50FrameMs, 2, ' ms')} / ${formatMetric(timing.p99FrameMs, 2, ' ms')} / ${formatMetric(timing.jitterMs, 2, ' ms')}`,
+    `- 最大連続超過バースト: ${timing.maxConsecutiveOverBudget} 件`,
+    `- 診断所見: ${timing.findings[0] ?? 'データなし'}`,
   ].join('\n')
 }
 

@@ -3,8 +3,9 @@ import { StatusIndicator, type StatusTone } from '@/components/instruments/Statu
 import { InlineError } from '@/components/ui/InlineError'
 import { app, copyCode, fail, toast } from '@/components/ui/common'
 import {
-  TARGET_REFRESH_RATES, SAMPLE_DEVICE_PERF_SAMPLES, analyzeDevicePerfBudget, buildDevicePerfBenchmark,
-  buildDevicePerfCsv, buildDevicePerfMarkdown, questPresets, summarizeDevicePerf, type TargetRefreshRate,
+  AUTO_CAPTURE_DURATIONS_SEC, TARGET_REFRESH_RATES, SAMPLE_DEVICE_PERF_SAMPLES, analyzeDevicePerfBudget,
+  analyzeDevicePerfTiming, buildDevicePerfBenchmark, buildDevicePerfCiMetricsJson, buildDevicePerfCsv,
+  buildDevicePerfMarkdown, questPresets, summarizeDevicePerf, type AutoCaptureDurationSec, type TargetRefreshRate,
 } from '@/core/devicePerf'
 import { errorMessage } from '@/core/display'
 import { PROFILER_CATEGORY } from '@/data/catalog'
@@ -118,6 +119,8 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
   const [error, setError] = useState('')
   const [targetHz, setTargetHz] = useState<TargetRefreshRate>(90)
   const [sample, setSample] = useState(false)
+  const [autoStopSec, setAutoStopSec] = useState<AutoCaptureDurationSec>(0)
+  const [remainingSec, setRemainingSec] = useState(0)
   if (!serial && running) setRunning(false)
   useEffect(() => {
     if (!running || !serial) return
@@ -136,6 +139,25 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
     void poll()
     return () => { active = false; clearTimeout(timer) }
   }, [running, serial])
+  useEffect(() => {
+    if (!running || autoStopSec <= 0) {
+      setRemainingSec(0)
+      return
+    }
+    const deadline = Date.now() + autoStopSec * 1000
+    setRemainingSec(autoStopSec)
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      if (left <= 0) {
+        clearInterval(timer)
+        setRunning(false)
+        toast('指定時間のフレーム収集が完了しました')
+      } else {
+        setRemainingSec(left)
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [running, autoStopSec])
   const simulated = sample && !running
   const activeSamples = simulated ? [...SAMPLE_DEVICE_PERF_SAMPLES] : samples
   function startLiveMeasurement() {
@@ -147,6 +169,12 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
     setSaving(true)
     try {
       if (await exportTextFile('device-perf.csv', buildDevicePerfCsv(activeSamples))) toast('計測結果を保存しました')
+    } catch (e) { fail(e) } finally { setSaving(false) }
+  }
+  async function saveCiMetrics() {
+    setSaving(true)
+    try {
+      if (await exportTextFile('metrics.json', buildDevicePerfCiMetricsJson(activeSamples, targetHz))) toast('CI 用 metrics.json を保存しました')
     } catch (e) { fail(e) } finally { setSaving(false) }
   }
   async function saveToPortfolio() {
@@ -170,6 +198,7 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
   const latest = activeSamples.at(-1)
   const stats = summarizeDevicePerf(activeSamples)
   const budget = analyzeDevicePerfBudget(activeSamples, targetHz)
+  const timing = analyzeDevicePerfTiming(activeSamples, targetHz)
   const budgetTone: StatusTone = budget.status === 'ok' ? 'ok' : budget.status === 'warn' ? 'warn'
     : budget.status === 'critical' ? 'error' : 'off'
   const budgetLabel = budget.status === 'ok' ? '予算内' : budget.status === 'warn' ? '要注意'
@@ -192,12 +221,15 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
         <div className="row flex-wrap">
           <h2>実機ライブ性能</h2>
           <StatusIndicator tone={running ? 'ok' : simulated ? 'warn' : 'off'}>
-            {running ? '計測中' : simulated ? 'サンプル表示中' : '停止中'}
+            {running ? (autoStopSec > 0 ? `計測中（残り ${remainingSec} 秒）` : '計測中') : simulated ? 'サンプル表示中' : '停止中'}
           </StatusIndicator>
         </div>
         <div className="actions">
           <label>目標 Hz<select className="num" value={targetHz} onChange={e => setTargetHz(Number(e.target.value) as TargetRefreshRate)}>
             {TARGET_REFRESH_RATES.map(hz => <option key={hz} value={hz}>{hz} Hz</option>)}
+          </select></label>
+          <label>自動停止<select className="num" value={autoStopSec} onChange={e => setAutoStopSec(Number(e.target.value) as AutoCaptureDurationSec)}>
+            {AUTO_CAPTURE_DURATIONS_SEC.map(sec => <option key={sec} value={sec}>{sec === 0 ? '手動' : `${sec}秒`}</option>)}
           </select></label>
           <button className="primary" title={serial ? undefined : '実機を接続すると計測できます'} disabled={!serial}
             onClick={running ? () => setRunning(false) : startLiveMeasurement}>{running ? '計測停止' : '計測開始'}</button>
@@ -216,6 +248,20 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
           <div><dt className="text-muted-foreground">予算判定 ({targetHz} Hz)</dt>
             <dd><StatusIndicator tone={budgetTone}>{budgetLabel}</StatusIndicator></dd></div>
         </dl>}
+        {latest && <div className="rounded border bg-surface-1 px-3 py-2 stack !gap-1" aria-label="フレームタイミング診断">
+          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div><dt className="text-muted-foreground">P99 / ジッター</dt>
+              <dd className="num tabular-nums">{value(timing.p99FrameMs, ' ms', 2)} / {value(timing.jitterMs, ' ms', 2)}</dd></div>
+            <div><dt className="text-muted-foreground">最大連続超過バースト</dt>
+              <dd className="num tabular-nums">{timing.maxConsecutiveOverBudget} 件</dd></div>
+            <div><dt className="text-muted-foreground">温度変化</dt>
+              <dd className="num tabular-nums">{timing.thermalDeltaC == null ? '不明'
+                : (timing.thermalDeltaC >= 0 ? '+' : '') + timing.thermalDeltaC.toFixed(1) + ' ℃'}</dd></div>
+          </dl>
+          {timing.findings.length > 0 && <ul className="list-disc pl-4 text-xs text-muted-foreground">
+            {timing.findings.map(finding => <li key={finding}>{finding}</li>)}
+          </ul>}
+        </div>}
         <p className="text-xs text-muted-foreground">
           {simulated ? 'サンプル計測の模擬データ（Quest 3・90 Hz 想定）' :
             `履歴 ${samples.length} / 1,800 件 · 端末切替前に保存してください（VrApi / 画面表示間隔から取得）`}
@@ -229,6 +275,7 @@ export function DevicePerfPanel({ serial, deviceName }: { serial?: string; devic
             onClick={() => void copyCode(buildDevicePerfMarkdown(activeSamples, targetHz, { deviceName, simulated }))}>
             Markdown コピー</button>
           <button disabled={!activeSamples.length || saving} onClick={() => void saveToPortfolio()}>Portfolio に保存</button>
+          <button disabled={!activeSamples.length || saving} onClick={() => void saveCiMetrics()}>CI 用 metrics.json 保存</button>
           <button disabled={running || saving} onClick={openProfilerCompare}>Profiler 比較を開く</button>
         </div>
         <div className="ml-auto border-l pl-3">
