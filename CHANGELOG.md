@@ -1,5 +1,12 @@
 # 変更履歴
 
+## [1.7.0]
+
+- **Phase 87 | 全 7 ワークスペース自動ブラウザ Smoke E2E**　ローカル一時 HTTP サーバーと `agent-browser` CLI で全 7 ワークスペースを自動巡回し、空画面・ErrorBoundary・ページエラー・コンソールエラーを検知する `pnpm verify:e2e` と 22 件の CI ユニットテストを追加しました。
+- **Phase 88 | 視覚監査 Low 項目 5 件の UI ポリッシュ**　Dashboard の `ArcGauge` 0% トラック視認性、Profiler グラフの `ms` 軸ラベル配置、バッテリー・熱設計の `°C` 表記と入力間隔、OpenXR 手動チェックリストのチェックボックス枠線・無効ボタン表示、および Studio マテリアル監査の修正後予測グリッドを改善しました。
+- **Phase 89 | バンドルチャンク分割最適化と 350 KiB 上限ガード**　Rolldown の `codeSplitting` グループを最適化して `StudioView`（415 kB → 134 kB）・`CalculatorsView`（461 kB → 186 kB）を大幅に軽量化し、`scripts/verify-bundle.mjs` に非 `three` チャンク 350 KiB 上限ガードを追加しました。
+- **Phase 90 | Helium High 視覚監査と v1.7.0 リリース準備**　分割ビルドおよびポリッシュ後の主要画面を Helium High で視覚監査（`VISUAL_VERDICT: PASS`）し、全検証・実機 E2E・Windows NSIS ビルドを確認しました。
+
 ## [1.6.0]
 
 - **Phase 83 | Studio マテリアル・Shader 一括監査と Unity Editor 自動修正生成**　Tool Studio の VRChat・Unity 素材に 14 番目のモード「マテリアル・Shader 一括監査」を追加し、Quest / PCVR 別の VRAM・SetPass・キーワード膨張リスク診断、Android PlatformSettings を保護した Unity Editor C# 自動修正スクリプト生成、および Markdown レポート出力に対応しました。
