@@ -25,6 +25,7 @@ import { copySampleArtifact, getSampleTemplate, PORTFOLIO_TEMPLATES, type Portfo
 import { collectPortfolioExportAttachments, resolvePortfolioAttachments } from './portfolioAttachments'
 import { CompareImages, FrameTimeEvidence, MetricDeltaSummary } from './CaseEvidence'
 import { InterviewQaPanel } from './InterviewQaPanel'
+import { PortfolioMatrixPanel } from './PortfolioMatrixPanel'
 
 const templateLabelLines: Partial<Record<string, readonly [string, string]>> = {
   'mr-playspace': ['MR パススルー', 'プレイエリア安全設計'],
@@ -541,6 +542,22 @@ export default function PortfolioView() {
             <button onClick={() => { select(id); show(false) }}>{title}</button> {warning}
           </li>)}</ul>
           : <p className="text-success">選択した全作品が点検項目を満たしています。</p>}
+      </details>
+      <details className="panel">
+        <summary>複数作品の横断比較マトリクス</summary>
+        <div className="p-3">
+          <PortfolioMatrixPanel
+            artifacts={s.artifacts}
+            snapshots={s.snapshots}
+            benchmarks={s.benchmarks}
+            activeArtifactId={item?.id}
+            onSelectArtifact={(nextId) => {
+              select(nextId)
+              show(false)
+              expand(false)
+            }}
+          />
+        </div>
       </details>
       <div className="portfolio-layout flex gap-3 flex-1 min-h-0">
         <aside className="panel column w-[260px] shrink-0">
