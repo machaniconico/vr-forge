@@ -18,6 +18,7 @@ import { EvidenceCoveragePanel } from './EvidenceCoveragePanel'
 import { LauncherRail } from './LauncherRail'
 import { LearningMatrix } from './LearningMatrix'
 import { RecentEvidenceStrip } from './RecentEvidenceStrip'
+import { SnapshotDiffPanel } from './SnapshotDiffPanel'
 
 function SubmissionChecklist({ checklist }: { checklist: readonly SubmissionCheck[] }) {
   const done = checklist.filter((c) => c.complete).length
@@ -128,6 +129,7 @@ export default function DashboardView() {
         </div>
         <RecentEvidenceStrip />
         <EvidenceCoveragePanel />
+        <SnapshotDiffPanel readiness={readiness} />
         <div className="grid grid-cols-12 gap-3 xl:gap-4 items-start">
           <LearningMatrix />
           <DailyChallengeCard />
