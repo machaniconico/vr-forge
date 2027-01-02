@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:bundle": "node scripts/verify-bundle.mjs",
+    "verify:e2e": "node scripts/verify-e2e.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
