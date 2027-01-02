@@ -132,17 +132,17 @@ export function PortfolioMatrixPanel({
           aria-label="作品の横断比較表"
           tabIndex={0}
         >
-          <table className="w-full min-w-[720px] text-sm tabular-nums">
+          <table className="w-full text-xs tabular-nums [&_:is(th,td)]:px-2 [&_:is(th,td)]:py-1.5">
             <thead>
               <tr>
-                <th scope="col" className="text-left">作品</th>
-                <th scope="col" className="text-left">区分</th>
-                <th scope="col" className="text-left">対象機種</th>
-                <th scope="col" className="text-right">根拠カバレッジ</th>
-                <th scope="col" className="text-right">STAR</th>
-                <th scope="col" className="text-left">代表指標 (Before → After)</th>
-                <th scope="col" className="text-right">警告</th>
-                <th scope="col" className="text-left">状態</th>
+                <th scope="col" className="whitespace-nowrap text-left">作品</th>
+                <th scope="col" className="whitespace-nowrap text-left">区分</th>
+                <th scope="col" className="whitespace-nowrap text-left">対象機種</th>
+                <th scope="col" className="whitespace-nowrap text-right">根拠カバレッジ</th>
+                <th scope="col" className="whitespace-nowrap text-right">STAR</th>
+                <th scope="col" className="whitespace-nowrap text-left">代表指標 (Before → After)</th>
+                <th scope="col" className="whitespace-nowrap text-right">警告</th>
+                <th scope="col" className="whitespace-nowrap text-left">状態</th>
               </tr>
             </thead>
             <tbody>
@@ -151,11 +151,11 @@ export function PortfolioMatrixPanel({
                 const selected = activeArtifactId === row.artifactId
                 return (
                   <tr key={row.artifactId} aria-current={selected ? 'true' : undefined}>
-                    <th scope="row" className="text-left">
+                    <th scope="row" className="max-w-[13rem] whitespace-normal wrap-anywhere text-left">
                       {onSelectArtifact ? (
                         <button
                           type="button"
-                          className="link text-left"
+                          className="link inline-block min-h-0 max-w-full p-0 text-left text-xs whitespace-normal"
                           onClick={() => onSelectArtifact(row.artifactId)}
                         >
                           {row.title || '無題'}
@@ -164,26 +164,32 @@ export function PortfolioMatrixPanel({
                         <span>{row.title || '無題'}</span>
                       )}
                       {row.isSample && (
-                        <span className="ml-1.5 rounded-chip border px-1 text-[12px] text-muted-foreground">
+                        <span className="ml-1.5 inline-block whitespace-nowrap rounded-chip border px-1 text-muted-foreground">
                           サンプル
                         </span>
                       )}
                     </th>
-                    <td>{row.category}</td>
-                    <td>{row.targetHeadset}</td>
-                    <td className="text-right">
+                    <td className="whitespace-nowrap">{row.category}</td>
+                    <td className="whitespace-nowrap">{row.targetHeadset}</td>
+                    <td className="whitespace-nowrap text-right">
                       {`${row.coveredAxes}/${row.totalAxes} (${row.coveragePercent}%)`}
                     </td>
-                    <td className="text-right">
+                    <td className="whitespace-nowrap text-right">
                       {`${row.starFilledCount}/${row.starTotalCount}`}
                     </td>
                     <td>
-                      {row.headlineMetric
-                        ? `${row.headlineMetric.label}: ${row.headlineMetric.before} → ${row.headlineMetric.after} (${row.headlineMetric.deltaText})`
-                        : '-'}
+                      {row.headlineMetric ? (
+                        <>
+                          {`${row.headlineMetric.label}: `}
+                          <span className="whitespace-nowrap">
+                            {`${row.headlineMetric.before} → ${row.headlineMetric.after}`}
+                          </span>
+                          <span className="block whitespace-nowrap text-muted-foreground">{row.headlineMetric.deltaText}</span>
+                        </>
+                      ) : '-'}
                     </td>
-                    <td className="text-right">{row.warningCount}</td>
-                    <td>
+                    <td className="whitespace-nowrap text-right">{row.warningCount}</td>
+                    <td className="whitespace-nowrap">
                       <StatusIndicator tone={readiness.tone}>{readiness.label}</StatusIndicator>
                     </td>
                   </tr>

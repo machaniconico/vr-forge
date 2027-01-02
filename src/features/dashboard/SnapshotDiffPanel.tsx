@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Copy, Save, TriangleAlert } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { StatusIndicator, type StatusTone } from '@/components/instruments/StatusIndicator'
@@ -95,6 +95,7 @@ export function SnapshotDiffPanel({ readiness }: { readiness?: ReviewSnapshotRea
     target: TeamReviewSnapshot
   } | null>(null)
   const [error, setError] = useState('')
+  const baselineInputRef = useRef<HTMLInputElement>(null)
 
   const input = useAppStore(
     useShallow((s) => ({ artifacts: s.artifacts, snapshots: s.snapshots, benchmarks: s.benchmarks })),
@@ -219,19 +220,20 @@ export function SnapshotDiffPanel({ readiness }: { readiness?: ReviewSnapshotRea
       <div className="stack !gap-3 px-5 py-4">
         <div className="spread flex-wrap gap-2 rounded-[8px] border border-border bg-surface-0 px-3 py-2">
           <div className="row flex-wrap">
-            <label className="row">
-              <span className="text-[12px] text-muted-foreground">ベースライン JSON</span>
-              <input
-                type="file"
-                accept=".json"
-                aria-label="ベースライン JSON を読み込む"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0]
-                  event.currentTarget.value = ''
-                  if (file) void loadBaselineFile(file)
-                }}
-              />
-            </label>
+            <input
+              hidden
+              ref={baselineInputRef}
+              type="file"
+              accept=".json"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) void loadBaselineFile(file)
+              }}
+            />
+            <button type="button" onClick={() => baselineInputRef.current?.click()}>
+              ベースライン JSON を選択
+            </button>
             <button type="button" onClick={loadSample}>
               <ArrowLeftRight aria-hidden />
               サンプル比較を読込
@@ -279,7 +281,7 @@ export function SnapshotDiffPanel({ readiness }: { readiness?: ReviewSnapshotRea
               <Kpi
                 label="チェックリスト"
                 value={signedNumber(report.diff.checklistDoneDelta)}
-                detail={`${comparison.target.checklistDone} / ${comparison.target.checklistTotal}`}
+                detail={`${comparison.baseline.checklistDone} → ${comparison.target.checklistDone} / ${comparison.target.checklistTotal}`}
                 valueClassName={deltaClassName(report.diff.checklistDoneDelta)}
               />
               <Kpi

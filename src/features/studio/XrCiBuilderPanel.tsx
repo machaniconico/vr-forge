@@ -58,7 +58,7 @@ export function XrCiBuilderPanel() {
     const applied = config[key] ?? xrRegressionDefaults[key]
     const invalid = value !== applied
     const id = `${regressionId}-${key}`
-    return <div className="field">
+    return <div className="field flex min-w-0 flex-1 self-stretch">
       <label htmlFor={id}>{label}</label>
       <input id={id} className="num" type="number" min={min} max={max} step="any"
         value={Number.isFinite(value) ? value : ''} aria-invalid={invalid}
@@ -115,10 +115,12 @@ export function XrCiBuilderPanel() {
         <fieldset className="stack border-t pt-3">
           <legend>ベンチマーク回帰ゲート</legend>
           <label className="row"><input type="checkbox" checked={input.enableRegressionGate === true}
-            onChange={e => update({ enableRegressionGate: e.target.checked })} />ベースライン回帰比較を有効にする</label>
+            onChange={e => update({ enableRegressionGate: e.target.checked })} />回帰比較を有効化</label>
           {input.enableRegressionGate === true && <>
-            {regression('maxGpuRegressionPct', 'GPU 悪化上限 (%)')}
-            {regression('maxVramRegressionMb', 'VRAM 増加上限 (MB)')}
+            <div className="row">
+              {regression('maxGpuRegressionPct', 'GPU 悪化上限 (%)')}
+              {regression('maxVramRegressionMb', 'VRAM 増加上限 (MB)')}
+            </div>
             {regression('maxFpsDropPct', 'FPS 低下上限 (%)')}
             <label className="row"><input type="checkbox" checked={input.writeStepSummary !== false}
               onChange={e => update({ writeStepSummary: e.target.checked })} />GitHub Actions Step Summary に出力</label>
@@ -136,7 +138,10 @@ export function XrCiBuilderPanel() {
         </StatusIndicator>
       </div>
       <p>{digits(`${config.targetHz} fps 以上 · 1 フレーム ${frame.toFixed(2)} ms · GPU ≤ ${config.maxGpuMs} ms · VRAM ≤ ${config.maxVramMb} MB`
-        + (usesApk ? ` · APK ≤ ${config.maxApkMb} MB` : ''))}</p>
+        + (usesApk ? ` · APK ≤ ${config.maxApkMb} MB` : '')
+        + (config.enableRegressionGate
+          ? ` · 回帰上限 GPU +${config.maxGpuRegressionPct}% / VRAM +${config.maxVramRegressionMb} MB / FPS -${config.maxFpsDropPct}%`
+          : ''))}</p>
       <p className="text-muted-foreground break-words">
         判定前に artifacts/metrics.json（gpuMs, vramMb, fps）{usesApk && '、artifacts/app.apk'}
         {config.enableRegressionGate && '、基準計測値を記録した artifacts/baseline.json'} を用意してください。
